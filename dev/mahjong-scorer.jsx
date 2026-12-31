@@ -57,6 +57,10 @@ const Net = (() => {
     },
     // 通信が切れたら、サーバの側で消してもらう（送りかけの写真を残さないため）
     async removeOnGone(path) { await real.ref(path).onDisconnect().remove(); },
+    // 通信が切れたら、サーバの側で書いてもらう値
+    async setOnGone(path, val) { await real.ref(path).onDisconnect().set(val); },
+    // サーバとつながったか・切れたか
+    online(cb) { const r = real.ref(".info/connected"), f = (s) => cb(!!s.val()); r.on("value", f); return () => { try { r.off("value", f); } catch {} }; },
     async push(path, val) { const r = real.ref(path).push(); await r.set(val); return r.key; },
     // オンラインのデータを消し終えたあと、匿名の利用者も消す
     async deleteUser() { const u = window.firebase && window.firebase.auth().currentUser; if (u) await u.delete(); },
@@ -83,9 +87,9 @@ const CODE_FROM = (text) => {
 // ══════════════════════════════════
 // メインが部屋を作って QR を出し、サブがそれを読んで入る。部屋の名前は24文字で当てられない。
 //   rooms/<部屋>/host, createdAt        … メインの番号と、作った時刻
-//               /state                  … 対局のようす（名前・親・局・リーチ）。メインが書き、サブが読む
+//               /state                  … 対局のようす（名前・点数・親・局・リーチ）。メインが書き、サブが読む。off=メインの通信が切れている
 //               /members/<サブ>         … だれの席のスマホか
-//               /shots/<サブ>           … 撮った写真。メインが受け取ったら、すぐ消す
+//               /shots/<サブ>           … 撮った写真。メインが受け取ったら、すぐ消す。番号が W- で始まるものは、アガリではなくリーチの待ち
 //               /answers/<サブ>         … 鳴き・リーチなどの答え
 //               /replies/<サブ>         … 計算のようす（メイン → サブ）
 // 牌を読むのも点数を出すのもメイン。サブに APIキーは要らない
@@ -1107,9 +1111,25 @@ const CLAUDE_ERROR = {
   image_rejected: "この画像は読み込めません。別の写真を選んでください",
   refused: "この写真は読み取れませんでした。手牌だけを撮り直してください",
 };
+// サブのスマホで、メインに読んでもらえなかったとき
+const FAR_ERROR = {
+  main_away: "メインから返事がありません。|メインの画面が開いているか確かめて、|もう一度撮ってください",
+  no_key: "メインのスマホに|APIキーが入っていません",
+  no_game: "いまは対局中ではないので、|使えません",
+  too_many: "続けて送りすぎました。|1分ほど待ってから、|もう一度撮ってください",
+  timeout: "時間がかかりすぎたので止めました。|もう一度撮ってください",
+};
+const farErrorText = (e) => {
+  const c = e && e.code;
+  if (FAR_ERROR[c]) return FAR_ERROR[c];
+  // キーや残高のことは、メインのスマホの話だと分かるようにする
+  return ["bad_key", "org_blocked", "billing", "spend_limit", "forbidden", "no_model", "main_offline"].includes(c)
+    ? "メインのスマホで|読み取れませんでした。|" + CLAUDE_ERROR[c === "main_offline" ? "offline" : c] : CLAUDE_ERROR[c] || "うまく読み取れませんでした。|もう一度撮ってください";
+};
 const claudeErrorText = (e) => (e && CLAUDE_ERROR[e.code]) || (e && e.code === "api_error" ? `Claudeからエラーが返りました（${e.status}${e.detail ? ": " + e.detail : ""}）` : "うまく読み取れませんでした。もう一度撮ってください");
 
-const PHOTO_PROMPT = (pc) => `麻雀でアガった人の手牌を撮った写真です。写っている牌を、見えたとおりに読み取ってください。
+// wait = リーチの待ちを調べるとき（アガリ牌はまだ無い）
+const PHOTO_PROMPT = (pc, wait) => `${wait ? "麻雀で、これからリーチする人（またはリーチした人）の手牌を撮った写真です。まだアガっていません。" : "麻雀でアガった人の手牌を撮った写真です。"}写っている牌を、見えたとおりに読み取ってください。
 
 牌の書き方
 - 萬子は 1m〜9m、筒子は 1p〜9p、索子は 1s〜9s。赤く塗られた5は 0m 0p 0s。字牌は 東 南 西 北 白 發 中。
@@ -1117,26 +1137,25 @@ const PHOTO_PROMPT = (pc) => `麻雀でアガった人の手牌を撮った写�
 - 筒子は丸の数、索子は棒の数を数えて決める（6・7・8・9 は特に間違えやすい）。萬子は上の漢数字を読む。${pc === 3 ? "\n- 三人麻雀なので、2m〜8m はない。" : ""}
 
 どこに書くか
-- concealed: 横一列に並んだ手牌を、左から順に全部。
-- win: アガリ牌。手牌から少し離した1枚、または1枚だけ横に倒した牌。concealed にも入れたうえで書く。見当たらなければ null。
+- concealed: 横一列に並んだ手牌を、左から順に全部。${wait ? "右端で少し離れている1枚（ツモってきた牌）も、続けて最後に書く。ふつうは13枚か14枚（カンがあればその分少ない）。\n- win: いつも null。" : "\n- win: アガリ牌。手牌から少し離した1枚、または1枚だけ横に倒した牌。concealed にも入れたうえで書く。見当たらなければ null。"}
 - melds: 鳴いた組。横向きの牌を1枚含む3枚か4枚の組、または手牌の脇に離して置いた3枚か4枚の組。type は chi / pon / minkan。両端の2枚が伏せてある4枚の組は ankan。
 - 捨て牌、ドラ表示牌（手牌から離れた奥にある表向きの牌や、伏せた牌の山の上で表を向いている牌）、ほかの人の手牌、伏せた牌は書かない。
 
 注意
 - 牌が逆さや斜めに写っていても、向きを直して読む。
-- アガリの形になるように推測で直さない。見えたとおりに書く。
+- ${wait ? "テンパイ" : "アガリ"}の形になるように推測で直さない。見えたとおりに書く。
 - 自信のない牌は、concealed の中での番号（左端が0）を unsure に入れる。
 - 牌が写っていない、または読めないときは concealed を空にして、note に理由を20字以内で書く。
 
 次の形の JSON だけを返してください。
 {"concealed":["2m","3m","4m","0p","東"],"melds":[{"type":"pon","tiles":["白","白","白"]}],"win":"4m","unsure":[3],"note":""}`;
-const PHOTO_RETRY = (prev) => `
+const PHOTO_RETRY = (prev, wait) => `
 
-前回は次のように読み取りましたが、枚数か形がアガリの手になりませんでした。写真をもう一度、左端から1枚ずつ見直してください。読み飛ばし、二重に数えた牌、数の読み違いがないかを確かめます。形を合わせるための推測はせず、見えたとおりに書き直してください。
+前回は次のように読み取りましたが、枚数か形が${wait ? "テンパイ" : "アガリ"}の手になりませんでした。写真をもう一度、左端から1枚ずつ見直してください。読み飛ばし、二重に数えた牌、数の読み違いがないかを確かめます。形を合わせるための推測はせず、見えたとおりに書き直してください。
 前回: ${JSON.stringify(prev)}`;
 
 // 長い辺を縮めて JPEG にする（送る量を減らし、写真の向きもそろえる）
-const shrinkPhoto = async (file, max) => {
+const shrinkPhoto = async (file, max, q) => {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
@@ -1145,7 +1164,7 @@ const shrinkPhoto = async (file, max) => {
     const c = document.createElement("canvas");
     c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
     c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-    return (await new Promise(ok => c.toBlob(ok, "image/jpeg", 0.88))) || file;
+    return (await new Promise(ok => c.toBlob(ok, "image/jpeg", q || 0.88))) || file;
   } catch { throw { code: "image_rejected" }; } finally { URL.revokeObjectURL(url); }
 };
 const blobToBase64 = (blob) => new Promise((ok, ng) => {
@@ -1171,8 +1190,8 @@ const readTiles = async (blob, prompt, signal) => {
     content: [{ type: "image", source: { type: "base64", media_type: blob.type || "image/jpeg", data } }, { type: "text", text: prompt }],
   }));
 };
-// 読み取った JSON を、画面で使う形に直す
-const parseRead = (d) => {
+// 読み取った JSON を、画面で使う形に直す。wait=リーチの手牌（13枚か、切る前の14枚。アガリ牌は無い）
+const parseRead = (d, wait) => {
   const uns = new Set(Array.isArray(d && d.unsure) ? d.unsure.map(Number) : []);
   const list = (Array.isArray(d && d.concealed) ? d.concealed : []).map(tileFromCode).map((x, i) => x && { ...x, unsure: uns.has(i) }).filter(Boolean);
   const melds = (Array.isArray(d && d.melds) ? d.melds : []).map(m => {
@@ -1183,7 +1202,7 @@ const parseRead = (d) => {
     if (ty === "ankan") return { k: "k", t: xs[xs.length - 1].id, open: false, red };
     return { k: xs.length >= 4 || ty === "minkan" ? "k" : "p", t: lo, open: true, red };
   }).filter(Boolean).slice(0, 4);
-  const need = (4 - melds.length) * 3 + 2, w = d && d.win ? tileFromCode(d.win) : null;
+  const need = (4 - melds.length) * 3 + 2, w = d && d.win && !wait ? tileFromCode(d.win) : null;
   let win = null;
   if (w) {
     // アガリ牌が手牌の側に書かれていなければ足す
@@ -1191,9 +1210,69 @@ const parseRead = (d) => {
     for (let i = list.length - 1; i >= 0 && list.length >= need; i--) if (list[i].id === w.id) { win = i; break; }
   }
   const ids = list.map(x => x.id);
-  const good = ids.length === need ? handShapeOK(ids, melds) : ids.length === need - 1 ? handWaits(ids, melds).length > 0 : false;
-  return { list, melds, win, need, good, off: Math.abs(ids.length - need), note: d && d.note ? String(d.note).slice(0, 40) : "" };
+  const good = ids.length === need - 1 ? handWaits(ids, melds).length > 0
+    : ids.length !== need ? false
+    : wait ? [...new Set(ids)].some(x => { const i = ids.indexOf(x); return handWaits(ids.filter((_, k) => k !== i), melds).length > 0; })
+    : handShapeOK(ids, melds);
+  const off = wait && ids.length < need ? need - 1 - ids.length : Math.abs(ids.length - need);
+  return { list, melds, win, need, good, off, note: d && d.note ? String(d.note).slice(0, 40) : "" };
 };
+
+// リーチの待ちを読む。枚数か形が合わないときは1回だけ見直して、よいほうを返す
+const readWaitTiles = async (blob, pc, signal) => {
+  const prompt = PHOTO_PROMPT(pc, true);
+  const d1 = await readTiles(blob, prompt, signal), r1 = parseRead(d1, true);
+  saveClaudeConf({ n: (claudeConf().n || 0) + 1 });
+  if (r1.good || (!r1.list.length && !r1.melds.length)) return d1;
+  try {
+    const d2 = await readTiles(blob, prompt + PHOTO_RETRY(d1, true), signal), r2 = parseRead(d2, true);
+    if (r2.list.length && (r2.good || r2.off < r1.off)) return d2;
+  } catch {}
+  return d1;
+};
+
+// ── リーチの待ちと点数 ──
+// 手牌（13枚、または切る前の14枚）から、待ち牌ごとの翻・符を出す。extra = 写っている赤ドラのほかに足すドラの数
+// 返り値: [{ cut: 切る牌（13枚なら null）, waits: [{ id, left: 見えていない枚数, ron, tsumo }] }]
+const waitPlan = ({ tiles, melds, pc, rules, round, seat, riichi, dbl, extra = 0 }) => {
+  const plain = melds.map(({ k, t: b, open }) => ({ k, t: b, open }));
+  const need = (4 - melds.length) * 3 + 2, menzen = melds.every(m => !m.open);
+  const meldIds = melds.flatMap(m => (m.k === "s" ? [m.t, m.t + 1, m.t + 2] : new Array(m.k === "k" ? 4 : 3).fill(m.t)));
+  const meldRed = melds.reduce((a, m) => a + (m.red || 0), 0);
+  const opts = { kuitan: rules.kuitan !== false, renpuFu: 2, kiriage: !!rules.kiriage, kazoe: rules.kazoeYakuman !== false, multiYakuman: rules.doubleYakuman === true, doubleYakuman: false };
+  const count = (ids) => { const c = new Array(34).fill(0); ids.forEach(x => c[x]++); return c; };
+  const cuts = tiles.length === need - 1 ? [null] : tiles.length === need ? [...new Set(tiles.map(x => x.id))].sort((a, b) => a - b) : [];
+  return cuts.map(cut => {
+    // 同じ牌に赤があれば、赤でないほうを切る
+    const at = cut === null ? -1 : (() => { const i = tiles.findIndex(x => x.id === cut && !x.red); return i >= 0 ? i : tiles.findIndex(x => x.id === cut); })();
+    const rest = tiles.filter((_, i) => i !== at), ids = rest.map(x => x.id), have = count([...ids, ...meldIds]);
+    const aka = rest.filter(x => x.red).length + meldRed;
+    const waits = handWaits(ids, plain).filter(id => have[id] < 4 && !(pc === 3 && id >= 1 && id <= 7)).map(id => {
+      const dora = Math.max(0, aka + extra);
+      const ev = (tsumo) => {
+        const r = MJ.evaluate({ closed: [...ids, id], melds: plain, win: id, tsumo, riichi: !!riichi && menzen && !dbl, dbl: !!dbl && menzen, round, seat, dora, ura: 0, aka: 0 }, opts);
+        return r.ok ? r.best : null;
+      };
+      return { id, left: Math.max(0, 4 - have[id] - (cut === id ? 1 : 0)), ron: ev(false), tsumo: ev(true) };
+    });
+    return { cut, waits };
+  }).filter(p => p.waits.length > 0);
+};
+// 翻・符の言い方（役満・数え役満も）
+const bestHan = (b, rules) => (b.yakuman ? 13 * b.times : Math.min(b.han, rules.kazoeYakuman === false ? 12 : 13));
+const hanFuLabel = (b, rules) => {
+  const h = bestHan(b, rules);
+  return b.yakuman ? (h >= 39 ? "トリプル役満" : h >= 26 ? "ダブル役満" : "役満") : h >= 13 ? "数え役満" : h >= 5 ? `${h}翻` : `${h}翻${b.fu}符`;
+};
+// 点数の書き方（ロン・親のツモ・子のツモ）
+const payLine = (pc, kiriage) => (han, fu, parent, tsumo) => {
+  const r = calcScore(fu, han, parent, tsumo, kiriage, pc);
+  if (!tsumo) return `${r.total.toLocaleString()}点`;
+  if (parent || pc === 3) return `${r.each.toLocaleString()}点オール`;
+  return `${r.fromChild.toLocaleString()} / ${r.fromParent.toLocaleString()}点`;
+};
+// 文を「|」の位置でだけ折り返す（単語の途中で切れないように）
+const phrase = (s) => String(s || "").split("|").map((x, i) => <span key={i} style={{ display: "inline-block" }}>{x}</span>);
 
 // 撮影・写真選びのボタン（iPhoneでは、押すとすぐカメラが開く）
 function PhotoPick({ label, style, camera, onFile, children }) {
@@ -1345,7 +1424,7 @@ const PhotoGuide = ({ t, renderTile, w }) => {
 // sub    = サブのスマホで使うとき { who, send(file), answer(答え), reply, errText }。写真はメインへ送り、点数もメインが出す
 // remote = サブから届いた写真をメインで計算するとき { who, name, file, shot, answers }
 // whoAuto = あがった人が1人に決まるとき、その番号 / onState = 計算のようすを知らせる先
-function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc, start, confirmLabel, footNote, onConfirm, onCancel, sub, remote, whoAuto, onState }) {
+function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc, start, confirmLabel, footNote, onConfirm, onCancel, sub, remote, whoAuto, onState, onWait }) {
   const pc = game ? game.pc : calcN === 3 ? 3 : 4;
   const [who, setWho] = useState(game && fixed ? fixed.who : sub ? sub.who : remote ? remote.who : game && Number.isInteger(whoAuto) ? whoAuto : null);
   const [how, setHow] = useState(!fixed ? null : fixed.tsumo ? "tsumo" : game ? fixed.loser : "ron");   // "tsumo" / 放銃した人の番号 / "ron"（1局計算）
@@ -1704,6 +1783,7 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
           </div>
         )}
         {!started && !sub && <button onClick={() => setManual(true)} style={{ display: "block", width: "100%", minHeight: 44, padding: "8px 10px", border: "none", background: "none", color: t.dm, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>写真を使わず、牌を手で並べる</button>}
+        {!started && onWait && <button data-towait onClick={() => onWait(null)} style={{ display: "block", width: "100%", minHeight: 44, padding: "8px 10px", border: "none", background: "none", color: t.ac, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>リーチの待ちを調べる</button>}
         {photo && !asking && !sub && (
           <div style={{ ...box, padding: 8 }}>
             <img src={photo.url} alt="撮った手牌" onClick={() => setPhoto(p => ({ ...p, big: !p.big }))} style={{ display: "block", width: "100%", maxHeight: photo.big ? 420 : side ? 64 : readOK || vh < 700 ? 100 : 130, objectFit: "contain", background: "#000", borderRadius: 8, cursor: "pointer" }} />
@@ -1741,7 +1821,10 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
             <div style={{ fontSize: tight ? 17 : 19, fontWeight: 900, lineHeight: 1.4, marginBottom: 4, textWrap: "balance" }}>{{ who: game ? "だれがあがった？" : "親？ 子？", naki: "鳴いた？", riichi: "リーチした？", how: "ツモ？ ロン？", yaku: "写真ではわからない役とドラ" }[q]}</div>
             <div style={{ fontSize: 13, color: t.dm, lineHeight: 1.6, marginBottom: 12, minHeight: 21 }}>{{ who: "", naki: "暗カンだけのときは「なし」", riichi: "", how: "", yaku: "あてはまるものだけ押す" }[q]}</div>
             {q === "who" && (game
-              ? <div style={qGrid}>{game.names.map((n, i) => qBtn(who === i, n, () => answerWho(i), windOf(i) + (i === game.dealer ? "（親）" : "")))}</div>
+              ? (<>
+                <div style={qGrid}>{game.names.map((n, i) => qBtn(who === i, n, () => answerWho(i), windOf(i) + (i === game.dealer ? "（親）" : "")))}</div>
+                {onWait && photo && <button data-towait onClick={() => onWait(fileRef.current)} style={{ ...textBtn, display: "block", width: "100%", minHeight: 44, marginTop: 8, textAlign: "center" }}>アガリではなく、リーチの待ちを調べる</button>}
+              </>)
               : (<>
                 <div style={qGrid}>{[["親", true], ["子", false]].map(([l, v]) => qBtn(par === v, l, () => answerWho(v)))}</div>
                 <div style={{ ...lab, marginTop: 16 }}>人数</div>
@@ -1964,6 +2047,360 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
   );
 }
 
+// ── リーチの待ちと点数を調べる画面 ──
+// game = 対局中の情報 { names, pc, dealer, round, honba, unit, sticks, riichi, label } / who = だれの手牌か（null なら、はじめに選ぶ）
+// reader = 写真を読む係（サブのスマホでは、メインに読んでもらう）。undefined=このスマホのキーで読む / null=写真は使えない
+// 計算はどのスマホでも、その画面の中でする。結果を、ほかのスマホやメインの画面には出さない
+function WaitInput({ t, renderTile, rules, game, who: whoFixed, start, reader, onClose }) {
+  const pc = game.pc, far = reader !== undefined, payText = payLine(pc, rules.kiriage);
+  const [who, setWho] = useState(Number.isInteger(whoFixed) ? whoFixed : null);
+  const [tiles, setTiles] = useState([]);          // 手の内の牌 [{ id, red, unsure }]
+  const [melds, setMelds] = useState([]);          // 暗カン [{ k:"k", t, open:false, red }]
+  const [pad, setPad] = useState(null);            // 牌パネル: {mode:"add"} / {mode:"edit",i} / {mode:"kan"}
+  const [dama, setDama] = useState(false);         // リーチせずに待つとき
+  const [doraSet, setDoraSet] = useState(null);    // ドラの合計（赤ドラも込み）。null=写っている赤ドラの数
+  const [cutSel, setCutSel] = useState(null);      // 切る牌（null=いちばん待ちの多いもの）
+  const [photo, setPhoto] = useState(null);        // { url, big }
+  const [reading, setReading] = useState(false);
+  const [note, setNote] = useState(null);          // { ok, text }
+  const [route, setRoute] = useState(far ? (reader ? "main" : null) : photoRoute());
+  const [manual, setManual] = useState(far && !reader);
+  const ctlRef = React.useRef(null), urlRef = React.useRef(null), fileRef = React.useRef(null), handRef = React.useRef(null);
+  React.useEffect(() => { if (pad && handRef.current) handRef.current.scrollIntoView({ block: "nearest" }); }, [!!pad]);
+
+  const windOf = (i) => "東南西北"[(i - game.dealer + pc) % pc];
+  const need = (4 - melds.length) * 3 + 2;         // 切る前の枚数
+  const used = new Array(34).fill(0);
+  tiles.forEach(x => used[x.id]++); melds.forEach(m => { used[m.t] += 4; });
+  const aka = tiles.filter(x => x.red).length + melds.reduce((a, m) => a + (m.red || 0), 0), dora = doraSet === null ? aka : doraSet;
+  const declared = who !== null && !!game.riichi[who], riichi = declared || !dama;
+  const parent = who === game.dealer, seat = who === null ? 28 : 27 + ((who - game.dealer + pc) % pc);
+
+  // ── 写真 ──
+  const fill = (r) => {
+    // リーチは鳴いていない手なので、鳴いた組に見えたものは手牌に戻す（カンは暗カンとみなす）
+    const back = r.melds.filter(m => m.k !== "k").flatMap(m => (m.k === "s" ? [0, 1, 2].map(d => m.t + d) : [m.t, m.t, m.t]).map((id, i) => ({ id, red: i < (m.red || 0) && id < 27 && id % 9 === 4, unsure: true })));
+    const kans = r.melds.filter(m => m.k === "k").map(m => ({ ...m, open: false }));
+    setTiles([...back, ...r.list]); setMelds(kans); setPad(null); setCutSel(null);
+    return back.length ? parseRead({ concealed: [...back, ...r.list].map(x => (x.id >= 27 ? "東南西北白發中"[x.id - 27] : (x.red ? 0 : x.id % 9 + 1) + "mps"[Math.floor(x.id / 9)])), melds: kans.map(m => ({ type: "ankan", tiles: new Array(4).fill(m.t >= 27 ? "東南西北白發中"[m.t - 27] : (m.t % 9 + 1) + "mps"[Math.floor(m.t / 9)]) })) }, true) : r;
+  };
+  const readPhoto = async (f) => {
+    fileRef.current = f;
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+    urlRef.current = URL.createObjectURL(f);
+    setPhoto({ url: urlRef.current, big: false }); setNote(null); setPad(null); setTiles([]); setMelds([]); setCutSel(null); setDoraSet(null);
+    if (ctlRef.current) ctlRef.current.abort();
+    const ctl = new AbortController(); ctlRef.current = ctl;
+    const mine = () => ctlRef.current === ctl;
+    let late = false;
+    const timer = setTimeout(() => { late = true; ctl.abort(); }, far ? 170000 : 130000);
+    setReading(true);
+    try {
+      const d = far ? await reader(f, ctl.signal) : await readWaitTiles(await shrinkPhoto(f, photoRoute() === "key" ? 2200 : 1800), pc, ctl.signal);
+      if (!mine()) return;
+      let r = parseRead(d, true);
+      if (!r.list.length && !r.melds.length) { setNote({ ok: false, text: `牌を読み取れませんでした${r.note ? `（${r.note}）` : ""}。|明るい場所で、|手牌全体を撮ってください` }); return; }
+      r = fill(r);
+      const n = r.list.length + r.melds.length * 4, un = r.list.some(x => x.unsure);
+      setNote(r.good
+        ? { ok: true, text: `${n}枚を読み取りました。|` + (un ? "点線の牌は|自信がないので、|確かめてください" : "違う牌は|タップして直せます") }
+        : { ok: false, text: (r.off ? `手牌が${r.off}枚${r.list.length < r.need ? "足りません" : "多いです"}。` : "テンパイになっていません。") + "|写真と見比べて、|違う牌を直してください" });
+      if (!r.good) setPhoto(p => p && { ...p, big: true });
+    } catch (e) {
+      if (!mine()) return;
+      const code = late ? "timeout" : e && e.code;
+      if (code !== "cancelled") setNote({ ok: false, text: far ? farErrorText(late ? { code } : e) : claudeErrorText(late ? { code } : e) });
+    } finally {
+      clearTimeout(timer);
+      if (mine()) { setReading(false); ctlRef.current = null; }
+    }
+  };
+  const stopReading = () => { const c = ctlRef.current; ctlRef.current = null; if (c) c.abort(); setReading(false); };
+  React.useEffect(() => {
+    if (start) readPhoto(start);
+    return () => { const c = ctlRef.current; ctlRef.current = null; if (c) c.abort(); if (urlRef.current) URL.revokeObjectURL(urlRef.current); };
+  }, []);
+
+  // ── 牌の手直し ──
+  const touched = () => { setNote(n => (n && !n.ok ? null : n)); setCutSel(null); };
+  const onPad = (id) => {
+    touched();
+    if (pad.mode === "add") { setTiles(a => [...a, { id, red: false }]); if (tiles.length + 1 >= need - 1) setPad(null); }
+    else if (pad.mode === "edit") { setTiles(a => a.map((x, k) => (k === pad.i ? { id, red: false } : x))); setPad(null); }
+    else { // 暗カン: 手牌にあるその牌を、カンの組に移す
+      const red = tiles.filter(x => x.id === id && x.red).length;
+      setTiles(a => a.filter(x => x.id !== id)); setMelds(a => [...a, { k: "k", t: id, open: false, red }]); setPad(null);
+    }
+  };
+  const padOff = (id) => (pc === 3 && id >= 1 && id <= 7) || (pad.mode === "add" ? used[id] >= 4 || tiles.length >= need
+    : pad.mode === "edit" ? used[id] - (tiles[pad.i] && tiles[pad.i].id === id ? 1 : 0) >= 4 : melds.some(m => m.t === id));
+
+  // ── 待ち ──
+  const arg = who !== null && !reading && (tiles.length === need || tiles.length === need - 1) ? { tiles: tiles.map(({ id, red }) => ({ id, red: !!red })), melds, pc, rules, round: game.round, seat, riichi, extra: dora - aka } : null;
+  const key = arg ? JSON.stringify(arg) : "";
+  const plans = useMemo(() => (arg ? waitPlan(arg) : []), [key]);
+  const score = (p) => p.waits.reduce((a, w) => a + w.left, 0) * 100 + p.waits.length;      // はじめは、いちばん多く待てる切り方を見せる
+  const plan = plans.find(p => p.cut !== null && p.cut === cutSel) || plans.reduce((a, p) => (!a || score(p) > score(a) ? p : a), null);
+  const cutAt = !plan || plan.cut === null ? -1 : (() => { const i = tiles.findIndex(x => x.id === plan.cut && !x.red); return i >= 0 ? i : tiles.findIndex(x => x.id === plan.cut); })();
+  const status = reading ? "牌を読み取っています…"
+    : who === null ? "だれの手牌か、選んでください"
+    : !tiles.length ? "手牌を並べてください"
+    : tiles.length > need ? `手牌が${tiles.length - need}枚多いです`
+    : tiles.length < need - 1 ? `手牌があと${need - 1 - tiles.length}枚足りません`
+    : used.some(n => n > 4) ? "同じ牌が5枚以上あります"
+    : tiles.length === need ? "どれを切っても|テンパイになりません。|違う牌があれば直してください"
+    : "テンパイになっていません。|違う牌があれば直してください";
+
+  // ── 見た目 ──
+  const vw = window.innerWidth, vh = window.innerHeight, side = vw > vh && vw >= 600, sideW = 344;
+  const colW = side ? vw - sideW : Math.min(vw, 520), tight = colW < 360;
+  const inner = { width: "100%", maxWidth: 520, margin: "0 auto" };
+  const tileW = Math.min(40, Math.floor((colW - 24 - (tight ? 14 : 26) - (tight ? 12 : 30)) / 7)), padW = Math.min(33, Math.floor(((side ? sideW : Math.min(vw, 520)) - (tight ? 16 : 48)) / 9));
+  const box = { background: t.card, border: `1px solid ${t.bd}`, borderRadius: 12, padding: 12, marginBottom: 10 };
+  const plainBtn = { padding: 0, border: "none", background: "none", cursor: "pointer" };
+  const pickBtn = { display: "flex", alignItems: "center", justifyContent: "center", minHeight: 44, borderRadius: 10, flex: 1, background: t.sf, color: t.tx, border: `1px solid ${t.bd}`, fontSize: 13, fontWeight: 700, padding: "6px 10px", textAlign: "center" };
+  const chip = (on, label, onClick) => (
+    <button key={label} aria-pressed={on} onClick={onClick} style={{ flex: 1, minWidth: 0, minHeight: 44, padding: "8px 6px", borderRadius: 9, border: `1.5px solid ${on ? t.ac : t.bd}`, background: on ? t.acS : "transparent", color: on ? t.ac : t.tx, fontSize: 14, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</button>
+  );
+  const readOK = !!(photo && !reading && note && note.ok), showTiles = manual || (!!photo && !reading);
+  const cur = pad && pad.mode === "edit" ? tiles[pad.i] : null;
+  const honba = [game.honba > 0 && `${game.honba}本場 +${(game.honba * game.unit).toLocaleString()}`, game.sticks > 0 && `リーチ棒 +${(game.sticks * 1000).toLocaleString()}`].filter(Boolean).join("・|");
+  const result = () => {
+    if (!plan) return <div role="status" data-status style={{ fontSize: 14, fontWeight: 700, lineHeight: 1.6, color: t.gd, padding: "2px 0 8px", textAlign: "center" }}>{phrase(status)}</div>;
+    const sig = (b) => (b ? `${bestHan(b, rules)}/${b.yakuman ? 0 : b.fu}` : "なし"), groups = [];
+    plan.waits.forEach(w => { const k = sig(w.ron) + "|" + sig(w.tsumo), g = groups.find(x => x.k === k); if (g) g.list.push(w); else groups.push({ k, list: [w] }); });   // 点数が同じ待ちは、ひとまとめ
+    const line = (label, b, isTsumo) => {
+      const h = b ? bestHan(b, rules) : 0, lim = b && !b.yakuman && h < 13 ? limitLabel(h, b.fu, rules.kiriage) : null;
+      return (
+        <div data-waitpay={isTsumo ? "tsumo" : "ron"} style={{ display: "flex", alignItems: "baseline", gap: tight ? 4 : 8, minHeight: 26 }}>
+          <span style={{ width: tight ? 28 : 34, flexShrink: 0, fontSize: 13, fontWeight: 800, color: t.dm }}>{label}</span>
+          {b ? <>
+            <span data-hanfu style={{ flex: 1, minWidth: 0, fontSize: 12, color: t.dm, fontWeight: 700, whiteSpace: "nowrap" }}>{hanFuLabel(b, rules)}{lim ? `・${lim}` : ""}</span>
+            <span data-pay style={{ fontSize: tight ? 16 : 18, fontWeight: 900, color: t.gd, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{payText(h, h >= 5 ? 30 : b.fu, parent, isTsumo)}</span>
+          </> : <span data-hanfu style={{ flex: 1, fontSize: 13, fontWeight: 700, color: t.rd }}>役なし（あがれません）</span>}
+        </div>
+      );
+    };
+    const yakuOf = (b) => (b ? (b.yakuman || [...b.yaku, ...(b.doraHan ? [["ドラ", b.doraHan]] : [])]).map(([n, h]) => (n === "立直" ? "リーチ" : n === "ドラ" ? "ドラ" + h : n)).join("・") : "");
+    return (
+      <div data-waits>
+        {plan.cut !== null && (
+          <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "6px 8px", marginBottom: 8 }}>
+            <span style={{ fontSize: 13, fontWeight: 800 }}>切る牌</span>
+            {plans.map(p => <button key={p.cut} data-cut={p.cut} aria-pressed={p === plan} aria-label={`${MJ.tileName(p.cut)}を切る`} onClick={() => setCutSel(p.cut)} style={{ ...plainBtn, minWidth: 34, borderRadius: 6, outline: p === plan ? `3px solid ${t.gd}` : "none", outlineOffset: 1, opacity: p === plan ? 1 : 0.6 }}>{renderTile(...TILE_PARTS(p.cut), 30)}</button>)}
+          </div>
+        )}
+        <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
+          <span data-waitsum style={{ fontSize: 14, fontWeight: 800, whiteSpace: "nowrap" }}>待ち {plan.waits.length}種・残り{plan.waits.reduce((a, w) => a + w.left, 0)}枚</span>
+          {honba && <span data-extra style={{ fontSize: 12, color: t.dm, textAlign: "right" }}>{phrase("別に " + honba)}</span>}
+        </div>
+        {groups.map((g, k) => (
+          <div key={k} data-waitgroup style={{ background: t.sf, border: `1px solid ${t.bd}`, borderRadius: 10, padding: "8px 10px", marginBottom: 6 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 10px", marginBottom: 4 }}>
+              {g.list.map(w => (
+                <span key={w.id} data-waittile={w.id} data-left={w.left} style={{ display: "flex", alignItems: "center", gap: 4, opacity: w.left ? 1 : 0.45 }}>
+                  {renderTile(...TILE_PARTS(w.id), g.list.length > 6 ? 24 : 32)}<span style={{ fontSize: 12, fontWeight: 700, color: t.dm, whiteSpace: "nowrap" }}>残り{w.left}</span>
+                </span>
+              ))}
+            </div>
+            {line("ロン", g.list[0].ron, false)}
+            {line("ツモ", g.list[0].tsumo, true)}
+            <div data-waityaku style={{ fontSize: 12, color: t.dm, lineHeight: 1.6 }}>{yakuOf(g.list[0].ron || g.list[0].tsumo)}</div>
+          </div>
+        ))}
+        <div style={{ fontSize: 12, color: t.dm, lineHeight: 1.6 }}>{phrase(`残りは、自分の手牌だけを引いた枚数です。|${riichi ? "一発・裏ドラと、" : ""}アガリ牌のドラは入っていません。|捨て牌に待ち牌があると、|フリテンでロンできません`)}</div>
+      </div>
+    );
+  };
+
+  return (
+    <div data-waitinput style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 160, background: t.bg, color: t.tx, display: "flex", flexDirection: "column", paddingTop: "env(safe-area-inset-top)", paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)" }}>
+      <div style={{ flexShrink: 0, background: t.card, borderBottom: `1px solid ${t.bd}`, padding: side ? "6px 14px" : "10px 14px" }}>
+        <div style={{ ...inner, maxWidth: side ? "none" : 520, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ display: "flex", alignItems: "baseline", flexWrap: "wrap", gap: "0 8px", lineHeight: 1.35 }}>
+              <span style={{ fontSize: 16, fontWeight: 900, whiteSpace: "nowrap" }}>リーチの待ちと点数</span><span style={{ fontSize: 12, color: t.dm, whiteSpace: "nowrap" }}>{game.label}</span>
+            </div>
+            {who !== null && <div data-answer style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{windOf(who)} {game.names[who]}</div>}
+          </div>
+          <button onClick={onClose} style={{ minHeight: 40, padding: "8px 14px", borderRadius: 10, border: `1px solid ${t.bd}`, background: t.sf, color: t.tx, fontSize: 13, fontWeight: 700, cursor: "pointer", flexShrink: 0 }}>とじる</button>
+        </div>
+      </div>
+      <div style={{ flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: side ? "row" : "column" }}>
+      <div data-scroll style={{ flex: "1 1 auto", minWidth: 0, minHeight: 0, overflowY: "auto", WebkitOverflowScrolling: "touch", overscrollBehavior: "contain", padding: "10px 12px 4px" }}>
+      <div style={inner}>
+        {!route && far && <div style={{ fontSize: 13, color: t.dm, lineHeight: 1.7, padding: "0 2px 10px" }}>{phrase("牌を手で並べてください。|メインのスマホにAPIキーを入れると、|写真でも調べられます")}</div>}
+        {!route && !far && !manual && (
+          <div style={box}>
+            <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 8 }}>写真を使うには、はじめに1回だけ設定します</div>
+            <ClaudeKeyPanel t={t} onSaved={() => setRoute(photoRoute())} />
+          </div>
+        )}
+        {route && !photo && !manual && (
+          <div style={box}>
+            <PhotoPick label="手牌を撮る" camera onFile={readPhoto} style={{ ...pickBtn, minHeight: 54, background: t.gd, color: "#1a1a1a", border: "none", fontSize: 17, fontWeight: 900 }}>📷 手牌を撮る</PhotoPick>
+            <div role="img" aria-label="手牌を横1列に並べて撮る" style={{ display: "flex", justifyContent: "center", gap: 1, padding: "22px 0 18px", margin: "12px 0 10px", borderRadius: 10, background: `#04543a url(${TABLE_IMG}) center / 220% auto` }}>
+              {[1, 2, 3, 12, 13, 14, 15, 16, 20, 21, 22, 25, 25, 30].map((id, i) => <span key={i} style={{ marginLeft: i === 13 ? 5 : 0 }}>{renderTile(...TILE_PARTS(id), Math.min(24, Math.floor((colW - 74) / 14)))}</span>)}
+            </div>
+            <div style={{ fontSize: 13, lineHeight: 1.8 }}>{["手牌を横1列に並べて、全部写す", "切る前の14枚でもよい（切る牌ごとに待ちが出る）", ...(far ? ["結果は、このスマホだけに出る"] : [])].map(x => <div key={x} style={{ paddingLeft: "1em", textIndent: "-1em" }}>・{x}</div>)}</div>
+            <PhotoPick label="保存してある写真を使う" onFile={readPhoto} style={{ display: "block", padding: "12px 0 8px", textAlign: "center", color: t.ac, fontSize: 13, fontWeight: 700, lineHeight: 1.4 }} />
+          </div>
+        )}
+        {!photo && !manual && <button onClick={() => setManual(true)} style={{ display: "block", width: "100%", minHeight: 44, padding: "8px 10px", border: "none", background: "none", color: t.dm, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>写真を使わず、牌を手で並べる</button>}
+        {photo && (
+          <div style={{ ...box, padding: 8 }}>
+            <img src={photo.url} alt="撮った手牌" onClick={() => setPhoto(p => ({ ...p, big: !p.big }))} style={{ display: "block", width: "100%", maxHeight: photo.big ? 420 : side ? 64 : readOK || vh < 700 ? 100 : 130, objectFit: "contain", background: "#000", borderRadius: 8, cursor: "pointer" }} />
+            {reading ? (
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}>
+                <div role="status" style={{ flex: 1, fontSize: 13, fontWeight: 700, lineHeight: 1.6, color: t.gd }}>{far ? "メインのスマホで読み取っています…" : "牌を読み取っています…"}</div>
+                <button onClick={stopReading} style={{ minHeight: 40, padding: "8px 14px", borderRadius: 9, border: `1px solid ${t.bd}`, background: "transparent", color: t.tx, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>止める</button>
+              </div>
+            ) : (
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}>
+                {readOK && <div role="status" data-note style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: 1.5, color: t.gn }}>{phrase(note.text)}</div>}
+                <PhotoPick label="撮り直す" camera onFile={readPhoto} style={{ ...pickBtn, flex: readOK ? "0 0 auto" : 1, whiteSpace: "nowrap" }} />
+                {!readOK && <button onClick={() => { if (fileRef.current) readPhoto(fileRef.current); }} style={{ ...pickBtn, cursor: "pointer", padding: "6px 4px", whiteSpace: "nowrap" }}>もう一度読み取る</button>}
+              </div>
+            )}
+          </div>
+        )}
+        {note && !readOK && <div role="status" data-note style={{ fontSize: 13, lineHeight: 1.7, padding: "9px 11px", marginBottom: 10, borderRadius: 10, color: t.gd, background: t.gdS, border: `1px solid ${t.gd}55` }}>{phrase(note.text)}</div>}
+        {who === null && (photo || manual) && (
+          <div data-ask="who" style={{ ...box, border: `1.5px solid ${t.ac}` }}>
+            <div style={{ fontSize: 17, fontWeight: 900, marginBottom: 10 }}>だれの手牌？</div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
+              {game.names.map((n, i) => (
+                <button key={i} data-q onClick={() => setWho(i)} style={{ minHeight: 60, minWidth: 0, padding: "8px 6px", borderRadius: 12, border: `2px solid ${t.bd}`, background: t.sf, color: t.tx, fontSize: 16, fontWeight: 800, lineHeight: 1.35, cursor: "pointer" }}>
+                  <span style={{ display: "block", fontSize: 12, color: t.dm }}>{windOf(i)}{i === game.dealer ? "（親）" : ""}</span>
+                  <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{n}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {showTiles && (<>
+          <div ref={handRef} style={{ ...box, padding: tight ? "12px 6px" : 12 }}>
+            <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8 }}>手牌 <span style={{ color: tiles.length === need || tiles.length === need - 1 ? t.gn : t.gd }}>{tiles.length}</span><span style={{ color: t.dm }}>枚（{need - 1}枚か、切る前の{need}枚）</span></div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: tight ? "5px 2px" : 5 }}>
+              {tiles.map((x, i) => {
+                const sel = pad && pad.mode === "edit" && pad.i === i, cut = cutAt === i;
+                return (
+                  <button key={i} data-hand={x.id} {...(cut ? { "data-cutat": x.id } : {})} onClick={() => setPad(sel ? null : { mode: "edit", i })} aria-label={MJ.tileName(x.id) + (cut ? "（切る牌）" : "")} style={{ ...plainBtn, display: "flex", flexDirection: "column", alignItems: "center" }}>
+                    <span style={{ position: "relative", display: "block", borderRadius: 6, outline: sel ? `3px solid ${t.ac}` : cut ? `3px solid ${t.gd}` : x.unsure ? `2px dashed ${t.rd}` : "none", outlineOffset: 1 }}>
+                      {renderTile(...TILE_PARTS(x.id), tileW)}
+                      {x.red && <span style={{ position: "absolute", right: 1, top: 1, fontSize: 10, fontWeight: 900, lineHeight: 1, color: "#fff", background: "#d33", borderRadius: 4, padding: "2px 3px" }}>赤</span>}
+                    </span>
+                    <span style={{ fontSize: 10, fontWeight: 800, height: 13, lineHeight: "13px", marginTop: 6, color: t.gd }}>{cut ? "切る" : ""}</span>
+                  </button>
+                );
+              })}
+              {tiles.length < need && <button data-add aria-label="手牌を足す" onClick={() => setPad(p => (p && p.mode === "add" ? null : { mode: "add" }))} style={{ height: Math.round(tileW * 1.35), width: tileW, justifySelf: "center", padding: 0, borderRadius: 6, border: `2px dashed ${t.ac}`, background: t.acS, color: t.ac, fontSize: 22, fontWeight: 800, cursor: "pointer" }}>＋</button>}
+            </div>
+            {melds.length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8, paddingTop: 10, borderTop: `1px solid ${t.bd}` }}>
+                {melds.map((m, i) => (
+                  <div key={i} data-meld style={{ display: "flex", alignItems: "center", gap: 6, background: t.sf, borderRadius: 9, padding: "6px 4px 6px 8px", border: `1px solid ${t.bd}` }}>
+                    <span style={{ fontSize: 11, fontWeight: 800, color: t.ac }}>暗カン{m.red ? " 赤" + m.red : ""}</span>
+                    <span style={{ display: "flex", gap: 1 }}>{[0, 1, 2, 3].map(k => <span key={k}>{renderTile(...TILE_PARTS(m.t), 25)}</span>)}</span>
+                    <button aria-label="この組を消す" onClick={() => { touched(); setMelds(a => a.filter((_, k) => k !== i)); setPad(null); }} style={{ width: 34, height: 34, padding: 0, border: "none", background: "none", color: t.dm, fontSize: 15, cursor: "pointer" }}>✕</button>
+                  </div>
+                ))}
+              </div>
+            )}
+            {melds.length < 4 && <button data-kan onClick={() => setPad(p => (p && p.mode === "kan" ? null : { mode: "kan" }))} style={{ width: "100%", minHeight: 40, marginTop: 6, borderRadius: 9, border: `1px dashed ${t.bd}`, background: "transparent", color: t.dm, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>＋ 暗カンがある</button>}
+          </div>
+          <div style={box}>
+            <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
+              {declared ? <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", minHeight: 44, borderRadius: 9, background: t.acS, color: t.ac, fontSize: 13, fontWeight: 800 }}>リーチ（宣言ずみ）</div>
+                : <>{chip(!dama, "リーチする", () => setDama(false))}{chip(dama, "リーチしない", () => setDama(true))}</>}
+            </div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 13, fontWeight: 800 }}>いま手にあるドラの数</div>
+                <div style={{ fontSize: 12, color: t.dm, lineHeight: 1.5 }}>{phrase(`赤ドラ${pc === 3 ? "・抜きドラ" : ""}も|入れた合計`)}</div>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                <button aria-label="ドラを減らす" disabled={!dora} onClick={() => setDoraSet(Math.max(0, dora - 1))} style={{ width: 44, height: 44, padding: 0, borderRadius: 9, border: `1.5px solid ${dora ? t.gd : t.bd}`, background: dora ? t.gdS : "transparent", color: dora ? t.gd : t.dm, fontSize: 19, fontWeight: 800, cursor: "pointer" }}>−</button>
+                <span data-dora role="status" style={{ minWidth: 34, textAlign: "center", fontSize: 22, fontWeight: 900, color: dora ? t.gd : t.dm }}>{dora}</span>
+                <button aria-label="ドラを増やす" onClick={() => setDoraSet(Math.min(40, dora + 1))} style={{ width: 44, height: 44, padding: 0, borderRadius: 9, border: `1.5px solid ${t.gd}`, background: t.gdS, color: t.gd, fontSize: 19, fontWeight: 800, cursor: "pointer" }}>＋</button>
+              </div>
+            </div>
+            {aka > 0 && doraSet === null && <div data-aka style={{ fontSize: 12, color: t.gd, lineHeight: 1.6, marginTop: 8 }}>写っている赤ドラ{aka}枚は、もう入れてあります</div>}
+          </div>
+        </>)}
+      </div>
+      </div>
+      {pad && (
+        <div data-padpanel style={{ flexShrink: 0, background: t.card, padding: `6px ${tight ? 4 : 12}px calc(12px + env(safe-area-inset-bottom))`, ...(side ? { width: sideW, overflowY: "auto", borderLeft: `2px solid ${t.ac}` } : { borderTop: `2px solid ${t.ac}` }) }}>
+          <div style={inner}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+              <span style={{ fontSize: 13, fontWeight: 800, color: t.ac }}>{pad.mode === "add" ? "追加する牌" : pad.mode === "edit" ? "この牌を直す" : "暗カンした牌"}</span>
+              <button onClick={() => setPad(null)} style={{ background: "none", border: "none", minHeight: 36, padding: "6px 8px", color: t.dm, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>とじる</button>
+            </div>
+            {cur && (
+              <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+                {cur.id < 27 && cur.id % 9 === 4 && chip(!!cur.red, cur.red ? "赤ドラをやめる" : "赤ドラにする", () => { const i = pad.i; touched(); setTiles(a => a.map((x, k) => (k === i ? { ...x, red: !x.red } : x))); setPad(null); })}
+                {cur.unsure && chip(false, "合っている", () => { const i = pad.i; setTiles(a => a.map((x, k) => (k === i ? { ...x, unsure: false } : x))); setPad(null); })}
+                {chip(false, "消す", () => { const i = pad.i; touched(); setTiles(a => a.filter((_, k) => k !== i)); setPad(null); })}
+              </div>
+            )}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(9, minmax(0, 1fr))", gap: tight ? "6px 1px" : "6px 3px", justifyItems: "center" }}>
+              {Array.from({ length: 34 }, (_, id) => { const dis = padOff(id); return <button key={id} data-pad={id} aria-label={MJ.tileName(id)} disabled={dis} onClick={() => onPad(id)} style={{ ...plainBtn, cursor: dis ? "default" : "pointer", opacity: dis ? 0.22 : 1 }}>{renderTile(...TILE_PARTS(id), padW)}</button>; })}
+            </div>
+          </div>
+        </div>
+      )}
+      {!pad && (photo || manual) && (
+        <div style={{ flexShrink: 0, background: t.card, padding: "10px 12px calc(10px + env(safe-area-inset-bottom))", overflowY: "auto", overscrollBehavior: "contain", ...(side ? { width: sideW, borderLeft: `1px solid ${t.bd}` } : { maxHeight: "50%", borderTop: `1px solid ${t.bd}` }) }}>
+          <div style={inner}>{result()}</div>
+        </div>
+      )}
+      </div>
+    </div>
+  );
+}
+
+// ── サブの画面: みんなの点数 ──
+// st = メインから届いた対局のようす / seat = このスマホの人（-1=まだ） / fin = 終わった対局の結果のとき
+const subSign = (x) => (x > 0 ? "+" : x < 0 ? "−" : "±") + Math.abs(x).toLocaleString();
+function SubScores({ t, st, seat, fin, room }) {
+  const names = st.names || [], pc = names.length, wind = (i) => "東南西北"[(i - st.dealer + pc) % pc];
+  const wide = window.innerWidth > window.innerHeight && window.innerWidth >= 560, tight = window.innerWidth < 350;   // 横向き: 2人ずつ並べる
+  const order = names.map((n, i) => ({ i, n, sc: st.scores[i] || 0 })).sort((a, b) => b.sc - a.sc || a.i - b.i);
+  // 1画面に収まるように、残った高さ（room）を人数で分ける
+  const lines = wide ? Math.ceil(pc / 2) : pc, rowH = Math.max(62, Math.min(104, Math.floor((window.innerHeight - room - 8 * (lines - 1)) / lines)));
+  return (
+    <div data-scores style={{ display: "grid", gap: 8, gridTemplateColumns: wide ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)" }}>
+      <style>{"@keyframes subPop{0%{background:rgba(242,193,78,.45)}100%{background:transparent}}"}</style>
+      {order.map((r, k) => {
+        const mine = r.i === seat, d = !fin && st.delta ? st.delta[r.i] : 0, diff = seat >= 0 ? r.sc - st.scores[seat] : 0;
+        return (
+          <div key={r.i} data-row={r.i} style={{ display: "flex", alignItems: "center", gap: tight ? 6 : 10, minHeight: rowH, padding: tight ? "6px 9px" : "6px 12px", borderRadius: 14, boxSizing: "border-box", background: mine ? t.gdS : t.card, border: `1.5px solid ${mine ? t.gd : t.bd}` }}>
+            <span style={{ width: 20, flexShrink: 0, textAlign: "center", fontSize: 19, fontWeight: 900, color: k === 0 ? t.gd : t.dm }}>{k + 1}</span>
+            <div style={{ flex: "1 1 0", minWidth: tight ? 72 : 96 }}>
+              {!fin && <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <span style={{ flexShrink: 0, fontSize: 13, fontWeight: 900, color: r.i === st.dealer ? t.gd : t.dm }}>{wind(r.i)}{r.i === st.dealer && !tight ? "・親" : ""}</span>
+                {(st.riichi || [])[r.i] && <span data-riichi style={{ flexShrink: 0, fontSize: 11, fontWeight: 800, color: "#fff", background: "#c83232", borderRadius: 5, padding: "1px 6px" }}>リーチ</span>}
+              </div>}
+              <div style={{ fontSize: "clamp(15px, 4.6vw, 19px)", fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", lineHeight: 1.4 }}>{r.n}</div>
+            </div>
+            <div style={{ textAlign: "right", flex: "0 1 auto", minWidth: "min-content" }}>
+              <div data-score key={r.sc} style={{ fontSize: "clamp(23px, 7.6vw, 32px)", fontWeight: 900, lineHeight: 1.2, fontVariantNumeric: "tabular-nums", color: r.sc < 0 ? t.rd : t.tx, borderRadius: 6, animation: "subPop 1.6s ease-out" }}>{r.sc.toLocaleString()}</div>
+              <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", columnGap: 8, fontSize: 12, fontWeight: 700, lineHeight: 1.4, color: t.dm, whiteSpace: "nowrap", minHeight: 17 }}>
+                {fin ? <span data-pt style={{ fontSize: 14, color: fin[r.i] < 0 ? t.rd : t.gn }}>{subSign(fin[r.i])}pt</span>
+                  : seat < 0 ? null
+                  : mine ? (k === 0 ? null : <span data-diff>{order[0].sc === r.sc ? "トップと同点" : `トップまで ${(order[0].sc - r.sc).toLocaleString()}`}</span>)
+                  : <span data-diff>{diff === 0 ? "同点" : `差 ${subSign(diff)}`}</span>}
+                {d ? <span data-delta style={{ color: d > 0 ? t.gn : t.rd }}>前局 {subSign(d)}</span> : null}
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 // ── サブの画面（QRから開いた、各自のスマホ） ──
 const loadSub = (room) => { try { const v = JSON.parse(localStorage.getItem("mj_sub") || "null"); return v && v.room === room ? v : null; } catch { return null; } };
 function SubApp({ room }) {
@@ -1979,8 +2416,15 @@ function SubApp({ room }) {
   const [shoot, setShoot] = useState(null);         // 撮る画面 { file }
   const [shotId, setShotId] = useState(null);
   const [slow, setSlow] = useState(false);          // メインから返事がない
+  const [wait, setWait] = useState(null);           // リーチの待ちの画面 { file, st, seat }
+  const [online, setOnline] = useState(null);       // このスマホの通信。null=まだ分からない
+  const [last, setLast] = useState(null);           // 終わった対局の結果（次の対局が始まるまで出しておく）
+  const [, setTurn] = useState(0);                  // 向きを変えたら、並べ方を決め直す
   const shotRef = React.useRef(null);
   const ansRef = React.useRef(null);
+  const askRef = React.useRef(null);                // メインに頼んでいる「リーチの待ち」 { id, hear }
+  React.useEffect(() => { const f = () => setTurn(n => n + 1); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
+  React.useEffect(() => { if (st && st.fin) setLast(st.fin); else if (st && st.names) setLast(null); }, [st]);
 
   React.useEffect(() => {
     let dead = false; const offs = [];
@@ -1992,7 +2436,12 @@ function SubApp({ room }) {
         const bad = (e) => { if (!dead) setErr(netErrText(e)); };
         offs.push(Net.on(`rooms/${room}/state`, v => { if (!dead) setSt(v); }, bad));
         offs.push(Net.on(`rooms/${room}/members`, v => { if (!dead) setMembers(v || {}); }, bad));
-        offs.push(Net.on(`rooms/${room}/replies/${u.uid}`, v => { if (!dead) setReply(v); }, bad));
+        offs.push(Net.on(`rooms/${room}/replies/${u.uid}`, v => {
+          if (dead) return;
+          setReply(v);
+          if (v && askRef.current && askRef.current.id === v.id) askRef.current.hear(v);
+        }, bad));
+        offs.push(Net.online(v => { if (!dead) setOnline(v); }));
         setUid(u.uid);
       } catch (e) { if (!dead) setErr(netErrText(e)); }
     })();
@@ -2017,6 +2466,9 @@ function SubApp({ room }) {
   React.useEffect(() => { if (uid && seat >= 0 && !members[uid] && !busy) join(seat); }, [uid, seat, !!members[uid]]);
 
   const live = reply && reply.id === shotId ? reply : null;
+  // 反映されると局が進み、リーチの印も消える。そのまま渡すと「鳴いた？」の質問に戻ってしまうので、撮った局のまま止めておく
+  const shotGame = React.useRef(null);
+  if (names && (!shotGame.current || !(live && live.s === "done"))) shotGame.current = { names, pc, dealer: st.dealer || 0, round: 27, honba: 0, unit: 300, sticks: 0, riichi: Array.isArray(st.riichi) ? st.riichi.map(Boolean) : [], label: st.label || "" };
   React.useEffect(() => {
     if (!shotId || live) { setSlow(false); return; }
     const h = setTimeout(() => setSlow(true), 20000);
@@ -2044,6 +2496,35 @@ function SubApp({ room }) {
     }
     shotRef.current = null; ansRef.current = null; setShotId(null); setShoot(null);
   };
+  // リーチの待ち: 写真をメインに読んでもらい、結果はこのスマホにだけ出す
+  const readFar = (file, signal) => new Promise((ok, ng) => {
+    const id = "W-" + randChars(8, false), path = `rooms/${room}/shots/${uid}`;
+    let timer = null;
+    const end = (f, v) => { clearTimeout(timer); if (askRef.current && askRef.current.id === id) askRef.current = null; signal.removeEventListener("abort", stop); f(v); };
+    const giveUp = () => { Net.remove(path).catch(() => {}); Net.set(`rooms/${room}/answers/${uid}`, { id, cancel: true }).catch(() => {}); };
+    const stop = () => { giveUp(); end(ng, { code: "cancelled" }); };
+    signal.addEventListener("abort", stop);
+    askRef.current = { id, hear: (v) => {
+      if (v.s === "reading") { clearTimeout(timer); return; }
+      if (v.s === "tiles") { let d = null; try { d = JSON.parse(v.d); } catch {} if (d) end(ok, d); else end(ng, { code: "invalid_json" }); return; }
+      end(ng, { code: String(v.code || "") });
+    } };
+    timer = setTimeout(() => { giveUp(); end(ng, { code: "main_away" }); }, 40000);
+    (async () => {
+      const img = await packShot(file);
+      if (signal.aborted) return;
+      try { if (Net.removeOnGone) await Net.removeOnGone(path); } catch {}
+      await Net.set(path, { id, img, at: { ".sv": "timestamp" } });
+    })().catch(e => { if (askRef.current && askRef.current.id === id) end(ng, e && e.code && CLAUDE_ERROR[e.code] ? e : { code: "offline" }); });
+  });
+  const waitSeen = () => { try { return localStorage.getItem("mj_sub_wait") === "1"; } catch { return false; } };
+  const openWait = (file) => { try { localStorage.setItem("mj_sub_wait", "1"); } catch {} setWait({ file: file || null, st, seat }); };
+  // 戻る操作（Android）では、開いている画面だけを閉じる
+  const closeRef = React.useRef(() => {});
+  closeRef.current = () => { if (wait) setWait(null); else if (shoot) close(); };
+  const sheet = !!wait || !!shoot;
+  React.useEffect(() => { if (sheet) { try { if (!history.state || history.state.mj !== "sheet") history.pushState({ mj: "sheet" }, ""); } catch {} } else { try { if (history.state && history.state.mj === "sheet") history.back(); } catch {} } }, [sheet]);
+  React.useEffect(() => { const f = () => closeRef.current(); window.addEventListener("popstate", f); return () => window.removeEventListener("popstate", f); }, []);
   const shotSeen = () => { try { return localStorage.getItem("mj_sub_shot") === "1"; } catch { return false; } };
   const openShoot = (file) => { try { localStorage.setItem("mj_sub_shot", "1"); } catch {} setShoot({ file: file || null }); };
 
@@ -2052,14 +2533,23 @@ function SubApp({ room }) {
   const link = { display: "block", width: "100%", minHeight: 44, padding: "8px 10px", border: "none", background: "none", color: t.ac, fontSize: 14, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" };
   const wind = (i) => "東南西北"[(i - st.dealer + pc) % pc];
   const ended = uid && st === null, idle = uid && st && !names;
+  const away = uid && st && (online === false || st.off === true), hasScore = !!(names && Array.isArray(st.scores));
+  const small = window.innerWidth < 350;
+  const act = (kind, icon, title, sub2, color, onFile, seen) => {
+    const style = { flex: "1 1 0", minWidth: 0, minHeight: 64, padding: "8px 4px", borderRadius: 14, border: "none", background: color, color: "#1a1a1a", fontFamily: "inherit", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, cursor: "pointer", lineHeight: 1.35, textAlign: "center", opacity: away ? 0.45 : 1 };
+    const body = <><span style={{ fontSize: "clamp(14px, 4.2vw, 17px)", fontWeight: 900, whiteSpace: "nowrap" }}>{icon} {title}</span><span style={{ fontSize: 11, fontWeight: 700, whiteSpace: "nowrap" }}>{sub2}</span></>;
+    if (away) return <button key={kind} data-act={kind} disabled style={style}>{body}</button>;
+    if (seen && st.key !== false) return <div key={kind} data-act={kind} style={{ flex: "1 1 0", minWidth: 0, display: "flex" }}><PhotoPick label={title} camera onFile={onFile} style={style}>{body}</PhotoPick></div>;
+    return <button key={kind} data-act={kind} onClick={() => (kind === "win" && st.key === false ? window.alert("メインのスマホにAPIキーが入っていないので、写真は使えません。\nアガリは、メインの「アガリ入力」から入れてください。") : onFile(null))} style={style}>{body}</button>;
+  };
 
   return (
     <div data-sub style={{ minHeight: "100vh", background: t.bg, color: t.tx, fontFamily: "'Noto Sans JP','Hiragino Kaku Gothic ProN',system-ui,sans-serif", padding: "calc(14px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom))" }}>
       <div style={{ maxWidth: 440, margin: "0 auto" }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 14 }}>
+        {!(!err && hasScore && seat >= 0) && <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 14 }}>
           <span style={{ fontSize: 17, fontWeight: 900 }}>卓上ポンづけ</span>
           <span role="status" style={{ flexShrink: 0, whiteSpace: "nowrap", fontSize: 13, fontWeight: 700, color: err ? t.rd : seat >= 0 && members[uid] ? t.gn : t.dm }}>{err ? "つながっていません" : seat >= 0 && members[uid] ? "● 接続中" : ""}</span>
-        </div>
+        </div>}
         {err && (
           <div style={{ ...box, borderColor: t.rd + "88" }}>
             <div style={{ fontSize: 14, lineHeight: 1.7 }}>{err}</div>
@@ -2068,7 +2558,11 @@ function SubApp({ room }) {
         )}
         {!err && (!uid || st === undefined) && <div style={{ ...box, fontSize: 15, fontWeight: 700, textAlign: "center" }}>つないでいます…</div>}
         {!err && ended && <div style={{ ...box, fontSize: 15, lineHeight: 1.8 }}>この部屋は終わっています。メインの画面のQRコードを、もう一度読み取ってください</div>}
-        {!err && idle && <div style={{ ...box, fontSize: 15, lineHeight: 1.8, textAlign: "center" }}>メインで対局がはじまるのを待っています</div>}
+        {!err && idle && last && (<>
+          <div data-round style={{ fontSize: 21, fontWeight: 900, marginBottom: 10 }}>結果</div>
+          <SubScores t={t} st={last} seat={me ? seatOfMember(me, last.names) : -1} fin={last.pts} room={190} />
+        </>)}
+        {!err && idle && <div style={last ? { fontSize: 13, color: t.dm, lineHeight: 1.8, textAlign: "center", marginTop: 14 } : { ...box, fontSize: 15, lineHeight: 1.8, textAlign: "center" }}>{phrase(last ? "次の対局がはじまると、|点数に変わります" : "メインで対局がはじまるのを|待っています")}</div>}
         {!err && names && seat < 0 && (
           <div style={box}>
             <div style={{ fontSize: 19, fontWeight: 900, marginBottom: 12 }}>あなたはだれ？</div>
@@ -2082,7 +2576,28 @@ function SubApp({ room }) {
             </div>
           </div>
         )}
-        {!err && names && seat >= 0 && (<>
+        {!err && hasScore && seat >= 0 && (<>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, minHeight: 44 }}>
+            <div style={{ display: "flex", alignItems: "baseline", flexWrap: "wrap", gap: "0 10px", minWidth: 0 }}>
+              <span data-round style={{ fontSize: small ? 17 : 21, fontWeight: 900, whiteSpace: "nowrap" }}>{st.label}</span>
+              {st.sticks > 0 && <span data-sticks style={{ fontSize: 13, fontWeight: 700, color: t.ac, whiteSpace: "nowrap" }}>リーチ棒{st.sticks}本</span>}
+            </div>
+            <button aria-label="人を変える" onClick={() => { setMe(null); try { localStorage.removeItem("mj_sub"); } catch {} Net.remove(`rooms/${room}/members/${uid}`).catch(() => {}); }} style={{ display: "flex", alignItems: "center", gap: 6, maxWidth: "52%", minHeight: 40, padding: "8px 10px", borderRadius: 10, border: `1px solid ${t.bd}`, background: t.card, color: t.tx, fontSize: 13, fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>
+              <span style={{ fontSize: 10, color: away ? t.rd : members[uid] ? t.gn : t.dm, flexShrink: 0 }}>●</span>
+              <span data-me style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{names[seat]}</span>
+              <span style={{ color: t.ac, flexShrink: 0 }}>{small ? "▼" : "変える"}</span>
+            </button>
+          </div>
+          {away && <div role="status" data-away style={{ fontSize: 13, lineHeight: 1.6, padding: "8px 11px", borderRadius: 10, marginTop: 6, color: t.gd, background: t.gdS, border: `1px solid ${t.gd}55` }}>{phrase(online === false ? "このスマホの電波が届いていません。|戻ると、自動でつながり直します" : "メインのスマホと|つながっていません。|画面がついているか、|確かめてもらってください")}</div>}
+          <div style={{ padding: "10px 0 8px" }}><SubScores t={t} st={st} seat={seat} room={(away ? 64 : 0) + 262} /></div>
+          <div data-last style={{ fontSize: 13, color: t.dm, lineHeight: 1.6, minHeight: 21, textAlign: "center" }}>{st.last ? phrase("前の局: |" + st.last) : ""}</div>
+          <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
+            {act("wait", "🀄", "リーチの待ち", st.key === false ? "待ち牌と点数" : "写真で待ちと点数", t.ac, openWait, waitSeen())}
+            {act("win", "📷", "アガった！", "手牌を撮る", t.gd, openShoot, shotSeen())}
+          </div>
+          {st.key !== false && <button onClick={() => openShoot(null)} style={{ ...link, fontSize: 13, marginTop: 4 }}>牌の並べ方を見る</button>}
+        </>)}
+        {!err && names && !hasScore && seat >= 0 && (<>
           <div style={{ ...box, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: 13, color: t.dm, lineHeight: 1.5 }}>{st.label}・{wind(seat)}{seat === st.dealer ? "（親）" : ""}</div>
@@ -2100,10 +2615,15 @@ function SubApp({ room }) {
       {shoot && names && seat >= 0 && (
         <HandInput
           t={t} renderTile={(l, s2, size) => <Tile label={l} sub={s2} size={size} />} start={shoot.file} rules={{}} payText={() => ""}
-          game={{ names, pc, dealer: st.dealer || 0, round: 27, honba: 0, unit: 300, sticks: 0, riichi: Array.isArray(st.riichi) ? st.riichi.map(Boolean) : [], label: st.label || "" }}
+          game={shotGame.current}
           sub={{ who: seat, send, answer, reply: live || (slow ? { s: "bad", id: shotId, text: "メインから返事がありません。メインの画面が開いているか確かめて、もう一度撮ってください" } : null) }}
           onCancel={close} onConfirm={() => {}}
         />
+      )}
+      {wait && (
+        <WaitInput t={t} renderTile={(l, s2, size) => <Tile label={l} sub={s2} size={size} />} rules={wait.st.rules || {}} who={wait.seat} start={wait.file}
+          game={{ names: wait.st.names, pc: wait.st.names.length, dealer: wait.st.dealer || 0, round: 27 + Math.max(0, WINDS.indexOf(wait.st.wind)), honba: wait.st.honba || 0, unit: wait.st.unit || 300, sticks: wait.st.sticks || 0, riichi: Array.isArray(wait.st.riichi) ? wait.st.riichi.map(Boolean) : [], label: wait.st.label || "" }}
+          reader={photoRoute() === "key" ? undefined : wait.st.key === false ? null : readFar} onClose={() => setWait(null)} />
       )}
     </div>
   );
@@ -3152,6 +3672,7 @@ function MahjongApp() {
   //  "hand"    : アガリ入力の途中（翻数のところ）から
   //  "calc"    : 1局だけの計算
   //  "calchand": 一局計算の途中（翻数のところ）から
+  //  "wait"    : リーチの待ちを調べる（「写真でアガリ」の画面から切り替える）
   const [photoUI, setPhotoUI] = useState(null);
   const [photoApply, setPhotoApply] = useState(false);   // 写真の結果をスコアに反映する合図
   const [, setPhotoConfTick] = useState(0);              // APIキーを入れた・消したときに、設定の見出しを描き直す
@@ -3168,6 +3689,7 @@ function MahjongApp() {
   const [roomOpen, setRoomOpen] = useState(false);   // つなぐ画面
   const [roomBusy, setRoomBusy] = useState(false);
   const [roomErr, setRoomErr] = useState("");
+  const [roomKeyOpen, setRoomKeyOpen] = useState(false);   // つなぐ画面で、キーの設定を開いている
   const [roomQR, setRoomQR] = useState(null);
   const [roomMembers, setRoomMembers] = useState({});
   const [roomTick, setRoomTick] = useState(0);
@@ -17790,15 +18312,61 @@ input, select { padding: 10px 14px; }
   const roomId = room ? room.id : null;
   const roomNames = players.slice(0, PC).map(x => String(x || "").slice(0, 20));
   const roomPlaying = !!(gameStarted && gameConfig && !gameFinished);
+  // 直前の局で動いた点数（ダブロン・トリプルロンは2〜3件で1局）
+  const lastSet = rounds.length ? Math.max(1, rounds[rounds.length - 1].multiRon || 1) : 0;
+  const roomDelta = useMemo(() => {
+    if (!gameConfig || !rounds.length) return null;
+    try { const a = recalcAllRounds(rounds, gameConfig).scores, b = recalcAllRounds(rounds.slice(0, -lastSet), gameConfig).scores; return a.map((v, i) => v - b[i]); } catch { return null; }
+  }, [rounds, gameConfig]);
+  const roomRules = (gameConfig && gameConfig.rules) || {};
+  const roomLast = () => {
+    const r = rounds[rounds.length - 1];
+    if (!r) return "";
+    return lastSet > 1 ? `${rounds.slice(-lastSet).map(x => players[x.winner]).join("・")} ロン ← ${players[r.loser]}（${lastSet === 3 ? "トリプルロン" : "ダブロン"}）` : describeRound(r);
+  };
+  const roomFin = () => {
+    const start = roomRules.startPoints || 25000, sc = scores.slice(0, PC);
+    return { names: roomNames, scores: sc, dealer: 0, pts: calcGamePts(sc, null, { rules: { startPoints: start, returnPoints: Math.max(start, roomRules.returnPoints || 30000) }, uma: (roomRules.uma || []).length === PC ? roomRules.uma : Array(PC).fill(0) }).map(x => x.pt) };
+  };
   const roomState = JSON.stringify(roomPlaying ? {
     names: roomNames, dealer: dealerIdx, riichi: roomNames.map((_, i) => !!declaredRiichi[i]), n: rounds.length,
     label: `${roundWind}${dealerIdx + 1}局${honba ? ` ${honba}本場` : ""}`, self: (room && room.self) || "",
-  } : { idle: true });
+    scores: scores.slice(0, PC), sticks: riichiBets, honba, unit: HU(), wind: roundWind, key: !!photoRoute(), last: roomId ? roomLast() : "", delta: roomDelta,
+    rules: { kiriage: !!roomRules.kiriage, kuitan: roomRules.kuitan !== false, kazoeYakuman: roomRules.kazoeYakuman !== false, doubleYakuman: roomRules.doubleYakuman === true },
+  } : { idle: true, ...(roomId && gameStarted && gameConfig && gameFinished ? { fin: roomFin() } : {}) });
+  const [roomLink, setRoomLink] = useState(0);         // サーバとつながった回数（つながり直したら、ようすを送り直す）
+  // リーチの待ちを頼まれたとき。読んだ牌を、頼んだ人にだけ返す。
+  // だれかが頼んだと分かるだけでテンパイが知られるので、メインの画面には何も出さない
+  const waitCtl = React.useRef({}), waitRecent = React.useRef({});
+  const readWaitFor = async (uid, id, file) => {
+    const say = (v) => Net.set(`rooms/${roomId}/replies/${uid}`, { id, ...v }).catch(() => {});
+    if (!roomPlaying) { say({ s: "err", code: "no_game" }); return; }
+    if (!photoRoute()) { say({ s: "err", code: "no_key" }); return; }
+    // このスマホの APIキーを使うので、続けて送りすぎたら断る（1台につき1分6回・1時間90回まで）
+    const now = Date.now(), r = (waitRecent.current[uid] || []).filter(x => now - x < 3600000);
+    if (r.filter(x => now - x < 60000).length >= 6 || r.length >= 90) { say({ s: "err", code: "too_many" }); return; }
+    waitRecent.current[uid] = [...r, now];
+    if (!file) { say({ s: "err", code: "image_rejected" }); return; }
+    const ctl = new AbortController(); waitCtl.current[id] = ctl;
+    let late = false;
+    const timer = setTimeout(() => { late = true; ctl.abort(); }, 150000);
+    say({ s: "reading" });
+    try {
+      const d = await readWaitTiles(await shrinkPhoto(file, 2200, 0.92), PC, ctl.signal), s = JSON.stringify(d);   // 画像かどうかも、縮めるときに確かめる
+      if (!ctl.signal.aborted) say(s.length < 6000 ? { s: "tiles", d: s } : { s: "err", code: "invalid_json" });
+    } catch (e) {
+      const c = late ? "timeout" : (e && e.code) || "";
+      if (late || !ctl.signal.aborted) say({ s: "err", code: c === "offline" ? "main_offline" : c });
+    } finally { clearTimeout(timer); delete waitCtl.current[id]; }
+  };
+  React.useEffect(() => {
+    Object.values(roomAnswers || {}).forEach(a => { if (a && a.cancel === true && waitCtl.current[a.id]) { waitCtl.current[a.id].abort(); } });
+  }, [roomAnswers]);
   const roomReply = (uid, id, v) => { if (roomId) Net.set(`rooms/${roomId}/replies/${uid}`, { id, s: v.s, text: String(v.text || "").slice(0, 120) }).catch(() => {}); };
   const roomRef = React.useRef({});
   // いま、サブの写真を開いてよいか（ほかの入力のじゃまをしない）
   const roomFree = roomPlaying && view === "game" && !(tmWinStep || showGW || tmDrawMode || showDrawWiz || chomboStep || fixIdx !== null || reviewing || photoUI || photoApply || roomOpen);
-  roomRef.current = { members: roomMembers, names: roomNames, n: rounds.length, playing: roomPlaying, shot: remoteShot };
+  roomRef.current = { members: roomMembers, names: roomNames, n: rounds.length, playing: roomPlaying, shot: remoteShot, readWait: readWaitFor };
   const startRoom = async () => {
     setRoomBusy(true); setRoomErr("");
     try {
@@ -17827,6 +18395,8 @@ input, select { padding: 10px 14px; }
         if (!host) { saveRoom(null); return; }        // 部屋が消えていた
         setRoomErr("");
         const bad = (e) => { if (!dead) setRoomErr(netErrText(e)); };
+        // メインの通信が切れたら、サブに分かるようにする。つながり直したら、ようすを送り直して印を消す
+        offs.push(Net.online((on) => { if (dead || !on) return; Net.setOnGone(`rooms/${roomId}/state/off`, true).catch(() => {}); setRoomLink(n => n + 1); }));
         offs.push(Net.on(`rooms/${roomId}/members`, v => { if (!dead) { setRoomMembers(v || {}); roomRef.current.members = v || {}; } }, bad));
         offs.push(Net.on(`rooms/${roomId}/answers`, v => { if (!dead) setRoomAnswers(v || {}); }, bad));
         offs.push(Net.on(`rooms/${roomId}/shots`, async (v) => {
@@ -17837,6 +18407,7 @@ input, select { padding: 10px 14px; }
             const id = String(x.id || "");
             let file = null; try { file = unpackShot(x.img); } catch {}
             Net.remove(`rooms/${roomId}/shots/${uid}`).catch(() => {});
+            if (id.startsWith("W-")) { roomRef.current.readWait(uid, id, file); continue; }
             const m = roomRef.current.members[uid] || await Net.get(`rooms/${roomId}/members/${uid}`).catch(() => null);
             const seat = seatOfMember(m, roomRef.current.names);
             if (dead) return;
@@ -17856,7 +18427,7 @@ input, select { padding: 10px 14px; }
   React.useEffect(() => {
     if (!roomId || !Net.enabled()) return;
     (async () => { try { await Net.ensureReady(); await Net.set(`rooms/${roomId}/state`, JSON.parse(roomState)); } catch {} })();
-  }, [roomId, roomState, roomTick]);
+  }, [roomId, roomState, roomTick, roomLink]);
   // 届いた写真を開く。ほかの入力中なら、終わるまで待つ
   React.useEffect(() => {
     if (!waitShot) return;
@@ -17897,9 +18468,12 @@ input, select { padding: 10px 14px; }
             <button onClick={() => setRoomOpen(false)} style={{ minHeight: 40, padding: "8px 14px", borderRadius: 10, border: `1px solid ${t.bd}`, background: t.sf, color: t.tx, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>とじる</button>
           </div>
           {!ready && (
-            <div style={b}>
-              <div style={{ fontSize: 14, fontWeight: 800, lineHeight: 1.6, marginBottom: 8 }}>写真はこのスマホ（メイン）が読み取ります。はじめに1回だけ設定してください</div>
-              <ClaudeKeyPanel t={t} onSaved={() => setPhotoConfTick(n => n + 1)} />
+            <div style={{ ...b, padding: "10px 12px 10px 16px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <span style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: 1.6 }}>{phrase("写真も使うなら、|このスマホ（メイン）に|APIキーを入れます")}</span>
+                {!roomKeyOpen && <button data-roomkey onClick={() => setRoomKeyOpen(true)} style={{ flexShrink: 0, minHeight: 40, padding: "6px 14px", borderRadius: 10, border: `1px solid ${t.gd}88`, background: t.gdS, color: t.gd, fontSize: 13, fontWeight: 800, cursor: "pointer" }}>入れる</button>}
+              </div>
+              {roomKeyOpen && <div style={{ marginTop: 10, paddingRight: 4 }}><ClaudeKeyPanel t={t} onSaved={() => { setRoomKeyOpen(false); setPhotoConfTick(n => n + 1); }} /></div>}
             </div>
           )}
           {roomErr && (
@@ -17908,14 +18482,14 @@ input, select { padding: 10px 14px; }
               {roomId && <button onClick={() => { setRoomErr(""); setRoomTick(n => n + 1); }} style={{ minHeight: 40, padding: "6px 0 0", border: "none", background: "none", color: t.ac, fontSize: 14, fontWeight: 700, cursor: "pointer" }}>もう一度つなぐ</button>}
             </div>
           )}
-          {ready && !roomId && (
+          {!roomId && (
             <div style={b}>
-              <div style={{ fontSize: 15, lineHeight: 1.8, marginBottom: 14 }}>あがった人が自分のスマホで手牌を撮ると、このスマホ（メイン）が点数を計算します。</div>
+              <div style={{ fontSize: 15, lineHeight: 1.8, marginBottom: 14 }}>それぞれのスマホで、みんなの点数と、リーチの待ちが見られます。あがった人が自分のスマホで手牌を撮ると、このスマホ（メイン）が点数を計算します。</div>
               <button data-roomstart disabled={roomBusy} onClick={startRoom} style={{ width: "100%", minHeight: 54, borderRadius: 12, border: "none", background: t.acB, color: "#fff", fontSize: 16, fontWeight: 800, cursor: "pointer", opacity: roomBusy ? 0.5 : 1 }}>{roomBusy ? "準備しています…" : "QRコードを出す"}</button>
-              <div style={{ fontSize: 12, color: t.dm, lineHeight: 1.8, marginTop: 12 }}>つないでいるあいだ、対局者の名前と撮った写真が Google のサーバを通ります。写真は、メインが受け取ったらすぐ消します。読み取りの費用は、このスマホの APIキーにかかります</div>
+              <div style={{ fontSize: 12, color: t.dm, lineHeight: 1.8, marginTop: 12 }}>つないでいるあいだ、対局者の名前と点数、撮った写真が Google のサーバを通ります。写真は、メインが受け取ったらすぐ消します。読み取りの費用は、このスマホの APIキーにかかります</div>
             </div>
           )}
-          {ready && q && (
+          {q && (
             <div style={b}>
               <div style={{ fontSize: 19, fontWeight: 900, lineHeight: 1.4, marginBottom: 12 }}>このスマホを使う人は？</div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
@@ -17924,7 +18498,7 @@ input, select { padding: 10px 14px; }
               </div>
             </div>
           )}
-          {ready && roomId && !q && (<>
+          {roomId && !q && (<>
             <div style={{ ...b, textAlign: "center" }}>
               <div style={{ fontSize: 15, fontWeight: 800, lineHeight: 1.7, marginBottom: 12, textWrap: "balance" }}>それぞれのスマホのカメラで読み取ってください</div>
               {roomQR ? <div data-roomqr aria-label="つなぐためのQRコード" style={{ width: "min(240px, 70vw)", margin: "0 auto", padding: 12, background: "#fff", borderRadius: 12, lineHeight: 0 }}
@@ -17954,6 +18528,11 @@ input, select { padding: 10px 14px; }
   // 写真で点数計算の画面。どこから開いたかで、もう決まっていることと、確定したあとの行き先が変わる
   const PhotoScreen = () => {
     const { mode, file } = photoUI;
+    if (mode === "wait") return !gameConfig ? null : (
+      <WaitInput t={t} renderTile={(l, s, size) => <Tile label={l} sub={s} size={size} />} rules={gameConfig.rules || {}} who={roomWho} start={file}
+        game={{ names: players.slice(0, PC), pc: PC, dealer: dealerIdx, round: 27 + Math.max(0, WINDS.indexOf(roundWind)), honba, unit: HU(), sticks: riichiSticks(), riichi: [0, 1, 2, 3].map(i => !!declaredRiichi[i]), label: `${roundWind}${dealerIdx + 1}局${honba ? ` ${honba}本場` : ""}` }}
+        onClose={() => setPhotoUI(null)} />
+    );
     const rem = photoUI.remote && remoteShot ? remoteShot : null;   // サブから届いた写真
     const inGame = mode === "win" || mode === "hand";
     if (inGame && !gameConfig) return null;
@@ -17970,6 +18549,7 @@ input, select { padding: 10px 14px; }
         remote={rem ? { who: rem.seat, name: roomNames[rem.seat], file: rem.file, shot: rem.id, answers: cleanAnswers(remoteAns, PC, rem.seat) } : null}
         onState={rem ? (v) => roomReply(rem.uid, rem.id, v) : null}
         whoAuto={mode === "win" && !rem ? roomWho : null}
+        onWait={mode === "win" && !rem ? (f) => setPhotoUI({ mode: "wait", file: f }) : null}
         game={!inGame ? null : {
           names: players.slice(0, PC), pc: PC, dealer: gDealer, round: 27 + Math.max(0, WINDS.indexOf(wind)),
           honba: second ? 0 : gHonba, unit: HU(), sticks: second || fix ? 0 : riichiSticks(),
