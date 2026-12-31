@@ -102,7 +102,7 @@ const FIREBASE_CONFIG = {
   - Authentication → Sign-in method で**匿名が有効**か
 - **`auth/unauthorized-domain` や、特定のドメインだけ動かない**
   - Authentication →「設定」→「承認済みドメイン」にアプリの公開ドメイン
-    （例: `yamamototsu.github.io`）を追加する。
+    （例: `tsutomu2.github.io`）を追加する。
     匿名ログインでは通常不要だが、環境によっては要ることがある
 - **`auth/requests-from-referer-...-are-blocked`**
   - Google Cloud の APIキーに HTTPリファラー制限が付いている。

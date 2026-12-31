@@ -1,8 +1,11 @@
 # 麻雀スコアラー「卓上ポンづけ」引き継ぎ資料
 
-最終更新: 2026-08-26
-公開URL: https://yamamototsu.github.io/mahjong-scorer/
-リポジトリ: `yamamototsu/mahjong-scorer`
+最終更新: 2027-01-01
+公開URL: https://tsutomu2.github.io/mahjong-scorer/
+リポジトリ: `tsutomu2/mahjong-scorer`
+
+> 2027-01-01 に `yamamototsu/mahjong-scorer`（2026-10-29 時点）の履歴ごと引き継いで、`tsutomu2` に置いた。
+> 元のアプリ（https://yamamototsu.github.io/mahjong-scorer/ ）はそのまま残してあり、こちらの変更は入らない。
 
 ---
 
@@ -111,6 +114,15 @@ JSXの変換は**必ずビルド時**に行う。ブラウザでBabelを動か�
 - 「対局終了」は自然な終局時の結果画面にのみ置く（途中終了はルール確認モーダル内）
 - 説明ボタンに「？」や括弧は付けない
 - 枠と枠は必ず離す（接触させない）
+
+### 写真で点数計算
+- **牌の読み取りだけを Claude に任せ、役・符・翻・点数は必ず端末の中で計算する**（`MJ.evaluate`）。
+  点数を AI に答えさせない。読み取った牌は画面に並べ、タップで直せるようにしておく
+- APIキーは `localStorage` の `mj_claude` にだけ置く。ソース・バックアップ・クラウド保存に入れない
+- 部品（`HandInput` ほか）は画面の外（`MahjongScorer` より上）で定義してある。`<HandInput …/>` と書いてよい
+- 開く場所は `photoUI.mode` で分ける（win＝卓 / hand＝アガリ入力の翻数 / calc＝1局だけ / calchand＝一局計算の翻数）
+- 人が選ぶのは「あがった人」と「ツモか、誰からのロンか」だけ。写真に写らない役（一発・海底など）はその場で足す
+- 撮るときは端末を手に取るので、向かい側に逆さで出すボタンは置かない
 
 ### 用語
 カタカナは **アガリ / ホウジュウ** のみ。
