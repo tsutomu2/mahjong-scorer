@@ -1484,6 +1484,8 @@ export default function MahjongScorer() {
   };
 
   const toggleDeclaredRiichi = (i) => {
+    if (!declaredRiichi[i] && scores[i] < 1000 &&
+      !window.confirm(`${players[i]}さんの持ち点は${scores[i].toLocaleString()}点です。リーチ棒を出すとマイナスになります。リーチしますか？`)) return;
     setDeclaredRiichi(prev => {
       const next = [...prev];
       const wasDeclared = next[i];
@@ -4546,13 +4548,13 @@ input, select { padding: 10px 14px; }
     }));
     scored.sort((a, b) => (b.wrong - a.wrong) || (a.rand - b.rand));
     setQuizMode(mode);
-    setQuizOrder(scored.map(s => s.i));
+    setQuizOrder(scored.map(s => pool[s.i].name));   // 番号でなく役名で覚える（「覚えた」で候補が減ってもずれない）
     setQuizIdx(0);
     setQuizAnswer(null); setQuizRevealed(false); setQuizInput(""); setQuizComposing(false);
     setQuizScore({ correct: 0, total: 0 }); setQuizFinished(false);
   };
 
-  const getQuizYaku = () => { const pool = getQuizPool(); return pool[quizOrder[quizIdx]] || null; };
+  const getQuizYaku = () => YAKU_DATA.find(y => y.name === quizOrder[quizIdx]) || null;
   const getCorrectAnswer = (yaku, askNaki) => {
     if (!yaku) return "0";
     if (askNaki) { return yaku.naki === null ? "なし" : yaku.naki >= 13 ? "役満" : String(yaku.naki); }
@@ -4923,7 +4925,7 @@ input, select { padding: 10px 14px; }
     "役牌 中（チュン）": "CCC 234m 567p 345s 99s",
     "場風牌（バカゼハイ）": "EEE 234m 567p 345s 99s",
     "自風牌（ジカゼハイ）": "SSS 234m 567p 345s 99s",
-    "嶺上開花（リンシャンカイホウ）": "5555s 234m 567p 345s 99m",
+    "嶺上開花（リンシャンカイホウ）": "5555s 234m 567p 678m 99m",
     "搶槓（チャンカン）": "234m 567p 345s 678s 99m",
     "海底摸月（ハイテイ）": "234m 567p 345s 678s 99m",
     "河底撈魚（ホウテイ）": "234m 567p 345s 678s 99m",
@@ -5330,9 +5332,9 @@ input, select { padding: 10px 14px; }
       box: [
         "例: 合計9 → 自分の山を選択",
         "自分の山の右端から 1,2,3…9 と数える",
-        "9つ目の右側で山を割る（開門）",
-        "数えた側（右側）が王牌のもとになる",
-        "割れ目の左側から配牌を始める",
+        "9つ目と10個目の間で山を割る（開門）",
+        "数えた9つ（右側）が王牌のもとになる",
+        "割れ目の左、10個目から配牌を始める",
       ],
       note: "他の人の山の場合も同じで、その人から見た右端から数えます。",
       diagram: () => {
@@ -5390,7 +5392,7 @@ input, select { padding: 10px 14px; }
                   const isBreak = fromRight === 9;
                   const isWanpai = fromRight < 9;
                   return (
-                    <div key={i} style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+                    <div key={i} style={{ display: "flex", flexDirection: "column", alignItems: "center", marginLeft: isBreak ? 9 : 0 }}>
                       {isBreak && <div style={{ fontSize: 12, color: t.rd, lineHeight: 1 }}>▼</div>}
                       <div style={{
                         width: 12, height: 17, borderRadius: 2,
@@ -5413,7 +5415,7 @@ input, select { padding: 10px 14px; }
             {/* 凡例 */}
             <div style={{ display: "flex", gap: 12, justifyContent: "center", marginTop: 12, paddingTop: 10, borderTop: `1px solid ${t.bd}33`, flexWrap: "wrap" }}>
               <span style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 9, color: t.dm }}>
-                <span style={{ width: 8, height: 10, background: t.rd, borderRadius: 1, display: "inline-block" }} />割れ目（右から9つ目）
+                <span style={{ width: 8, height: 10, background: t.rd, borderRadius: 1, display: "inline-block" }} />右から9つ目（この左で割る）
               </span>
               <span style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 9, color: t.dm }}>
                 <span style={{ width: 8, height: 10, background: "#8a8578", borderRadius: 1, display: "inline-block" }} />王牌側

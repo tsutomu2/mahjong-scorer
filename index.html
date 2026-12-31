@@ -1944,6 +1944,7 @@ function MahjongScorer() {
     }
   };
   const toggleDeclaredRiichi = i => {
+    if (!declaredRiichi[i] && scores[i] < 1000 && !window.confirm(`${players[i]}さんの持ち点は${scores[i].toLocaleString()}点です。リーチ棒を出すとマイナスになります。リーチしますか？`)) return;
     setDeclaredRiichi(prev => {
       const next = [...prev];
       const wasDeclared = next[i];
@@ -8396,7 +8397,7 @@ input, select { padding: 10px 14px; }
     }));
     scored.sort((a, b) => b.wrong - a.wrong || a.rand - b.rand);
     setQuizMode(mode);
-    setQuizOrder(scored.map(s => s.i));
+    setQuizOrder(scored.map(s => pool[s.i].name));
     setQuizIdx(0);
     setQuizAnswer(null);
     setQuizRevealed(false);
@@ -8408,10 +8409,7 @@ input, select { padding: 10px 14px; }
     });
     setQuizFinished(false);
   };
-  const getQuizYaku = () => {
-    const pool = getQuizPool();
-    return pool[quizOrder[quizIdx]] || null;
-  };
+  const getQuizYaku = () => YAKU_DATA.find(y => y.name === quizOrder[quizIdx]) || null;
   const getCorrectAnswer = (yaku, askNaki) => {
     if (!yaku) return "0";
     if (askNaki) {
@@ -9253,7 +9251,7 @@ input, select { padding: 10px 14px; }
     "役牌 中（チュン）": "CCC 234m 567p 345s 99s",
     "場風牌（バカゼハイ）": "EEE 234m 567p 345s 99s",
     "自風牌（ジカゼハイ）": "SSS 234m 567p 345s 99s",
-    "嶺上開花（リンシャンカイホウ）": "5555s 234m 567p 345s 99m",
+    "嶺上開花（リンシャンカイホウ）": "5555s 234m 567p 678m 99m",
     "搶槓（チャンカン）": "234m 567p 345s 678s 99m",
     "海底摸月（ハイテイ）": "234m 567p 345s 678s 99m",
     "河底撈魚（ホウテイ）": "234m 567p 345s 678s 99m",
@@ -10000,7 +9998,7 @@ input, select { padding: 10px 14px; }
   }, {
     title: "④ 山を割る（開門）",
     body: ["サイコロ合計が 5 か 9 なら自分の山です。自分から見て右端から、目の数だけ数えて割ります。"],
-    box: ["例: 合計9 → 自分の山を選択", "自分の山の右端から 1,2,3…9 と数える", "9つ目の右側で山を割る（開門）", "数えた側（右側）が王牌のもとになる", "割れ目の左側から配牌を始める"],
+    box: ["例: 合計9 → 自分の山を選択", "自分の山の右端から 1,2,3…9 と数える", "9つ目と10個目の間で山を割る（開門）", "数えた9つ（右側）が王牌のもとになる", "割れ目の左、10個目から配牌を始める"],
     note: "他の人の山の場合も同じで、その人から見た右端から数えます。",
     diagram: () => {
       const seatBox = (label, on) => React.createElement("div", {
@@ -10136,7 +10134,8 @@ input, select { padding: 10px 14px; }
           style: {
             display: "flex",
             flexDirection: "column",
-            alignItems: "center"
+            alignItems: "center",
+            marginLeft: isBreak ? 9 : 0
           }
         }, isBreak && React.createElement("div", {
           style: {
@@ -10203,7 +10202,7 @@ input, select { padding: 10px 14px; }
           borderRadius: 1,
           display: "inline-block"
         }
-      }), "割れ目（右から9つ目）"), React.createElement("span", {
+      }), "右から9つ目（この左で割る）"), React.createElement("span", {
         style: {
           display: "flex",
           alignItems: "center",
