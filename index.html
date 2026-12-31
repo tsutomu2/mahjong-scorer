@@ -658,6 +658,131 @@ const RateSetting = ({
     }
   }, rateValid ? "0.001 〜 10 の範囲で入力（入力するとそのまま反映されます）" : "0.001 〜 10 の範囲で入力してください")));
 };
+const DIE_FACE_ROT = {
+  1: {
+    x: 0,
+    y: 0
+  },
+  6: {
+    x: 0,
+    y: 180
+  },
+  2: {
+    x: -90,
+    y: 0
+  },
+  5: {
+    x: 90,
+    y: 0
+  },
+  3: {
+    x: 0,
+    y: -90
+  },
+  4: {
+    x: 0,
+    y: 90
+  }
+};
+const Die = ({
+  value,
+  size = 68,
+  rolling,
+  spin = 0
+}) => {
+  const LAYOUT = {
+    1: [4],
+    2: [0, 8],
+    3: [0, 4, 8],
+    4: [0, 2, 6, 8],
+    5: [0, 2, 4, 6, 8],
+    6: [0, 2, 3, 5, 6, 8]
+  };
+  const h = size / 2;
+  const dot = size * 0.15;
+  const faces = [{
+    n: 1,
+    tf: `translateZ(${h}px)`
+  }, {
+    n: 6,
+    tf: `rotateY(180deg) translateZ(${h}px)`
+  }, {
+    n: 2,
+    tf: `rotateX(90deg) translateZ(${h}px)`
+  }, {
+    n: 5,
+    tf: `rotateX(-90deg) translateZ(${h}px)`
+  }, {
+    n: 3,
+    tf: `rotateY(90deg) translateZ(${h}px)`
+  }, {
+    n: 4,
+    tf: `rotateY(-90deg) translateZ(${h}px)`
+  }];
+  const fin = DIE_FACE_ROT[value] || DIE_FACE_ROT[1];
+  const rot = `rotateX(${fin.x}deg) rotateY(${fin.y}deg)`;
+  const rollAnim = spin % 2 ? "diceRollB 1.45s cubic-bezier(.16,.7,.24,1) both" : "diceRollA 1.3s cubic-bezier(.16,.7,.24,1) both";
+  const faceStyle = n => ({
+    position: "absolute",
+    inset: 0,
+    borderRadius: size * 0.16,
+    background: "linear-gradient(150deg, #ffffff 0%, #f2efe7 55%, #ddd8cc 100%)",
+    border: "1px solid #cbc6ba",
+    boxShadow: "inset 0 0 " + size * 0.18 + "px rgba(0,0,0,0.14)",
+    display: "grid",
+    gridTemplateColumns: "repeat(3,1fr)",
+    gridTemplateRows: "repeat(3,1fr)",
+    padding: size * 0.13,
+    boxSizing: "border-box",
+    backfaceVisibility: "hidden"
+  });
+  return React.createElement("div", {
+    style: {
+      width: size,
+      height: size,
+      perspective: size * 5,
+      animation: rolling ? "diceHop 0.5s ease-in-out infinite" : "none",
+      filter: `drop-shadow(0 ${size * 0.09}px ${size * 0.14}px rgba(0,0,0,0.55))`
+    }
+  }, React.createElement("div", {
+    style: {
+      width: "100%",
+      height: "100%",
+      transformStyle: "preserve-3d",
+      animation: rolling ? rollAnim : "none"
+    }
+  }, React.createElement("div", {
+    "data-die-cube": value,
+    style: {
+      width: "100%",
+      height: "100%",
+      position: "relative",
+      transformStyle: "preserve-3d",
+      transform: rot
+    }
+  }, faces.map(f => React.createElement("div", {
+    key: f.n,
+    style: {
+      ...faceStyle(f.n),
+      transform: f.tf
+    }
+  }, [...Array(9)].map((_, i) => React.createElement("div", {
+    key: i,
+    style: {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center"
+    }
+  }, (LAYOUT[f.n] || []).includes(i) && React.createElement("div", {
+    style: {
+      width: dot,
+      height: dot,
+      borderRadius: "50%",
+      background: f.n === 1 || f.n === 4 ? "#c0392b" : "#22262c",
+      boxShadow: "inset 0 1px 1px rgba(255,255,255,0.5), 0 1px 1px rgba(0,0,0,0.25)"
+    }
+  }))))))));
+};
 function MahjongScorer() {
   const [view, setView] = useState("title");
   const [gameHistory, setGameHistory] = useState(() => {
@@ -6551,6 +6676,14 @@ input, select { padding: 10px 14px; }
   0%   { opacity: 0; transform: translateY(8px) scale(0.9); }
   100% { opacity: 1; transform: translateY(0) scale(1); }
 }
+@keyframes diceRollA {
+  from { transform: rotateX(-1330deg) rotateY(-940deg); }
+  to   { transform: rotateX(0deg) rotateY(0deg); }
+}
+@keyframes diceRollB {
+  from { transform: rotateX(1210deg) rotateY(-1290deg); }
+  to   { transform: rotateX(0deg) rotateY(0deg); }
+}
 @keyframes diceHop {
   0%, 100% { transform: translateY(0) scale(1); }
   50% { transform: translateY(-14%) scale(1.05); }
@@ -12181,149 +12314,25 @@ input, select { padding: 10px 14px; }
   }, [keepAwake, wakeSupported]);
   const rollDice = () => {
     playDiceSound();
+    setDiceVals([1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)]);
     setDiceSpin(v => v + 1);
-    setWallBlink(true);
+    setWallBlink(false);
     if (wallBlinkTimer.current) clearTimeout(wallBlinkTimer.current);
     setDiceRoundKey(`${roundWind}${dealerIdx}-${honba}-${rounds.length}`);
     if (diceClearTimer.current) clearTimeout(diceClearTimer.current);
     setDiceRolling(true);
     setDiceSettled(false);
-    let ticks = 0;
-    const timer = setInterval(() => {
-      setDiceVals([1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)]);
-      ticks++;
-      if (ticks >= 16) {
-        clearInterval(timer);
-        const final = [1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)];
-        setDiceVals(final);
-        setDiceRolling(false);
-        setDiceSettled(true);
-        if (diceClearTimer.current) clearTimeout(diceClearTimer.current);
-        if (wallBlinkTimer.current) clearTimeout(wallBlinkTimer.current);
-        if (diceHoldSec > 0) {
-          diceClearTimer.current = setTimeout(() => setDiceSettled(false), diceHoldSec * 1000);
-          wallBlinkTimer.current = setTimeout(() => setWallBlink(false), diceHoldSec * 1000);
-        }
+    setTimeout(() => {
+      setDiceRolling(false);
+      setDiceSettled(true);
+      setWallBlink(true);
+      if (diceClearTimer.current) clearTimeout(diceClearTimer.current);
+      if (wallBlinkTimer.current) clearTimeout(wallBlinkTimer.current);
+      if (diceHoldSec > 0) {
+        diceClearTimer.current = setTimeout(() => setDiceSettled(false), diceHoldSec * 1000);
+        wallBlinkTimer.current = setTimeout(() => setWallBlink(false), diceHoldSec * 1000);
       }
-    }, 70);
-  };
-  const DIE_FACE_ROT = {
-    1: {
-      x: 0,
-      y: 0
-    },
-    6: {
-      x: 0,
-      y: 180
-    },
-    2: {
-      x: -90,
-      y: 0
-    },
-    5: {
-      x: 90,
-      y: 0
-    },
-    3: {
-      x: 0,
-      y: -90
-    },
-    4: {
-      x: 0,
-      y: 90
-    }
-  };
-  const Die = ({
-    value,
-    size = 68,
-    rolling,
-    spin = 0
-  }) => {
-    const LAYOUT = {
-      1: [4],
-      2: [0, 8],
-      3: [0, 4, 8],
-      4: [0, 2, 6, 8],
-      5: [0, 2, 4, 6, 8],
-      6: [0, 2, 3, 5, 6, 8]
-    };
-    const h = size / 2;
-    const dot = size * 0.15;
-    const faces = [{
-      n: 1,
-      tf: `translateZ(${h}px)`
-    }, {
-      n: 6,
-      tf: `rotateY(180deg) translateZ(${h}px)`
-    }, {
-      n: 2,
-      tf: `rotateX(90deg) translateZ(${h}px)`
-    }, {
-      n: 5,
-      tf: `rotateX(-90deg) translateZ(${h}px)`
-    }, {
-      n: 3,
-      tf: `rotateY(90deg) translateZ(${h}px)`
-    }, {
-      n: 4,
-      tf: `rotateY(-90deg) translateZ(${h}px)`
-    }];
-    const fin = DIE_FACE_ROT[value] || DIE_FACE_ROT[1];
-    const turns = 360 * (3 + spin % 3);
-    const rot = `rotateX(${fin.x + turns}deg) rotateY(${fin.y + turns}deg) rotateZ(${spin % 2 * 180}deg)`;
-    const faceStyle = n => ({
-      position: "absolute",
-      inset: 0,
-      borderRadius: size * 0.16,
-      background: "linear-gradient(150deg, #ffffff 0%, #f2efe7 55%, #ddd8cc 100%)",
-      border: "1px solid #cbc6ba",
-      boxShadow: "inset 0 0 " + size * 0.18 + "px rgba(0,0,0,0.14)",
-      display: "grid",
-      gridTemplateColumns: "repeat(3,1fr)",
-      gridTemplateRows: "repeat(3,1fr)",
-      padding: size * 0.13,
-      boxSizing: "border-box",
-      backfaceVisibility: "hidden"
-    });
-    return React.createElement("div", {
-      style: {
-        width: size,
-        height: size,
-        perspective: size * 5,
-        animation: rolling ? "diceHop 0.5s ease-in-out infinite" : "none",
-        filter: `drop-shadow(0 ${size * 0.09}px ${size * 0.14}px rgba(0,0,0,0.55))`
-      }
-    }, React.createElement("div", {
-      style: {
-        width: "100%",
-        height: "100%",
-        position: "relative",
-        transformStyle: "preserve-3d",
-        transform: rot,
-        transition: rolling ? "transform 0.28s linear" : "transform 1.15s cubic-bezier(.16,.9,.28,1)"
-      }
-    }, faces.map(f => React.createElement("div", {
-      key: f.n,
-      style: {
-        ...faceStyle(f.n),
-        transform: f.tf
-      }
-    }, [...Array(9)].map((_, i) => React.createElement("div", {
-      key: i,
-      style: {
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center"
-      }
-    }, (LAYOUT[f.n] || []).includes(i) && React.createElement("div", {
-      style: {
-        width: dot,
-        height: dot,
-        borderRadius: "50%",
-        background: f.n === 1 || f.n === 4 ? "#c0392b" : "#22262c",
-        boxShadow: "inset 0 1px 1px rgba(255,255,255,0.5), 0 1px 1px rgba(0,0,0,0.25)"
-      }
-    })))))));
+    }, 1500);
   };
   const DiceModal = () => {
     if (!diceOpen) return null;
@@ -20836,32 +20845,27 @@ input, select { padding: 10px 14px; }
       if (oyaRolling) return;
       playDiceSound();
       setOyaRolling(true);
-      setOyaDice(null);
       try {
         if (navigator.vibrate) navigator.vibrate(20);
       } catch {}
-      let n = 0;
-      const base = (oyaDice?.spin || 0) + 1;
-      const spin = setInterval(() => {
+      const a = 1 + Math.floor(Math.random() * 6),
+        b = 1 + Math.floor(Math.random() * 6);
+      const nextSpin = (oyaDice?.spin || 0) + 1;
+      setOyaDice({
+        d1: a,
+        d2: b,
+        sum: 0,
+        spin: nextSpin
+      });
+      setTimeout(() => {
         setOyaDice({
-          d1: 1 + Math.floor(Math.random() * 6),
-          d2: 1 + Math.floor(Math.random() * 6),
-          sum: 0,
-          spin: base + n
+          d1: a,
+          d2: b,
+          sum: a + b,
+          spin: nextSpin
         });
-        if (++n > 8) {
-          clearInterval(spin);
-          const a = 1 + Math.floor(Math.random() * 6),
-            b = 1 + Math.floor(Math.random() * 6);
-          setOyaDice({
-            d1: a,
-            d2: b,
-            sum: a + b,
-            spin: base + n
-          });
-          setOyaRolling(false);
-        }
-      }, 90);
+        setOyaRolling(false);
+      }, 1500);
     };
     const oyaSpin = oyaDice?.spin || 0;
     return React.createElement("div", {
@@ -22513,7 +22517,7 @@ input, select { padding: 10px 14px; }
     const PH = "28cqmin";
     const PGAP = "3cqmin";
     const diceSum = diceVals[0] + diceVals[1];
-    const wallTargetIdx = diceSettled || wallBlink ? (dealerIdx + (diceSum - 1)) % PC : -1;
+    const wallTargetIdx = !diceRolling && (diceSettled || wallBlink) ? (dealerIdx + (diceSum - 1)) % PC : -1;
     const slotOf = i => (i - seatRot + PC) % PC;
     const rotOf = i => (PC === 3 ? [0, -90, 90] : [0, -90, 180, 90])[slotOf(i)] ?? 0;
     const nameFont = (name, base) => {

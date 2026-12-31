@@ -457,6 +457,80 @@ const RateSetting = ({ t, rate, onChange, unit, onUnitChange }) => {
   );
 };
 
+// ══════════════════════════════════
+// ── サイコロ ──
+// ══════════════════════════════════
+// 画面の部品の中で定義すると、再描画のたびに作り直されて転がる動きが途切れる。
+// そのため RateSetting と同じく、いちばん外側に置く
+// ── 3Dサイコロ（キューブが転がって出目で止まる） ──
+// 面の配置: 前=1 / 後=6 / 上=2 / 下=5 / 右=3 / 左=4（対面の和が7）
+const DIE_FACE_ROT = {
+  1: { x: 0, y: 0 }, 6: { x: 0, y: 180 },
+  2: { x: -90, y: 0 }, 5: { x: 90, y: 0 },
+  3: { x: 0, y: -90 }, 4: { x: 0, y: 90 },
+};
+const Die = ({ value, size = 68, rolling, spin = 0 }) => {
+  const LAYOUT = {
+    1: [4], 2: [0, 8], 3: [0, 4, 8],
+    4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8],
+  };
+  const h = size / 2;
+  const dot = size * 0.15;
+  const faces = [
+    { n: 1, tf: `translateZ(${h}px)` },
+    { n: 6, tf: `rotateY(180deg) translateZ(${h}px)` },
+    { n: 2, tf: `rotateX(90deg) translateZ(${h}px)` },
+    { n: 5, tf: `rotateX(-90deg) translateZ(${h}px)` },
+    { n: 3, tf: `rotateY(90deg) translateZ(${h}px)` },
+    { n: 4, tf: `rotateY(-90deg) translateZ(${h}px)` },
+  ];
+  const fin = DIE_FACE_ROT[value] || DIE_FACE_ROT[1];
+  // 内側の立方体は、いつも「出目の面が正面」。外側の枠だけを回して、転がって止まる動きを出す
+  // （立方体そのものを途中の角度まで回すと、見えている目と合計が食い違う）
+  const rot = `rotateX(${fin.x}deg) rotateY(${fin.y}deg)`;
+  const rollAnim = spin % 2 ? "diceRollB 1.45s cubic-bezier(.16,.7,.24,1) both" : "diceRollA 1.3s cubic-bezier(.16,.7,.24,1) both";
+  const faceStyle = (n) => ({
+    position: "absolute", inset: 0, borderRadius: size * 0.16,
+    background: "linear-gradient(150deg, #ffffff 0%, #f2efe7 55%, #ddd8cc 100%)",
+    border: "1px solid #cbc6ba",
+    boxShadow: "inset 0 0 " + (size * 0.18) + "px rgba(0,0,0,0.14)",
+    display: "grid", gridTemplateColumns: "repeat(3,1fr)", gridTemplateRows: "repeat(3,1fr)",
+    padding: size * 0.13, boxSizing: "border-box",
+    backfaceVisibility: "hidden",
+  });
+  return (
+    <div style={{
+      width: size, height: size, perspective: size * 5,
+      animation: rolling ? "diceHop 0.5s ease-in-out infinite" : "none",
+      filter: `drop-shadow(0 ${size * 0.09}px ${size * 0.14}px rgba(0,0,0,0.55))`,
+    }}>
+      <div style={{ width: "100%", height: "100%", transformStyle: "preserve-3d", animation: rolling ? rollAnim : "none" }}>
+      <div data-die-cube={value} style={{
+        width: "100%", height: "100%", position: "relative",
+        transformStyle: "preserve-3d",
+        transform: rot,
+      }}>
+        {faces.map(f => (
+          <div key={f.n} style={{ ...faceStyle(f.n), transform: f.tf }}>
+            {[...Array(9)].map((_, i) => (
+              <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
+                {(LAYOUT[f.n] || []).includes(i) && (
+                  <div style={{
+                    width: dot, height: dot, borderRadius: "50%",
+                    background: (f.n === 1 || f.n === 4) ? "#c0392b" : "#22262c",
+                    boxShadow: "inset 0 1px 1px rgba(255,255,255,0.5), 0 1px 1px rgba(0,0,0,0.25)",
+                  }} />
+                )}
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+      </div>
+    </div>
+  );
+};
+
 export default function MahjongScorer() {
   const [view, setView] = useState("title");
   // 対局履歴。端末に保存する（これまでメモリ上だけで、閉じると消えていた）
@@ -3919,6 +3993,14 @@ input, select { padding: 10px 14px; }
   0%   { opacity: 0; transform: translateY(8px) scale(0.9); }
   100% { opacity: 1; transform: translateY(0) scale(1); }
 }
+@keyframes diceRollA {
+  from { transform: rotateX(-1330deg) rotateY(-940deg); }
+  to   { transform: rotateX(0deg) rotateY(0deg); }
+}
+@keyframes diceRollB {
+  from { transform: rotateX(1210deg) rotateY(-1290deg); }
+  to   { transform: rotateX(0deg) rotateY(0deg); }
+}
 @keyframes diceHop {
   0%, 100% { transform: translateY(0) scale(1); }
   50% { transform: translateY(-14%) scale(1.05); }
@@ -6599,101 +6681,28 @@ input, select { padding: 10px 14px; }
 
   const rollDice = () => {
     playDiceSound();
+    // 出目は最初に決めておき、サイコロがその目で止まってから合計と山を見せる
+    setDiceVals([1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)]);
     setDiceSpin(v => v + 1);
-    setWallBlink(true);
+    setWallBlink(false);
     if (wallBlinkTimer.current) clearTimeout(wallBlinkTimer.current);
     setDiceRoundKey(`${roundWind}${dealerIdx}-${honba}-${rounds.length}`);
     if (diceClearTimer.current) clearTimeout(diceClearTimer.current);
     setDiceRolling(true);
     setDiceSettled(false);
-    let ticks = 0;
-    const timer = setInterval(() => {
-      setDiceVals([1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)]);
-      ticks++;
-      if (ticks >= 16) {
-        clearInterval(timer);
-        const final = [1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)];
-        setDiceVals(final);
-        setDiceRolling(false);
-        setDiceSettled(true);
-        // 設定した秒数後に自動でクリア（0=ずっと表示）。
-        // 「この山を割る」の点滅もサイコロと同じ秒数で一緒に消す
-        if (diceClearTimer.current) clearTimeout(diceClearTimer.current);
-        if (wallBlinkTimer.current) clearTimeout(wallBlinkTimer.current);
-        if (diceHoldSec > 0) {
-          diceClearTimer.current = setTimeout(() => setDiceSettled(false), diceHoldSec * 1000);
-          wallBlinkTimer.current = setTimeout(() => setWallBlink(false), diceHoldSec * 1000);
-        }
+    setTimeout(() => {
+      setDiceRolling(false);
+      setDiceSettled(true);
+      setWallBlink(true);
+      // 設定した秒数後に自動でクリア（0=ずっと表示）。
+      // 「この山を割る」の点滅もサイコロと同じ秒数で一緒に消す
+      if (diceClearTimer.current) clearTimeout(diceClearTimer.current);
+      if (wallBlinkTimer.current) clearTimeout(wallBlinkTimer.current);
+      if (diceHoldSec > 0) {
+        diceClearTimer.current = setTimeout(() => setDiceSettled(false), diceHoldSec * 1000);
+        wallBlinkTimer.current = setTimeout(() => setWallBlink(false), diceHoldSec * 1000);
       }
-    }, 70);
-  };
-
-  // サイコロの目（ピップ配置）
-  // ── 3Dサイコロ（キューブが転がって出目で止まる） ──
-  // 面の配置: 前=1 / 後=6 / 上=2 / 下=5 / 右=3 / 左=4（対面の和が7）
-  const DIE_FACE_ROT = {
-    1: { x: 0, y: 0 }, 6: { x: 0, y: 180 },
-    2: { x: -90, y: 0 }, 5: { x: 90, y: 0 },
-    3: { x: 0, y: -90 }, 4: { x: 0, y: 90 },
-  };
-  const Die = ({ value, size = 68, rolling, spin = 0 }) => {
-    const LAYOUT = {
-      1: [4], 2: [0, 8], 3: [0, 4, 8],
-      4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8],
-    };
-    const h = size / 2;
-    const dot = size * 0.15;
-    const faces = [
-      { n: 1, tf: `translateZ(${h}px)` },
-      { n: 6, tf: `rotateY(180deg) translateZ(${h}px)` },
-      { n: 2, tf: `rotateX(90deg) translateZ(${h}px)` },
-      { n: 5, tf: `rotateX(-90deg) translateZ(${h}px)` },
-      { n: 3, tf: `rotateY(90deg) translateZ(${h}px)` },
-      { n: 4, tf: `rotateY(-90deg) translateZ(${h}px)` },
-    ];
-    const fin = DIE_FACE_ROT[value] || DIE_FACE_ROT[1];
-    // 振るたびに回転量を増やして、出目の向きでピタッと止める
-    const turns = 360 * (3 + (spin % 3));
-    const rot = `rotateX(${fin.x + turns}deg) rotateY(${fin.y + turns}deg) rotateZ(${(spin % 2) * 180}deg)`;
-    const faceStyle = (n) => ({
-      position: "absolute", inset: 0, borderRadius: size * 0.16,
-      background: "linear-gradient(150deg, #ffffff 0%, #f2efe7 55%, #ddd8cc 100%)",
-      border: "1px solid #cbc6ba",
-      boxShadow: "inset 0 0 " + (size * 0.18) + "px rgba(0,0,0,0.14)",
-      display: "grid", gridTemplateColumns: "repeat(3,1fr)", gridTemplateRows: "repeat(3,1fr)",
-      padding: size * 0.13, boxSizing: "border-box",
-      backfaceVisibility: "hidden",
-    });
-    return (
-      <div style={{
-        width: size, height: size, perspective: size * 5,
-        animation: rolling ? "diceHop 0.5s ease-in-out infinite" : "none",
-        filter: `drop-shadow(0 ${size * 0.09}px ${size * 0.14}px rgba(0,0,0,0.55))`,
-      }}>
-        <div style={{
-          width: "100%", height: "100%", position: "relative",
-          transformStyle: "preserve-3d",
-          transform: rot,
-          transition: rolling ? "transform 0.28s linear" : "transform 1.15s cubic-bezier(.16,.9,.28,1)",
-        }}>
-          {faces.map(f => (
-            <div key={f.n} style={{ ...faceStyle(f.n), transform: f.tf }}>
-              {[...Array(9)].map((_, i) => (
-                <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  {(LAYOUT[f.n] || []).includes(i) && (
-                    <div style={{
-                      width: dot, height: dot, borderRadius: "50%",
-                      background: (f.n === 1 || f.n === 4) ? "#c0392b" : "#22262c",
-                      boxShadow: "inset 0 1px 1px rgba(255,255,255,0.5), 0 1px 1px rgba(0,0,0,0.25)",
-                    }} />
-                  )}
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-      </div>
-    );
+    }, 1500);
   };
 
   const DiceModal = () => {
@@ -11265,19 +11274,15 @@ input, select { padding: 10px 14px; }
           if (oyaRolling) return;
           playDiceSound();
           setOyaRolling(true);
-          setOyaDice(null);
           try { if (navigator.vibrate) navigator.vibrate(20); } catch {}
-          let n = 0;
-          const base = (oyaDice?.spin || 0) + 1;
-          const spin = setInterval(() => {
-            setOyaDice({ d1: 1 + Math.floor(Math.random() * 6), d2: 1 + Math.floor(Math.random() * 6), sum: 0, spin: base + n });
-            if (++n > 8) {
-              clearInterval(spin);
-              const a = 1 + Math.floor(Math.random() * 6), b = 1 + Math.floor(Math.random() * 6);
-              setOyaDice({ d1: a, d2: b, sum: a + b, spin: base + n });
-              setOyaRolling(false);
-            }
-          }, 90);
+          // 出目は最初に決め、止まってから結果を出す（sum が 0 の間は結果を見せない）
+          const a = 1 + Math.floor(Math.random() * 6), b = 1 + Math.floor(Math.random() * 6);
+          const nextSpin = (oyaDice?.spin || 0) + 1;
+          setOyaDice({ d1: a, d2: b, sum: 0, spin: nextSpin });
+          setTimeout(() => {
+            setOyaDice({ d1: a, d2: b, sum: a + b, spin: nextSpin });
+            setOyaRolling(false);
+          }, 1500);
         };
         const oyaSpin = oyaDice?.spin || 0;
         return (
@@ -12199,7 +12204,7 @@ input, select { padding: 10px 14px; }
     // サイコロの結果で割る山の持ち主
     const diceSum = diceVals[0] + diceVals[1];
     // 点滅は振ってから10秒間続ける（サイコロの表示時間とは別）
-    const wallTargetIdx = (diceSettled || wallBlink) ? (dealerIdx + (diceSum - 1)) % PC : -1;
+    const wallTargetIdx = (!diceRolling && (diceSettled || wallBlink)) ? (dealerIdx + (diceSum - 1)) % PC : -1;
     // 画面上の席位置（0=手前 1=右 2=向かい 3=左）と、その席を正面にする回転角
     const slotOf = (i) => (i - seatRot + PC) % PC;
     const rotOf = (i) => (PC === 3 ? [0, -90, 90] : [0, -90, 180, 90])[slotOf(i)] ?? 0;
