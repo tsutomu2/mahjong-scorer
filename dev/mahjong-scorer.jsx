@@ -905,9 +905,8 @@ export default function MahjongScorer() {
   // 1回ぶんの精算（素点 → pt）
   const calcGamePts = (scores4, seatOrder, lg) => {
     const pcN = scores4.length;
-    const startPt = lg.rules?.startPoints ?? 25000;
     // 「返し点<持ち点」はオカが負になるため、返し＝持ち点（オカなし）として扱う
-    const returnPt = Math.max(startPt, lg.rules?.returnPoints ?? 30000);
+    const returnPt = Math.max(lg.rules?.startPoints ?? 25000, lg.rules?.returnPoints ?? 30000);
     // ウマの要素数が人数と違うときは適用しない（三人用のウマのまま四人で打った等、合計が崩れるため）
     const umaSrc = lg.uma || [20, 10, -10, -20];
     const uma = umaSrc.length === pcN ? umaSrc : Array(pcN).fill(0);
@@ -915,13 +914,19 @@ export default function MahjongScorer() {
     const ranked = scores4
       .map((s, i) => ({ i, s, seat: seatOrder ? seatOrder[i] : i }))
       .sort((a, b) => (b.s - a.s) || (a.seat - b.seat));
-    const okaPool = (returnPt - startPt) * pcN;
     const out = new Array(pcN);
+    let rest = 0;
     ranked.forEach((r, rank) => {
-      const raw = r.s - returnPt + (rank === 0 ? okaPool : 0);
+      if (rank === 0) return;
+      // 素点を五捨六入してから返し点を引き、ウマを加える（例: 24,500点 → 24 − 30 = −6）。
       // ウマの要素数が人数に足りない場合でも NaN にしない（三人用のウマのまま四人で打った等）
-      out[r.i] = { rank: rank + 1, pt: goshaRokunyu(raw / 1000) + (uma[rank] || 0) };
+      const pt = goshaRokunyu(r.s / 1000) - returnPt / 1000 + (uma[rank] || 0);
+      rest += pt;
+      out[r.i] = { rank: rank + 1, pt };
     });
+    // 1位は、ほかの人の合計の逆。オカと端数を引き受けるので、全員の合計は必ず0になる
+    // （1位も別に丸めると、100点単位の素点では3回に1回ほど合計が±1ずれる）
+    out[ranked[0].i] = { rank: 1, pt: rest === 0 ? 0 : -rest };
     return out;
   };
 
@@ -2333,12 +2338,7 @@ export default function MahjongScorer() {
 
     // 説明用の例（持ち点に合わせて合計が合うようにする）
     const demo = (pcU === 3 ? [15000, 0, -15000] : [15000, 7000, -7000, -15000]).map(o => sp + o);
-    const gosha = (v) => { const s = v < 0 ? -1 : 1, a = Math.abs(v), f = Math.floor(a); return s * (a - f > 0.5 ? f + 1 : f); };
-    const ranked = demo.map((s, i) => ({ i, s })).sort((a, b) => (b.s - a.s) || (a.i - b.i));
-    const pts = new Array(pcU);
-    ranked.forEach((x, rank) => {
-      pts[x.i] = { rank: rank + 1, pt: gosha((x.s - rp + (rank === 0 ? (rp - sp) * pcU : 0)) / 1000) + uma[rank] };
-    });
+    const pts = calcGamePts(demo, demo.map((_, i) => i), { rules: { startPoints: sp, returnPoints: rp }, uma });
 
     return (
       <div>
@@ -2382,10 +2382,9 @@ export default function MahjongScorer() {
 
             <div style={{ fontSize: 12, fontWeight: 800, color: t.tx, marginBottom: 6 }}>計算の順番</div>
             <div style={{ fontSize: 12, color: t.tx, lineHeight: 1.95, marginBottom: 12 }}>
-              ① 素点から返し点を引く<br />
-              ② 1,000点単位にして五捨六入（500点以下は切り捨て、600点以上は切り上げ）<br />
-              ③ トップにオカを加える<br />
-              ④ 順位ごとのウマを加える
+              ① 2位以下の素点を1,000点単位にする（五捨六入：500点以下は切り捨て、600点以上は切り上げ）<br />
+              ② 返し点を引いて、順位ごとのウマを加える<br />
+              ③ 1位は、ほかの人の合計のプラスとマイナスを逆にした数。オカと端数もここに入る
             </div>
 
             <div style={{ fontSize: 12, fontWeight: 800, color: t.tx, marginBottom: 7 }}>今の設定での例</div>
@@ -7709,15 +7708,14 @@ input, select { padding: 10px 14px; }
     const sp = rs.startPoints ?? 25000;
     const rp = Math.max(sp, rs.returnPoints ?? 30000);
     const uma = (rs.uma && rs.uma.length === PC) ? rs.uma : Array(PC).fill(0);
-    const okaPool = (rp - sp) * PC;
-    const gosha = (v) => { const sg = v < 0 ? -1 : 1, a = Math.abs(v), f = Math.floor(a); return sg * (a - f > 0.5 ? f + 1 : f); };
     // 席ごとの数字をまとめて出す。レート換算も詳細も、ここの pt を使い回す
+    const ptRes = calcGamePts(scores.slice(0, PC), scores.slice(0, PC).map((_, i) => i), { rules: { startPoints: sp, returnPoints: rp }, uma });
     const calcOf = {};
-    ranked.forEach((r, rank) => {
+    ranked.forEach((r) => {
       calcOf[r.i] = {
-        raw: r.v - sp,                                                       // 持ち点との差（素点）
-        ret: r.v - rp,                                                       // 返し点との差
-        pt: gosha((r.v - rp + (rank === 0 ? okaPool : 0)) / 1000) + (uma[rank] || 0),  // ウマ・オカ込みの暫定スコア
+        raw: r.v - sp,             // 持ち点との差（素点）
+        ret: r.v - rp,             // 返し点との差
+        pt: ptRes[r.i].pt,         // ウマ・オカ込みの暫定スコア（結果画面と同じ計算）
       };
     });
     const mode = rate > 0 ? rankPeekMode : (rankPeekMode === "gold" ? "rank" : rankPeekMode);
@@ -9541,10 +9539,9 @@ input, select { padding: 10px 14px; }
 
                 <div style={{ fontSize: 12, fontWeight: 800, color: t.tx, marginBottom: 6 }}>計算の順番</div>
                 <div style={{ fontSize: 12, color: t.tx, lineHeight: 1.95, marginBottom: 12 }}>
-                  ① 素点から返し点を引く<br />
-                  ② 1,000点単位にして五捨六入（500点以下は切り捨て、600点以上は切り上げ）<br />
-                  ③ トップにオカを加える<br />
-                  ④ 順位ごとのウマを加える
+                  ① 2位以下の素点を1,000点単位にする（五捨六入：500点以下は切り捨て、600点以上は切り上げ）<br />
+                  ② 返し点を引いて、順位ごとのウマを加える<br />
+                  ③ 1位は、ほかの人の合計のプラスとマイナスを逆にした数。オカと端数もここに入る
                 </div>
 
                 <div style={{ fontSize: 12, fontWeight: 800, color: t.tx, marginBottom: 7 }}>
@@ -13866,16 +13863,18 @@ input, select { padding: 10px 14px; }
           const rk = scores.slice(0, PC).map((sc, i) => ({ i, sc })).sort((a, b) => (b.sc - a.sc) || (a.i - b.i));
           const rankOf = new Array(PC);
           rk.forEach((x, r) => { rankOf[x.i] = r; });
+          const ptRes = calcGamePts(scores.slice(0, PC), rankOf.map((_, i) => i),
+            { rules: { startPoints: startPt, returnPoints: returnPt }, uma: hasUma ? uma : Array(PC).fill(0) });
           const rows = players.slice(0, PC).map((name, i) => {
             const rank0 = rankOf[i];
             const raw = scores[i];
             const oka = rank0 === 0 ? okaPool : 0;
             const sub = raw - returnPt + oka;              // 五捨六入する前の精算
-            const roundedPt = goshaRokunyu(sub / 1000);    // 千点単位に五捨六入
             const umaPt = hasUma ? (uma[rank0] || 0) : 0;
-            const pt = roundedPt + umaPt;                  // ウマ込みのポイント
+            const pt = ptRes[i].pt;                        // ウマ込みのポイント（リーグの成績表と同じ計算）
+            const roundedPt = pt - umaPt;                  // 千点単位に五捨六入した分（1位は端数の調整込み）
             const total = hasUma ? pt * 1000 : sub;        // この人の最終的な増減（点）
-            const gold = ruleSet.rate ? GOLD(hasUma ? pt : roundedPt, ruleSet.rate) : null;
+            const gold = ruleSet.rate ? GOLD(pt, ruleSet.rate) : null;
             return { i, name, rank0, raw, oka, sub, roundedPt, umaPt, pt, total, gold };
           }).sort((a, b) => (b.total - a.total) || (a.rank0 - b.rank0));
           const pm = (v) => (v > 0 ? "+" : "") + v.toLocaleString();
@@ -13905,7 +13904,7 @@ input, select { padding: 10px 14px; }
             {/* 五捨六入で小計と合計が数百点ずれるので、その理由をここで断っておく */}
             {hasUma && (
               <div style={{ marginTop: 4 }}>
-                {["小計を1,000点未満で", "五捨六入し、そこに", "ウマを足したものが合計です"].map((x, k) => (
+                {["素点を1,000点単位に", "五捨六入して精算し、", "ウマを足しています。", "端数は1位が引き受けるので、", "全員の合計は0になります"].map((x, k) => (
                   <span key={k} style={{ display: "inline-block" }}>{x}</span>
                 ))}
               </div>
@@ -13936,7 +13935,7 @@ input, select { padding: 10px 14px; }
                 {detail("返し点", (-returnPt).toLocaleString(), t.dm)}
                 {r.oka > 0 && detail("オカ", pm(r.oka), t.gd)}
                 {hasUma && detail("小計", pm(r.sub), t.tx)}
-                {hasUma && detail("五捨六入", pm(r.roundedPt * 1000), t.tx)}
+                {hasUma && detail(r.rank0 === 0 ? "端数の調整後" : "五捨六入", pm(r.roundedPt * 1000), t.tx)}
                 {hasUma && detail("ウマ", pm(r.umaPt * 1000), r.umaPt > 0 ? t.gd : r.umaPt < 0 ? t.rd : t.dm)}
                 {r.gold !== null && detail("ポイント換算",
                   `${r.gold > 0 ? "+" : ""}${GOLD_LABEL(r.gold)} ${SAFE_UNIT(ruleSet.rateUnit)}`,
@@ -14016,8 +14015,8 @@ input, select { padding: 10px 14px; }
                 </div>
               ))}
               <div style={{ fontSize: 10, color: t.dm, marginTop: 8, lineHeight: 1.7 }}>
-                返し点 {(lg.rules.returnPoints).toLocaleString()} との差を五捨六入し、ウマ
-                {" "}{lg.uma.map(u => (u > 0 ? "+" : "") + u).join("/")} を加算。オカはトップへ。
+                素点を五捨六入して返し点 {(lg.rules.returnPoints).toLocaleString()} を引き、ウマ
+                {" "}{lg.uma.map(u => (u > 0 ? "+" : "") + u).join("/")} を加算。1位は、ほかの人の合計の逆です。
               </div>
             </div>
           );
@@ -15443,6 +15442,7 @@ input, select { padding: 10px 14px; }
       const rate = rs.rate || 0;
       if (rate > 0 && !unit) unit = SAFE_UNIT(rs.rateUnit);
       const ranked = g.finalScores.map((v, i) => ({ i, v })).sort((a, b) => (b.v - a.v) || (a.i - b.i));
+      const ptRes = calcGamePts(g.finalScores, g.finalScores.map((_, i) => i), { rules: { startPoints: sp, returnPoints: rp }, uma });
       ranked.forEach((r, rank) => {
         const nm = names[r.i];
         if (!by[nm]) by[nm] = { name: nm, soten: 0, uma: 0, oka: 0, total: 0, gold: 0, n: 0, top: 0 };
@@ -15453,7 +15453,7 @@ input, select { padding: 10px 14px; }
         const e = by[nm];
         e.soten += so; e.uma += um; e.oka += ok; e.total += tt;
         // レート換算は結果画面と同じく「五捨六入したpt」に対して行う（生点×レートだと丸め分ズレる）
-        if (rate > 0) e.gold += (goshaRokunyu((so + ok) / 1000) + (uma[rank] || 0)) * 1000 * rate;
+        if (rate > 0) e.gold += ptRes[r.i].pt * 1000 * rate;
         e.n += 1;
         if (rank === 0) e.top += 1;
       });

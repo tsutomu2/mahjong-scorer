@@ -1279,8 +1279,7 @@ function MahjongScorer() {
   };
   const calcGamePts = (scores4, seatOrder, lg) => {
     const pcN = scores4.length;
-    const startPt = lg.rules?.startPoints ?? 25000;
-    const returnPt = Math.max(startPt, lg.rules?.returnPoints ?? 30000);
+    const returnPt = Math.max(lg.rules?.startPoints ?? 25000, lg.rules?.returnPoints ?? 30000);
     const umaSrc = lg.uma || [20, 10, -10, -20];
     const uma = umaSrc.length === pcN ? umaSrc : Array(pcN).fill(0);
     const ranked = scores4.map((s, i) => ({
@@ -1288,15 +1287,21 @@ function MahjongScorer() {
       s,
       seat: seatOrder ? seatOrder[i] : i
     })).sort((a, b) => b.s - a.s || a.seat - b.seat);
-    const okaPool = (returnPt - startPt) * pcN;
     const out = new Array(pcN);
+    let rest = 0;
     ranked.forEach((r, rank) => {
-      const raw = r.s - returnPt + (rank === 0 ? okaPool : 0);
+      if (rank === 0) return;
+      const pt = goshaRokunyu(r.s / 1000) - returnPt / 1000 + (uma[rank] || 0);
+      rest += pt;
       out[r.i] = {
         rank: rank + 1,
-        pt: goshaRokunyu(raw / 1000) + (uma[rank] || 0)
+        pt
       };
     });
+    out[ranked[0].i] = {
+      rank: 1,
+      pt: rest === 0 ? 0 : -rest
+    };
     return out;
   };
   const SCORING_MODES = [{
@@ -3144,22 +3149,12 @@ function MahjongScorer() {
     const open = umaOkaHelpOpen,
       setOpen = setUmaOkaHelpOpen;
     const demo = (pcU === 3 ? [15000, 0, -15000] : [15000, 7000, -7000, -15000]).map(o => sp + o);
-    const gosha = v => {
-      const s = v < 0 ? -1 : 1,
-        a = Math.abs(v),
-        f = Math.floor(a);
-      return s * (a - f > 0.5 ? f + 1 : f);
-    };
-    const ranked = demo.map((s, i) => ({
-      i,
-      s
-    })).sort((a, b) => b.s - a.s || a.i - b.i);
-    const pts = new Array(pcU);
-    ranked.forEach((x, rank) => {
-      pts[x.i] = {
-        rank: rank + 1,
-        pt: gosha((x.s - rp + (rank === 0 ? (rp - sp) * pcU : 0)) / 1000) + uma[rank]
-      };
+    const pts = calcGamePts(demo, demo.map((_, i) => i), {
+      rules: {
+        startPoints: sp,
+        returnPoints: rp
+      },
+      uma
     });
     return React.createElement("div", null, React.createElement("div", {
       style: {
@@ -3254,7 +3249,7 @@ function MahjongScorer() {
         lineHeight: 1.95,
         marginBottom: 12
       }
-    }, "① 素点から返し点を引く", React.createElement("br", null), "② 1,000点単位にして五捨六入（500点以下は切り捨て、600点以上は切り上げ）", React.createElement("br", null), "③ トップにオカを加える", React.createElement("br", null), "④ 順位ごとのウマを加える"), React.createElement("div", {
+    }, "① 2位以下の素点を1,000点単位にする（五捨六入：500点以下は切り捨て、600点以上は切り上げ）", React.createElement("br", null), "② 返し点を引いて、順位ごとのウマを加える", React.createElement("br", null), "③ 1位は、ほかの人の合計のプラスとマイナスを逆にした数。オカと端数もここに入る"), React.createElement("div", {
       style: {
         fontSize: 12,
         fontWeight: 800,
@@ -14022,19 +14017,19 @@ input, select { padding: 10px 14px; }
     const sp = rs.startPoints ?? 25000;
     const rp = Math.max(sp, rs.returnPoints ?? 30000);
     const uma = rs.uma && rs.uma.length === PC ? rs.uma : Array(PC).fill(0);
-    const okaPool = (rp - sp) * PC;
-    const gosha = v => {
-      const sg = v < 0 ? -1 : 1,
-        a = Math.abs(v),
-        f = Math.floor(a);
-      return sg * (a - f > 0.5 ? f + 1 : f);
-    };
+    const ptRes = calcGamePts(scores.slice(0, PC), scores.slice(0, PC).map((_, i) => i), {
+      rules: {
+        startPoints: sp,
+        returnPoints: rp
+      },
+      uma
+    });
     const calcOf = {};
-    ranked.forEach((r, rank) => {
+    ranked.forEach(r => {
       calcOf[r.i] = {
         raw: r.v - sp,
         ret: r.v - rp,
-        pt: gosha((r.v - rp + (rank === 0 ? okaPool : 0)) / 1000) + (uma[rank] || 0)
+        pt: ptRes[r.i].pt
       };
     });
     const mode = rate > 0 ? rankPeekMode : rankPeekMode === "gold" ? "rank" : rankPeekMode;
@@ -17631,7 +17626,7 @@ input, select { padding: 10px 14px; }
           lineHeight: 1.95,
           marginBottom: 12
         }
-      }, "① 素点から返し点を引く", React.createElement("br", null), "② 1,000点単位にして五捨六入（500点以下は切り捨て、600点以上は切り上げ）", React.createElement("br", null), "③ トップにオカを加える", React.createElement("br", null), "④ 順位ごとのウマを加える"), React.createElement("div", {
+      }, "① 2位以下の素点を1,000点単位にする（五捨六入：500点以下は切り捨て、600点以上は切り上げ）", React.createElement("br", null), "② 返し点を引いて、順位ごとのウマを加える", React.createElement("br", null), "③ 1位は、ほかの人の合計のプラスとマイナスを逆にした数。オカと端数もここに入る"), React.createElement("div", {
         style: {
           fontSize: 12,
           fontWeight: 800,
@@ -25576,16 +25571,23 @@ input, select { padding: 10px 14px; }
       rk.forEach((x, r) => {
         rankOf[x.i] = r;
       });
+      const ptRes = calcGamePts(scores.slice(0, PC), rankOf.map((_, i) => i), {
+        rules: {
+          startPoints: startPt,
+          returnPoints: returnPt
+        },
+        uma: hasUma ? uma : Array(PC).fill(0)
+      });
       const rows = players.slice(0, PC).map((name, i) => {
         const rank0 = rankOf[i];
         const raw = scores[i];
         const oka = rank0 === 0 ? okaPool : 0;
         const sub = raw - returnPt + oka;
-        const roundedPt = goshaRokunyu(sub / 1000);
         const umaPt = hasUma ? uma[rank0] || 0 : 0;
-        const pt = roundedPt + umaPt;
+        const pt = ptRes[i].pt;
+        const roundedPt = pt - umaPt;
         const total = hasUma ? pt * 1000 : sub;
-        const gold = ruleSet.rate ? GOLD(hasUma ? pt : roundedPt, ruleSet.rate) : null;
+        const gold = ruleSet.rate ? GOLD(pt, ruleSet.rate) : null;
         return {
           i,
           name,
@@ -25657,7 +25659,7 @@ input, select { padding: 10px 14px; }
         style: {
           marginTop: 4
         }
-      }, ["小計を1,000点未満で", "五捨六入し、そこに", "ウマを足したものが合計です"].map((x, k) => React.createElement("span", {
+      }, ["素点を1,000点単位に", "五捨六入して精算し、", "ウマを足しています。", "端数は1位が引き受けるので、", "全員の合計は0になります"].map((x, k) => React.createElement("span", {
         key: k,
         style: {
           display: "inline-block"
@@ -25726,7 +25728,7 @@ input, select { padding: 10px 14px; }
           paddingTop: 7,
           borderTop: `1px solid ${t.bd}44`
         }
-      }, detail("素点", r.raw.toLocaleString(), r.raw < 0 ? t.rd : t.tx), detail("返し点", (-returnPt).toLocaleString(), t.dm), r.oka > 0 && detail("オカ", pm(r.oka), t.gd), hasUma && detail("小計", pm(r.sub), t.tx), hasUma && detail("五捨六入", pm(r.roundedPt * 1000), t.tx), hasUma && detail("ウマ", pm(r.umaPt * 1000), r.umaPt > 0 ? t.gd : r.umaPt < 0 ? t.rd : t.dm), r.gold !== null && detail("ポイント換算", `${r.gold > 0 ? "+" : ""}${GOLD_LABEL(r.gold)} ${SAFE_UNIT(ruleSet.rateUnit)}`, r.gold > 0 ? t.gd : r.gold < 0 ? t.rd : t.dm)))), !!ruleSet.rate && React.createElement("div", {
+      }, detail("素点", r.raw.toLocaleString(), r.raw < 0 ? t.rd : t.tx), detail("返し点", (-returnPt).toLocaleString(), t.dm), r.oka > 0 && detail("オカ", pm(r.oka), t.gd), hasUma && detail("小計", pm(r.sub), t.tx), hasUma && detail(r.rank0 === 0 ? "端数の調整後" : "五捨六入", pm(r.roundedPt * 1000), t.tx), hasUma && detail("ウマ", pm(r.umaPt * 1000), r.umaPt > 0 ? t.gd : r.umaPt < 0 ? t.rd : t.dm), r.gold !== null && detail("ポイント換算", `${r.gold > 0 ? "+" : ""}${GOLD_LABEL(r.gold)} ${SAFE_UNIT(ruleSet.rateUnit)}`, r.gold > 0 ? t.gd : r.gold < 0 ? t.rd : t.dm)))), !!ruleSet.rate && React.createElement("div", {
         style: {
           fontSize: 12,
           color: t.dm,
@@ -25893,7 +25895,7 @@ input, select { padding: 10px 14px; }
           marginTop: 8,
           lineHeight: 1.7
         }
-      }, "返し点 ", lg.rules.returnPoints.toLocaleString(), " との差を五捨六入し、ウマ", " ", lg.uma.map(u => (u > 0 ? "+" : "") + u).join("/"), " を加算。オカはトップへ。"));
+      }, "素点を五捨六入して返し点 ", lg.rules.returnPoints.toLocaleString(), " を引き、ウマ", " ", lg.uma.map(u => (u > 0 ? "+" : "") + u).join("/"), " を加算。1位は、ほかの人の合計の逆です。"));
     })(), (() => {
       if (!frAuto || !Net.enabled() || !myCode) return null;
       const to = frAutoSendTargets(players.slice(0, PC)).map(f => friendLinks[f]);
@@ -28391,6 +28393,13 @@ input, select { padding: 10px 14px; }
         i,
         v
       })).sort((a, b) => b.v - a.v || a.i - b.i);
+      const ptRes = calcGamePts(g.finalScores, g.finalScores.map((_, i) => i), {
+        rules: {
+          startPoints: sp,
+          returnPoints: rp
+        },
+        uma
+      });
       ranked.forEach((r, rank) => {
         const nm = names[r.i];
         if (!by[nm]) by[nm] = {
@@ -28412,7 +28421,7 @@ input, select { padding: 10px 14px; }
         e.uma += um;
         e.oka += ok;
         e.total += tt;
-        if (rate > 0) e.gold += (goshaRokunyu((so + ok) / 1000) + (uma[rank] || 0)) * 1000 * rate;
+        if (rate > 0) e.gold += ptRes[r.i].pt * 1000 * rate;
         e.n += 1;
         if (rank === 0) e.top += 1;
       });
