@@ -218,6 +218,12 @@ function getLimitName(han) {
   return null;
 }
 
+// 5翻未満でも、符と翻の組み合わせで満貫になるときは「満貫」と出す（4翻40符・3翻70符・切り上げ満貫など）
+function limitLabel(han, fu, kiriage) {
+  if (han === null || han === undefined) return null;
+  return getLimitName(han) || (fu && calcBasePoints(fu, han, kiriage) >= 2000 ? "満貫" : null);
+}
+
 const WINDS = ["東", "南", "西", "北"];
 // レート（1ptあたりのゴールド）。0.01〜10 をリールから選ぶ
 const RATE_VALUES = (() => {
@@ -1536,7 +1542,7 @@ export default function MahjongScorer() {
     if (cHan === null || cFu === null || cParent === null || cTsumo === null) return null;
     return calcScore(cFu, cHan, cParent, cTsumo, rules.kiriage, calcPC);
   }, [cHan, cFu, cParent, cTsumo, rules.kiriage, calcPC]);
-  const calcLimit = useMemo(() => cHan !== null ? getLimitName(cHan) : null, [cHan]);
+  const calcLimit = useMemo(() => limitLabel(cHan, cFu, rules.kiriage), [cHan, cFu, rules.kiriage]);
 
   // ── Game round wizard ──
   const [gStep, setGStep] = useState(0);
@@ -1879,7 +1885,7 @@ export default function MahjongScorer() {
   const gDealer = fixIdx !== null && rounds[fixIdx] ? rounds[fixIdx].dealer : dealerIdx;
   const gHonba = fixIdx !== null && rounds[fixIdx] ? (rounds[fixIdx].honba || 0) : honba;
   const gParent = gWinner !== null ? gWinner === gDealer : false;
-  const gLimit = gHan !== null ? getLimitName(gHan) : null;
+  const gLimit = limitLabel(gHan, gFu, gameConfig?.rules?.kiriage);
   const gResult = useMemo(() => {
     if (gHan === null || gTsumo === null) return null;
     return calcScore(gHan >= 5 ? 30 : (gFu || 30), gHan, gParent, gTsumo, gameConfig?.rules?.kiriage, PC);
