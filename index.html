@@ -1235,12 +1235,6 @@ const tileFromCode = s => {
     red: false
   };
 };
-const doraOf = (id, pc) => {
-  if (id >= 31) return 31 + (id - 30) % 3;
-  if (id >= 27) return 27 + (id - 26) % 4;
-  if (pc === 3 && id < 9) return id === 0 ? 8 : 0;
-  return id - id % 9 + (id % 9 + 1) % 9;
-};
 const handShapeOK = (ids, melds) => {
   const r = MJ.evaluate({
     closed: ids,
@@ -1403,9 +1397,7 @@ const PHOTO_PROMPT = pc => `麻雀でアガった人の手牌を撮った写真�
 - concealed: 横一列に並んだ手牌を、左から順に全部。
 - win: アガリ牌。手牌から少し離した1枚、または1枚だけ横に倒した牌。concealed にも入れたうえで書く。見当たらなければ null。
 - melds: 鳴いた組。横向きの牌を1枚含む3枚か4枚の組、または手牌の脇に離して置いた3枚か4枚の組。type は chi / pon / minkan。両端の2枚が伏せてある4枚の組は ankan。
-- dora: ドラ表示牌。手牌の奥（写真の上のほう）に表向きで置いてある牌、または伏せた牌の山の上で表を向いている牌。写っている牌をそのまま書き、次の数の牌に直さない。
-- ura: 裏ドラ表示牌。ドラ表示牌が奥と手前の2段に並んでいるとき、手前の段の牌。
-- 捨て牌、ほかの人の手牌、伏せた牌は書かない。
+- 捨て牌、ドラ表示牌（手牌から離れた奥にある表向きの牌や、伏せた牌の山の上で表を向いている牌）、ほかの人の手牌、伏せた牌は書かない。
 
 注意
 - 牌が逆さや斜めに写っていても、向きを直して読む。
@@ -1414,7 +1406,7 @@ const PHOTO_PROMPT = pc => `麻雀でアガった人の手牌を撮った写真�
 - 牌が写っていない、または読めないときは concealed を空にして、note に理由を20字以内で書く。
 
 次の形の JSON だけを返してください。
-{"concealed":["2m","3m","4m","0p","東"],"melds":[{"type":"pon","tiles":["白","白","白"]}],"win":"4m","dora":["6s"],"ura":[],"unsure":[3],"note":""}`;
+{"concealed":["2m","3m","4m","0p","東"],"melds":[{"type":"pon","tiles":["白","白","白"]}],"win":"4m","unsure":[3],"note":""}`;
 const PHOTO_RETRY = prev => `
 
 前回は次のように読み取りましたが、枚数か形がアガリの手になりませんでした。写真をもう一度、左端から1枚ずつ見直してください。読み飛ばし、二重に数えた牌、数の読み違いがないかを確かめます。形を合わせるための推測はせず、見えたとおりに書き直してください。
@@ -1539,15 +1531,12 @@ const parseRead = d => {
       break;
     }
   }
-  const inds = a => (Array.isArray(a) ? a : []).map(tileFromCode).filter(Boolean).map(x => x.id).slice(0, 5);
   const ids = list.map(x => x.id);
   const good = ids.length === need ? handShapeOK(ids, melds) : ids.length === need - 1 ? handWaits(ids, melds).length > 0 : false;
   return {
     list,
     melds,
     win,
-    dora: inds(d && d.dora),
-    ura: inds(d && d.ura),
     need,
     good,
     off: Math.abs(ids.length - need),
@@ -1842,49 +1831,205 @@ function ClaudeKeyPanel({
   }, React.createElement("li", null, "platform.claude.com を開いてサインインする"), React.createElement("li", null, "「Billing」の「Buy credits」で前払いする。「auto-reload」を入れなければ、買った分で止まります"), React.createElement("li", null, "「API keys」の「Create key」でキーを作り、コピーして上の欄に貼る"), React.createElement("li", null, "なくしたときは、「API keys」でそのキーを無効（Disable）にする")));
 }
 const PhotoGuide = ({
-  t
+  t,
+  renderTile,
+  w
 }) => {
-  const tile = (x, y, c, k) => React.createElement("rect", {
-    key: k,
-    x: x,
-    y: y,
-    width: "15",
-    height: "20",
-    rx: "2",
-    fill: "#f2efe4",
-    stroke: c || "#8d8871",
-    strokeWidth: c ? 2 : 1
-  });
-  const w = typeof window === "undefined" ? 390 : Math.min(window.innerWidth, 520);
-  const fs = Math.min(17, 11.5 * Math.max(1, 340 / (w - 50)));
-  const txt = (x, y, s, c, a) => React.createElement("text", {
-    x: x,
-    y: y,
-    fontSize: fs,
-    fontWeight: "700",
-    fill: c,
-    textAnchor: a || "start"
-  }, s);
-  return React.createElement("svg", {
-    viewBox: "0 0 330 120",
-    role: "img",
-    "aria-label": "撮り方: 奥にドラ表示牌、手前に手牌を一列。アガリ牌は少し離す",
+  const [naki, setNaki] = useState(false);
+  const u = w / 340,
+    TW = 18.6,
+    TH = TW * 1.35,
+    fs = Math.max(11, Math.min(14, 12.5 * u));
+  const M = n => n - 1,
+    P = n => n + 8,
+    S = n => n + 17;
+  const face = (id, x, y, key, opt = {}) => React.createElement("span", {
+    key: key,
     style: {
-      display: "block",
-      width: "100%",
+      position: "absolute",
+      left: x * u,
+      top: (y + (opt.side ? TW : 0)) * u,
+      width: 36,
+      height: 48.6,
+      transformOrigin: "0 0",
+      transform: `${opt.side ? "rotate(-90deg) " : ""}scale(${TW * u / 36})`,
+      opacity: opt.dim ? 0.5 : 1,
+      borderRadius: 4,
+      boxShadow: opt.ring ? `0 0 0 5px ${opt.ring}` : "0 3px 5px rgba(0,0,0,0.45)"
+    }
+  }, renderTile(...TILE_PARTS(id), 36));
+  const text = (s, x, y, c, center) => React.createElement("span", {
+    style: {
+      position: "absolute",
+      top: y * u,
+      ...(center ? {
+        left: (x - 60) * u,
+        width: 120 * u,
+        textAlign: "center"
+      } : {
+        left: x * u
+      }),
+      fontSize: fs,
+      fontWeight: 800,
+      lineHeight: 1.3,
+      whiteSpace: "pre",
+      color: c,
+      textShadow: "0 1px 3px rgba(0,0,0,0.9)"
+    }
+  }, s);
+  const hand = naki ? [M(2), M(3), M(4), P(5), P(6), P(7), S(3), S(4), S(8), S(8)] : [M(2), M(3), M(4), P(3), P(4), P(5), P(6), P(7), P(8), S(3), S(4), S(8), S(8)];
+  const x0 = naki ? 25 : 30,
+    y0 = 226,
+    xw = x0 + hand.length * TW + 11,
+    xm = xw + TW + 12;
+  const F = {
+    l: 13,
+    t: 156,
+    r: 327,
+    b: naki ? 288 : 272
+  };
+  const corner = (v, h) => React.createElement("span", {
+    key: v + h,
+    style: {
+      position: "absolute",
+      [v]: -2,
+      [h]: -2,
+      width: 20 * u,
+      height: 20 * u,
+      [`border${v === "top" ? "Top" : "Bottom"}`]: "3px solid #fff",
+      [`border${h === "left" ? "Left" : "Right"}`]: "3px solid #fff"
+    }
+  });
+  return React.createElement("div", {
+    "data-photoguide": true,
+    style: {
+      marginTop: 12
+    }
+  }, React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 6,
+      marginBottom: 8
+    }
+  }, [[false, "鳴いていないとき"], [true, "鳴いたとき"]].map(([v, l]) => React.createElement("button", {
+    key: l,
+    "aria-pressed": naki === v,
+    onClick: () => setNaki(v),
+    style: {
+      flex: 1,
+      minWidth: 0,
+      minHeight: 40,
+      padding: "6px 4px",
+      borderRadius: 9,
+      border: `1.5px solid ${naki === v ? t.ac : t.bd}`,
+      background: naki === v ? t.acS : "transparent",
+      color: naki === v ? t.ac : t.dm,
+      fontSize: w < 270 ? 12 : 13,
+      fontWeight: 700,
+      whiteSpace: "nowrap",
+      cursor: "pointer"
+    }
+  }, l))), React.createElement("div", {
+    role: "img",
+    "aria-label": `麻雀卓に並べた見本。手牌を横1列。アガリ牌は右に少し離す${naki ? "。鳴いた牌は右はし" : ""}。ドラ表示牌と捨て牌は入れない`,
+    style: {
+      position: "relative",
+      width: w,
+      height: w,
+      margin: "0 auto",
+      borderRadius: 14 * u,
+      overflow: "hidden",
+      background: `#04543a url(${TABLE_IMG}) center / 100% 100%`
+    }
+  }, [0, 1, 2, 3, 4, 5, 6].map(i => i === 2 ? face(M(4), 40 + i * (TW + 0.6), 38, "wd", {
+    dim: true
+  }) : React.createElement("span", {
+    key: "w" + i,
+    style: {
+      position: "absolute",
+      left: (40 + i * (TW + 0.6)) * u,
+      top: 38 * u,
+      width: TW * u,
+      height: TH * u,
+      borderRadius: 2,
+      background: "linear-gradient(160deg, #e0b04f, #b07a22)",
+      opacity: 0.8,
+      boxShadow: "0 1px 2px rgba(0,0,0,0.45)"
+    }
+  })), [P(1), 27, S(9), M(9), 32, P(9), 30, M(1), S(1), 28, P(2), M(8)].map((id, i) => face(id, 49 + i % 6 * (TW + 0.6), 80 + Math.floor(i / 6) * (TH + 2), "s" + i, {
+    dim: true
+  })), React.createElement("span", {
+    style: {
+      position: "absolute",
+      left: F.l * u,
+      top: F.t * u,
+      width: (F.r - F.l) * u,
+      height: (F.b - F.t) * u,
+      borderRadius: 4,
+      boxShadow: "0 0 0 999px rgba(4,10,16,0.5)"
+    }
+  }, ["top", "bottom"].flatMap(v => ["left", "right"].map(h => corner(v, h)))), text("ドラ表示牌と\n捨て牌は\n入れない", 182, 62, "#dfe7ee"), React.createElement("span", {
+    style: {
+      position: "absolute",
+      right: (340 - F.r + 9) * u,
+      top: (F.t + 10) * u,
+      padding: "3px 8px",
+      borderRadius: 7,
+      background: "#fff",
+      color: "#10202c",
+      fontSize: fs,
+      fontWeight: 900,
+      lineHeight: 1.3,
+      whiteSpace: "nowrap"
+    }
+  }, "ここを撮る"), text(naki ? "手牌を横1列に" : "手牌13枚を横1列に", x0, y0 - 22, "#fff"), hand.map((id, i) => face(id, x0 + i * TW, y0, "h" + i)), text("アガリ牌", xw + TW / 2, y0 - 22, "#6ff0a0", true), face(S(5), xw, y0, "w", {
+    ring: t.gn
+  }), naki && [face(33, xm, y0 + TH - TW, "m0", {
+    side: true
+  }), face(33, xm + TH + 0.6, y0, "m1"), face(33, xm + TH + TW + 0.6, y0, "m2"), React.createElement(React.Fragment, {
+    key: "ml"
+  }, text("鳴いた牌", xm + (TH + TW * 2) / 2, y0 + TH + 7, "#fff", true))]), React.createElement("div", {
+    style: {
+      fontSize: 13,
+      lineHeight: 1.7,
       marginTop: 10
     }
-  }, tile(6, 4, t.gd, "d"), txt(27, 18, "ドラ表示牌", t.gd), tile(6, 30, t.gd, "u"), txt(27, 44, "裏ドラ表示牌（リーチのとき）", t.gd), Array.from({
-    length: 10
-  }, (_, i) => tile(6 + i * 16, 74, null, "h" + i)), tile(176, 74, t.gn, "w"), React.createElement("rect", {
-    x: "206",
-    y: "79",
-    width: "20",
-    height: "15",
-    rx: "2",
-    fill: "#f2efe4",
-    stroke: "#8d8871"
-  }), tile(227, 74, null, "m1"), tile(243, 74, null, "m2"), txt(86, 113, "手牌", t.tx, "middle"), txt(183, 68, "アガリ牌", t.gn, "middle"), txt(238, 113, "鳴いた牌", t.tx, "middle"));
+  }, (naki ? ["鳴いた牌は右はしへ。1枚を横向き", "暗カンは、両はしの2枚を伏せる"] : ["アガリ牌は、少し離して置く"]).concat("真上から、白い枠の中だけを撮る").map(x => React.createElement("div", {
+    key: x,
+    style: {
+      paddingLeft: "1em",
+      textIndent: "-1em"
+    }
+  }, "・", x))), React.createElement("div", {
+    style: {
+      fontSize: 13,
+      lineHeight: 1.7,
+      marginTop: 10,
+      padding: "9px 12px",
+      borderRadius: 10,
+      background: t.sf,
+      border: `1px solid ${t.bd}`
+    }
+  }, React.createElement("div", {
+    style: {
+      fontWeight: 800,
+      textWrap: "balance"
+    }
+  }, "ドラや海底（ハイテイ）は、撮ったあとに選ぶ"), React.createElement("div", {
+    style: {
+      color: t.dm
+    }
+  }, React.createElement("div", {
+    style: {
+      paddingLeft: "1em",
+      textIndent: "-1em"
+    }
+  }, "・ドラの数（裏ドラ・赤ドラも入れた合計）"), React.createElement("div", {
+    style: {
+      paddingLeft: "1em",
+      textIndent: "-1em"
+    }
+  }, "・", naki ? "" : "リーチ・一発・", "海底・河底・嶺上開花・搶槓"))));
 };
 function HandInput({
   t,
@@ -1905,21 +2050,20 @@ function HandInput({
   const [who, setWho] = useState(game && fixed ? fixed.who : null);
   const [how, setHow] = useState(!fixed ? null : fixed.tsumo ? "tsumo" : game ? fixed.loser : "ron");
   const [par, setPar] = useState(!game && fixed ? fixed.parent : null);
-  const [askOpen, setAskOpen] = useState(!fixed);
   const [tiles, setTiles] = useState([]);
   const [melds, setMelds] = useState([]);
   const [win, setWin] = useState(null);
-  const [doraInd, setDoraInd] = useState([]);
-  const [uraInd, setUraInd] = useState([]);
-  const [extra, setExtra] = useState(0);
+  const [doraSet, setDoraSet] = useState(null);
   const [pad, setPad] = useState(null);
-  const [riichi, setRiichi] = useState(false);
+  const [naki, setNaki] = useState(null);
+  const [riichi, setRiichi] = useState(null);
+  const [yakuDone, setYakuDone] = useState(false);
+  const [ask, setAsk] = useState(null);
   const [dbl, setDbl] = useState(false);
   const [ippatsu, setIppatsu] = useState(false);
   const [spec, setSpec] = useState(null);
   const [rnd, setRnd] = useState(27);
   const [st, setSt] = useState(28);
-  const [more, setMore] = useState(false);
   const [photo, setPhoto] = useState(null);
   const [reading, setReading] = useState(0);
   const [note, setNote] = useState(null);
@@ -1930,25 +2074,13 @@ function HandInput({
   const ctlRef = React.useRef(null);
   const urlRef = React.useRef(null);
   const handRef = React.useRef(null);
-  const doraRef = React.useRef(null);
-  const askRef = React.useRef(null);
+  const rawRef = React.useRef(null);
   const fileRef = React.useRef(null);
-  const autoRiichi = React.useRef(false);
-  const padAt = !pad ? null : pad.mode === "ind" ? "dora" : "hand";
   React.useEffect(() => {
-    const el = padAt === "dora" ? doraRef.current : padAt ? handRef.current : null;
-    if (el) el.scrollIntoView({
+    if (pad && handRef.current) handRef.current.scrollIntoView({
       block: "nearest"
     });
-  }, [padAt]);
-  const askAgain = () => {
-    setAskOpen(true);
-    setTimeout(() => {
-      if (askRef.current) askRef.current.scrollIntoView({
-        block: "nearest"
-      });
-    }, 0);
-  };
+  }, [!!pad]);
   const tsumo = how === null ? null : how === "tsumo";
   const loser = game && typeof how === "number" ? how : null;
   const parent = game ? who === null ? null : who === game.dealer : par;
@@ -1956,6 +2088,17 @@ function HandInput({
   const seat = game ? who === null ? 28 : 27 + (who - game.dealer + pc) % pc : par ? 27 : st;
   const declared = !!(game && who !== null && game.riichi[who]);
   const answered = tsumo !== null && parent !== null;
+  const nakiA = declared ? false : naki;
+  const riichiA = declared ? true : nakiA ? false : riichi;
+  const qDone = {
+    who: game ? who !== null : par !== null,
+    naki: nakiA !== null,
+    riichi: riichiA !== null,
+    how: how !== null,
+    yaku: yakuDone
+  };
+  const asks = [!fixed && "who", !declared && "naki", !declared && nakiA !== true && "riichi", !fixed && "how", "yaku"].filter(Boolean);
+  const q = ask && asks.includes(ask) ? ask : asks.find(k => !qDone[k]) || null;
   const need = (4 - melds.length) * 3 + 2;
   const plain = melds.map(({
     k,
@@ -1968,17 +2111,16 @@ function HandInput({
   }));
   const menzen = melds.every(m => !m.open);
   const hasKan = melds.some(m => m.k === "k");
-  const rch = !menzen ? 0 : dbl ? 2 : declared || riichi ? 1 : 0;
+  const rch = !menzen || !riichiA ? 0 : dbl ? 2 : 1;
   const all = [...tiles.map(x => x.id), ...melds.flatMap(m => m.k === "s" ? [m.t, m.t + 1, m.t + 2] : new Array(m.k === "k" ? 4 : 3).fill(m.t))];
   const used = new Array(34).fill(0);
   all.forEach(id => used[id]++);
   const aka = tiles.filter(x => x.red).length + melds.reduce((a, m) => a + (m.red || 0), 0);
-  const countDora = inds => inds.reduce((a, id) => a + used[doraOf(id, pc)], 0);
-  const doraN = countDora(doraInd),
-    uraN = rch > 0 ? countDora(uraInd) : 0;
+  const dora = doraSet === null ? aka : doraSet;
   const waits = tiles.length === need - 1 ? handWaits(tiles.map(x => x.id), plain).filter(id => used[id] < 4) : [];
-  const showTiles = manual || tiles.length > 0 || melds.length > 0 || !!photo && reading !== 1;
-  const showAsk = !!photo || showTiles;
+  const started = manual || !!photo;
+  const asking = started && q !== null,
+    showTiles = started && !asking && reading !== 1;
   const stopReading = () => {
     const c = ctlRef.current;
     ctlRef.current = null;
@@ -1986,23 +2128,35 @@ function HandInput({
     setReading(0);
   };
   const touched = () => {
+    rawRef.current = null;
     if (reading === 2) stopReading();
     setNote(n => n && !n.ok ? null : n);
   };
-  const fill = r => {
-    setTiles(r.list);
-    setMelds(r.melds);
-    setWin(r.win);
-    setDoraInd(r.dora);
-    setUraInd(r.ura);
-    setPad(null);
-    if (r.ura.length && r.melds.every(m => !m.open)) {
-      setRiichi(v => {
-        if (!v) autoRiichi.current = true;
-        return true;
-      });
+  const fill = (r, nk) => {
+    rawRef.current = r;
+    let list = r.list,
+      ms = r.melds,
+      w = r.win;
+    if (nk === false && ms.some(m => m.open)) {
+      const back = ms.filter(m => m.open && m.k !== "k").flatMap(m => (m.k === "s" ? [0, 1, 2].map(d => m.t + d) : [m.t, m.t, m.t]).map((id, i) => ({
+        id,
+        red: i < (m.red || 0) && id < 27 && id % 9 === 4,
+        unsure: true
+      })));
+      ms = ms.filter(m => m.k === "k" || !m.open).map(m => ({
+        ...m,
+        open: false
+      }));
+      list = [...back, ...list];
+      w = w === null ? null : w + back.length;
     }
+    setTiles(list);
+    setMelds(ms);
+    setWin(w);
+    setPad(null);
   };
+  const nakiRef = React.useRef(null);
+  nakiRef.current = nakiA;
   const report = r => {
     const n = r.list.length + r.melds.reduce((a, m) => a + (m.k === "k" ? 4 : 3), 0),
       un = r.list.filter(x => x.unsure).length;
@@ -2018,6 +2172,57 @@ function HandInput({
       big: true
     });
   };
+  const answer = fn => {
+    fn();
+    setAsk(null);
+  };
+  const answerWho = i => answer(() => {
+    if (game) {
+      setWho(i);
+      if (how === i) setHow(null);
+      if (i !== who) {
+        setNaki(null);
+        setRiichi(null);
+        setDbl(false);
+        setIppatsu(false);
+      }
+    } else setPar(i);
+    if (spec === "tenho") setSpec(null);
+  });
+  const answerNaki = v => answer(() => {
+    setNaki(v);
+    if (v) {
+      setRiichi(null);
+      setDbl(false);
+      setIppatsu(false);
+      if (spec === "tenho") setSpec(null);
+    }
+    if (rawRef.current && v !== nakiA) fill(rawRef.current, v);else if (v === false && !menzen) {
+      fill({
+        list: tiles,
+        melds,
+        win
+      }, false);
+      rawRef.current = null;
+    }
+  });
+  const answerRiichi = v => answer(() => {
+    setRiichi(v);
+    if (v) {
+      if (spec === "tenho") setSpec(null);
+    } else {
+      setDbl(false);
+      setIppatsu(false);
+    }
+  });
+  const answerHow = v => answer(() => {
+    setHow(v);
+    if (v === "tsumo" !== tsumo && spec) setSpec(null);
+  });
+  const goBack = () => {
+    const i = asks.indexOf(q);
+    if (i > 0) setAsk(asks[i - 1]);
+  };
   const readPhoto = async f => {
     fileRef.current = f;
     if (urlRef.current) URL.revokeObjectURL(urlRef.current);
@@ -2032,12 +2237,7 @@ function HandInput({
     setTiles([]);
     setMelds([]);
     setWin(null);
-    setDoraInd([]);
-    setUraInd([]);
-    if (autoRiichi.current) {
-      setRiichi(false);
-      autoRiichi.current = false;
-    }
+    rawRef.current = null;
     if (ctlRef.current) ctlRef.current.abort();
     const ctl = new AbortController();
     ctlRef.current = ctl;
@@ -2064,7 +2264,7 @@ function HandInput({
         });
         return;
       }
-      fill(r1);
+      fill(r1, nakiRef.current);
       if (r1.good) {
         report(r1);
         return;
@@ -2078,7 +2278,7 @@ function HandInput({
       }
       if (!mine()) return;
       const best = r2 && r2.list.length && (r2.good || r2.off < r1.off) ? r2 : r1;
-      if (best === r2) fill(r2);
+      if (best === r2) fill(r2, nakiRef.current);
       report(best);
     } catch (e) {
       if (!mine()) return;
@@ -2183,26 +2383,42 @@ function HandInput({
           open: false
         }
       }[pad.kind];
+      const ids = m.k === "s" ? [id, id + 1, id + 2] : new Array(m.k === "k" ? 4 : 3).fill(id),
+        rest = [...tiles],
+        moved = [];
+      if (tiles.length > need - 3) ids.forEach(x => {
+        let k = -1;
+        rest.forEach((y, n) => {
+          if (y.id === x && n !== win && k < 0) k = n;
+        });
+        if (k < 0) k = rest.findIndex(y => y.id === x);
+        if (k >= 0) moved.push(rest.splice(k, 1)[0]);
+      });
+      const wt = win === null ? null : tiles[win];
+      if (moved.length) {
+        setTiles(rest);
+        const n = wt ? rest.indexOf(wt) : -1;
+        setWin(n >= 0 ? n : null);
+      }
       setMelds(a => [...a, {
         ...m,
         t: id,
-        red: 0
+        red: moved.filter(x => x.red).length
       }]);
-      setPad(null);
-    } else if (pad.mode === "ind") {
-      (pad.ura ? setUraInd : setDoraInd)(a => pad.i === null ? [...a, id] : a.map((x, k) => k === pad.i ? id : x));
       setPad(null);
     }
   };
   const padDisabled = id => {
     if (!pad || pc === 3 && id >= 1 && id <= 7) return true;
-    if (pad.mode === "ind") return false;
     if (pad.mode === "add") return used[id] >= 4;
     if (pad.mode === "edit") return used[id] - (tiles[pad.i] && tiles[pad.i].id === id ? 1 : 0) >= 4;
-    if (pad.kind === "chi") return id >= 27 || id % 9 > 6 || [0, 1, 2].some(d => used[id + d] >= 4);
-    return used[id] + (pad.kind === "pon" ? 3 : 4) > 4;
+    const inHand = x => tiles.length > need - 3 ? tiles.filter(y => y.id === x).length : 0;
+    if (pad.kind === "chi") return id >= 27 || id % 9 > 6 || [0, 1, 2].some(d => used[id + d] - Math.min(1, inHand(id + d)) >= 4);
+    const n = pad.kind === "pon" ? 3 : 4;
+    return used[id] - Math.min(n, inHand(id)) + n > 4;
   };
-  const ready = answered && tiles.length === need && win !== null && !!tiles[win];
+  const noMeld = nakiA === true && menzen;
+  const ready = answered && !noMeld && tiles.length === need && win !== null && !!tiles[win];
   const res = ready ? MJ.evaluate({
     closed: tiles.map(x => x.id),
     melds: plain,
@@ -2214,11 +2430,13 @@ function HandInput({
     rinshan: spec === "rinshan" && hasKan && tsumo,
     chankan: spec === "chankan" && !tsumo,
     haitei: spec === "haitei",
+    tenho: spec === "tenho" && nakiA === false,
+    chiho: spec === "tenho" && nakiA === false,
     round,
     seat,
-    dora: doraN + extra,
-    ura: uraN,
-    aka
+    dora,
+    ura: 0,
+    aka: 0
   }, {
     kuitan: rules.kuitan !== false,
     renpuFu: 2,
@@ -2231,7 +2449,7 @@ function HandInput({
   const han = !best ? 0 : best.yakuman ? 13 * best.times : Math.min(best.han, rules.kazoeYakuman === false ? 12 : 13);
   const fu = best ? best.fu : 0;
   const renpuPair = best && !best.yakuman && best.pair !== undefined && best.pair === round && best.pair === seat;
-  const status = reading === 1 ? answered || fixed ? "牌を読み取っています…" : game ? who === null ? "あがった人を選んでください" : "ツモか、誰からのロンかを選んでください" : "親・子と、ツモ・ロンを選んでください" : !tiles.length && !melds.length ? "手牌を並べてください" : tiles.length > need ? `手牌が${tiles.length - need}枚多いです` : waits.length ? "アガリ牌はどれですか？" : tiles.length < need ? `手牌があと${need - tiles.length}枚足りません` : win === null ? "アガリ牌をタップしてください" : !answered ? game ? who === null ? "あがった人を選んでください" : "ツモか、誰からのロンかを選んでください" : par === null ? "親か子かを選んでください" : "ツモかロンかを選んでください" : !res.ok ? res.errs.includes("役なし") ? rch || !menzen ? "役がありません。牌を確認してください" : "役がありません。リーチしていたら「リーチ」を押してください" : res.errs.includes("5枚以上") ? "同じ牌が5枚以上あります" : "アガリの形になっていません。違う牌をタップして直してください" : null;
+  const status = reading === 1 ? "牌を読み取っています…" : !tiles.length && !melds.length ? "手牌を並べてください" : tiles.length > need ? `手牌が${tiles.length - need}枚多いです` : waits.length ? "アガリ牌はどれですか？" : tiles.length < need ? `手牌があと${need - tiles.length}枚足りません` : win === null ? "アガリ牌をタップしてください" : noMeld ? "どれを鳴いたか、手牌の下の「＋」から選んでください" : !res ? "" : !res.ok ? res.errs.includes("役なし") ? rch || !menzen ? "役がありません。牌を確認してください" : "役がありません。リーチや海底などがあれば、下の答えをタップして直してください" : res.errs.includes("5枚以上") ? "同じ牌が5枚以上あります" : "アガリの形になっていません。違う牌をタップして直してください" : null;
   const vw = typeof window === "undefined" ? 390 : window.innerWidth,
     vh = typeof window === "undefined" ? 800 : window.innerHeight;
   const side = vw > vh && vw >= 600,
@@ -2336,92 +2554,83 @@ function HandInput({
     background: "none",
     cursor: "pointer"
   };
-  const indRow = (label, inds, ura, n) => React.createElement("div", {
-    style: {
-      display: "flex",
-      alignItems: "center",
-      gap: 6,
-      minHeight: 48
-    }
-  }, React.createElement("span", {
-    style: {
-      fontSize: 13,
-      fontWeight: 800,
-      width: 92,
-      flexShrink: 0
-    }
-  }, label), React.createElement("span", {
-    style: {
-      display: "flex",
-      gap: 5,
-      flex: 1,
-      minWidth: 0,
-      flexWrap: "wrap"
-    }
-  }, inds.map((id, i) => {
-    const sel = pad && pad.mode === "ind" && pad.ura === ura && pad.i === i;
-    return React.createElement("button", {
-      key: i,
-      "data-ind": id,
-      "aria-label": `${label} ${MJ.tileName(id)}`,
-      onClick: () => setPad(sel ? null : {
-        mode: "ind",
-        ura,
-        i
-      }),
-      style: {
-        ...plainBtn,
-        borderRadius: 6,
-        outline: sel ? `3px solid ${t.ac}` : "none"
-      }
-    }, renderTile(...TILE_PARTS(id), 32));
-  }), inds.length < 5 && React.createElement("button", {
-    "data-addind": ura ? "ura" : "dora",
-    "aria-label": `${label}を足す`,
-    onClick: () => setPad(p => p && p.mode === "ind" && p.ura === ura && p.i === null ? null : {
-      mode: "ind",
-      ura,
-      i: null
-    }),
-    style: {
-      height: 43,
-      width: 36,
-      padding: 0,
-      borderRadius: 5,
-      border: `2px dashed ${t.ac}`,
-      background: t.acS,
-      color: t.ac,
-      fontSize: 18,
-      fontWeight: 800,
-      cursor: "pointer"
-    }
-  }, "＋")), React.createElement("span", {
-    "data-doran": ura ? "ura" : "dora",
-    style: {
-      fontSize: 13,
-      fontWeight: 800,
-      color: n ? t.gd : t.dm,
-      flexShrink: 0,
-      whiteSpace: "nowrap"
-    }
-  }, ura ? "裏ドラ" : "ドラ", " ", n));
   const KIND = {
     chi: "チー",
     pon: "ポン",
     minkan: "明カン",
     ankan: "暗カン"
   };
-  const padTitle = !pad ? "" : pad.mode === "add" ? `追加する牌（あと${Math.max(0, need - tiles.length)}枚）` : pad.mode === "edit" ? "この牌を直す" : pad.mode === "kind" ? "どれをしましたか？" : pad.mode === "ind" ? pad.ura ? "裏ドラ表示牌（めくれている牌）" : "ドラ表示牌（めくれている牌）" : pad.kind === "chi" ? "チーした3枚のうち、一番小さい牌" : `${KIND[pad.kind]}した牌`;
+  const padTitle = !pad ? "" : pad.mode === "add" ? `追加する牌（あと${Math.max(0, need - tiles.length)}枚）` : pad.mode === "edit" ? "この牌を直す" : pad.mode === "kind" ? "どれをしましたか？" : pad.kind === "chi" ? "チーした3枚のうち、一番小さい牌" : `${KIND[pad.kind]}した牌`;
   const cur = pad && pad.mode === "edit" ? tiles[pad.i] : null;
   const windOf = i => "東南西北"[(i - game.dealer + pc) % pc];
   const answerText = !answered ? "" : game ? `${windOf(who)} ${game.names[who]}・${tsumo ? "ツモ" : `${game.names[loser]} からロン`}` : `${parent ? "親" : "子"}・${tsumo ? "ツモ" : "ロン"}${pc === 3 ? "（三人麻雀）" : ""}`;
   const readOK = !!(photo && !reading && note && note.ok);
-  const others = [spec && {
+  const canTenho = tsumo === true && parent !== null && nakiA === false && riichiA === false,
+    tenhoName = parent ? "天和" : "地和";
+  const kanOK = !tiles.length || reading === 1 || hasKan;
+  const specOK = {
+    haitei: true,
+    rinshan: tsumo !== false && kanOK,
+    chankan: tsumo !== true,
+    tenho: canTenho
+  };
+  const picked = [riichiA && dbl && "ダブルリーチ", riichiA && ippatsu && "一発", spec && specOK[spec] && {
+    haitei: tsumo ? "海底" : "河底",
     rinshan: "嶺上開花",
     chankan: "搶槓",
-    haitei: tsumo ? "海底" : "河底"
-  }[spec], dbl && "ダブルリーチ", extra > 0 && `ほかのドラ${extra}`].filter(Boolean);
+    tenho: tenhoName
+  }[spec], dora > 0 && `ドラ${dora}`].filter(Boolean);
+  const answerOf = {
+    who: game ? who === null ? "" : `${windOf(who)} ${game.names[who]}` : par === null ? "" : `${par ? "親" : "子"}${pc === 3 ? "・三人麻雀" : ""}`,
+    naki: nakiA ? "鳴きあり" : "鳴きなし",
+    riichi: riichiA ? "リーチ" : "リーチなし",
+    how: how === null ? "" : tsumo ? "ツモ" : game ? `${game.names[loser]} からロン` : "ロン",
+    yaku: picked.join("・") || "ほかの役・ドラなし"
+  };
   const showWinds = !game && all.some(id => id >= 27 && id <= 30);
+  const qGrid = {
+    display: "grid",
+    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+    gap: 8
+  };
+  const qBtn = (on, label, onClick, sub, small) => React.createElement("button", {
+    key: label + (sub || ""),
+    "data-q": true,
+    "aria-pressed": on,
+    onClick: onClick,
+    style: {
+      minHeight: 68,
+      minWidth: 0,
+      padding: "8px 6px",
+      borderRadius: 12,
+      border: `2px solid ${on ? t.ac : t.bd}`,
+      background: on ? t.acS : t.sf,
+      color: t.tx,
+      fontSize: 17,
+      fontWeight: 800,
+      lineHeight: 1.35,
+      cursor: "pointer"
+    }
+  }, sub && React.createElement("span", {
+    style: {
+      display: "block",
+      fontSize: 12,
+      color: t.dm
+    }
+  }, sub), React.createElement("span", {
+    style: {
+      display: "block",
+      overflow: "hidden",
+      ...(small ? {
+        fontSize: tight ? 12 : 13,
+        overflowWrap: "anywhere",
+        maxHeight: "2.7em"
+      } : {
+        textOverflow: "ellipsis",
+        whiteSpace: "nowrap"
+      })
+    }
+  }, label));
   const pickBtn = {
     display: "flex",
     alignItems: "center",
@@ -2495,42 +2704,14 @@ function HandInput({
       color: t.dm,
       whiteSpace: "nowrap"
     }
-  }, game.label)), fixed ? React.createElement("div", {
+  }, game.label)), fixed && React.createElement("div", {
     "data-answer": true,
     style: {
       fontSize: 13,
       fontWeight: 700,
       lineHeight: 1.5
     }
-  }, answerText) : showAsk && !askOpen && answered && React.createElement("button", {
-    onClick: askAgain,
-    style: {
-      display: "flex",
-      alignItems: "center",
-      gap: 10,
-      minHeight: 34,
-      padding: "2px 0",
-      border: "none",
-      background: "none",
-      color: t.tx,
-      fontSize: 13,
-      fontWeight: 700,
-      lineHeight: 1.4,
-      textAlign: "left",
-      cursor: "pointer"
-    }
-  }, React.createElement("span", {
-    "data-answer": true,
-    style: {
-      minWidth: 0,
-      textWrap: "balance"
-    }
-  }, answerText), React.createElement("span", {
-    style: {
-      color: t.ac,
-      flexShrink: 0
-    }
-  }, "変える"))), React.createElement("button", {
+  }, answerText)), React.createElement("button", {
     onClick: onCancel,
     style: {
       minHeight: 40,
@@ -2591,7 +2772,9 @@ function HandInput({
       fontWeight: 900
     }
   }, "📷 手牌を撮る"), React.createElement(PhotoGuide, {
-    t: t
+    t: t,
+    renderTile: renderTile,
+    w: Math.floor(side ? Math.min(colW - 50, Math.max(260, vh - 120), 400) : Math.min(colW - 50, 400))
   }), React.createElement(PhotoPick, {
     label: "保存してある写真を使う",
     onFile: readPhoto,
@@ -2604,7 +2787,7 @@ function HandInput({
       fontWeight: 700,
       lineHeight: 1.4
     }
-  })), !photo && !showTiles && React.createElement("button", {
+  })), !started && React.createElement("button", {
     onClick: () => setManual(true),
     style: {
       display: "block",
@@ -2618,7 +2801,7 @@ function HandInput({
       fontWeight: 700,
       cursor: "pointer"
     }
-  }, "写真を使わず、牌を手で並べる"), photo && React.createElement("div", {
+  }, "写真を使わず、牌を手で並べる"), photo && !asking && React.createElement("div", {
     style: {
       ...box,
       padding: 8
@@ -2704,7 +2887,7 @@ function HandInput({
       padding: "6px 4px",
       whiteSpace: "nowrap"
     }
-  }, "もう一度読み取る"))), note && !(readOK && route) && React.createElement("div", {
+  }, "もう一度読み取る"))), note && !asking && !(readOK && route) && React.createElement("div", {
     role: "status",
     "data-note": true,
     style: {
@@ -2717,7 +2900,7 @@ function HandInput({
       background: note.ok ? t.gnS : t.gdS,
       border: `1px solid ${note.ok ? t.gn : t.gd}55`
     }
-  }, note.text), keyOpen && route === "key" && React.createElement("div", {
+  }, note.text), keyOpen && !asking && route === "key" && React.createElement("div", {
     style: box
   }, React.createElement(ClaudeKeyPanel, {
     t: t,
@@ -2727,60 +2910,257 @@ function HandInput({
       setKeyOpen(null);
       setNote(null);
     }
-  })), showAsk && !fixed && (askOpen || !answered) && React.createElement("div", {
-    ref: askRef,
-    "data-ask": true,
+  })), asking && React.createElement(React.Fragment, null, photo && React.createElement("div", {
+    "data-readbar": true,
     style: {
       ...box,
-      border: `1.5px solid ${answered ? t.bd : t.ac}`
+      padding: 8,
+      display: "flex",
+      alignItems: "center",
+      gap: 10
+    }
+  }, React.createElement("img", {
+    src: photo.url,
+    alt: "撮った手牌",
+    style: {
+      width: 84,
+      height: 48,
+      objectFit: "cover",
+      borderRadius: 7,
+      background: "#000",
+      flexShrink: 0
+    }
+  }), React.createElement("div", {
+    role: "status",
+    style: {
+      flex: 1,
+      minWidth: 0,
+      fontSize: 13,
+      fontWeight: 700,
+      lineHeight: 1.5,
+      color: reading ? t.gd : note && note.ok ? t.gn : t.gd
+    }
+  }, reading ? "読み取り中。先に質問へ答えてください" : note && note.ok ? "牌を読み取りました" : note ? tiles.length || melds.length ? "うまく読めていません。撮り直すか、あとで直せます" : note.text : "読み取りを止めました"), !reading && note && !note.ok && React.createElement(PhotoPick, {
+    label: "撮り直す",
+    camera: true,
+    onFile: readPhoto,
+    style: {
+      ...pickBtn,
+      flex: "0 0 auto",
+      whiteSpace: "nowrap"
+    }
+  })), React.createElement("div", {
+    "data-ask": q,
+    style: {
+      ...box,
+      padding: tight ? "14px 10px" : 16
     }
   }, React.createElement("div", {
-    style: lab
-  }, game ? "あがった人" : "親・子"), React.createElement("div", {
     style: {
-      display: "grid",
-      gridTemplateColumns: `repeat(${game && pc === 3 ? 3 : 2}, minmax(0, 1fr))`,
-      gap: 6,
-      marginBottom: !game || who !== null ? 10 : 0
+      display: "flex",
+      alignItems: "center",
+      gap: 5,
+      marginBottom: 12
     }
-  }, game ? game.names.map((n, i) => chip(who === i, [windOf(i) + (i === game.dealer ? "（親）" : ""), n], () => {
-    setWho(i);
-    if (how === i) setHow(null);else if (how !== null) setAskOpen(false);
-  })) : [["親", true], ["子", false]].map(([l, v]) => chip(par === v, l, () => {
-    setPar(v);
-    if (how !== null) setAskOpen(false);
-  }))), (!game || who !== null) && React.createElement(React.Fragment, null, React.createElement("div", {
-    style: lab
-  }, "あがり方"), React.createElement("div", {
+  }, asks.map((k, n) => React.createElement("span", {
+    key: k,
     style: {
-      display: "grid",
-      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-      gap: 6
+      flex: 1,
+      height: 4,
+      borderRadius: 2,
+      background: n <= asks.indexOf(q) ? t.ac : t.bd
     }
-  }, chip(how === "tsumo", "ツモ", () => {
-    setHow("tsumo");
-    if (game || par !== null) setAskOpen(false);
-  }), game ? game.names.map((n, i) => i === who ? null : chip(how === i, ["ロン", `${n} から`], () => {
-    setHow(i);
-    setAskOpen(false);
-  })) : chip(how === "ron", "ロン", () => {
-    setHow("ron");
-    if (par !== null) setAskOpen(false);
-  }))), !game && React.createElement(React.Fragment, null, React.createElement("div", {
+  }))), React.createElement("div", {
+    style: {
+      fontSize: tight ? 17 : 19,
+      fontWeight: 900,
+      lineHeight: 1.4,
+      marginBottom: 4,
+      textWrap: "balance"
+    }
+  }, {
+    who: game ? "だれがあがった？" : "親？ 子？",
+    naki: "鳴いた？",
+    riichi: "リーチした？",
+    how: "ツモ？ ロン？",
+    yaku: "写真ではわからない役とドラ"
+  }[q]), React.createElement("div", {
+    style: {
+      fontSize: 13,
+      color: t.dm,
+      lineHeight: 1.6,
+      marginBottom: 12,
+      minHeight: 21
+    }
+  }, {
+    who: "",
+    naki: "暗カンだけのときは「なし」",
+    riichi: "",
+    how: "",
+    yaku: "あてはまるものだけ押す"
+  }[q]), q === "who" && (game ? React.createElement("div", {
+    style: qGrid
+  }, game.names.map((n, i) => qBtn(who === i, n, () => answerWho(i), windOf(i) + (i === game.dealer ? "（親）" : "")))) : React.createElement(React.Fragment, null, React.createElement("div", {
+    style: qGrid
+  }, [["親", true], ["子", false]].map(([l, v]) => qBtn(par === v, l, () => answerWho(v)))), React.createElement("div", {
     style: {
       ...lab,
-      marginTop: 10
+      marginTop: 16
     }
   }, "人数"), React.createElement("div", {
     style: {
-      display: "grid",
-      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-      gap: 6
+      display: "flex",
+      gap: 8
     }
   }, [[4, "四人麻雀"], [3, "三人麻雀"]].map(([n, l]) => chip(pc === n, l, () => {
     if (n === 3 && st === 30) setSt(28);
     if (onPc) onPc(n);
-  }))))), showTiles && React.createElement(React.Fragment, null, React.createElement("div", {
+  }, false, {
+    flex: "1 1 0"
+  }))))), q === "naki" && React.createElement("div", {
+    style: qGrid
+  }, [["なし", false], ["あり", true]].map(([l, v]) => qBtn(naki === v, l, () => answerNaki(v)))), q === "riichi" && React.createElement("div", {
+    style: qGrid
+  }, [["なし", false], ["あり", true]].map(([l, v]) => qBtn(riichi === v, l, () => answerRiichi(v)))), q === "how" && React.createElement(React.Fragment, null, React.createElement("div", {
+    style: {
+      ...qGrid,
+      gridTemplateColumns: game ? "minmax(0, 1fr)" : qGrid.gridTemplateColumns
+    }
+  }, qBtn(how === "tsumo", "ツモ", () => answerHow("tsumo")), !game && qBtn(how === "ron", "ロン", () => answerHow("ron"))), game && React.createElement(React.Fragment, null, React.createElement("div", {
+    style: {
+      ...lab,
+      marginTop: 14
+    }
+  }, "ロン（だれから？）"), React.createElement("div", {
+    style: {
+      display: "grid",
+      gridTemplateColumns: `repeat(${pc - 1}, minmax(0, 1fr))`,
+      gap: 8
+    }
+  }, game.names.map((n, i) => i === who ? null : qBtn(how === i, n, () => answerHow(i), windOf(i), true))))), q === "yaku" && React.createElement(React.Fragment, null, React.createElement("div", {
+    style: {
+      display: "grid",
+      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+      gap: 8,
+      marginBottom: 14
+    }
+  }, riichiA && chip(ippatsu, "一発", () => {
+    setIppatsu(v => !v);
+    if (spec === "rinshan") setSpec(null);
+  }, false, {
+    minHeight: 52
+  }), riichiA && chip(dbl, "ダブルリーチ", () => setDbl(v => !v), false, {
+    minHeight: 52
+  }), chip(spec === "haitei", tsumo ? ["ハイテイ", "海底"] : ["ホウテイ", "河底"], () => setSpec(v => v === "haitei" ? null : "haitei"), false, {
+    minHeight: 52
+  }), tsumo ? chip(spec === "rinshan", ["リンシャン", "嶺上開花"], () => {
+    setSpec(v => v === "rinshan" ? null : "rinshan");
+    setIppatsu(false);
+  }, !kanOK, {
+    minHeight: 52
+  }) : chip(spec === "chankan", ["チャンカン", "搶槓"], () => setSpec(v => v === "chankan" ? null : "chankan"), false, {
+    minHeight: 52
+  }), canTenho && chip(spec === "tenho", parent ? ["テンホウ", "天和"] : ["チーホウ", "地和"], () => setSpec(v => v === "tenho" ? null : "tenho"), false, {
+    minHeight: 52
+  })), React.createElement("div", {
+    "data-dorabox": true,
+    style: {
+      borderTop: `1px solid ${t.bd}`,
+      paddingTop: 14
+    }
+  }, React.createElement("div", {
+    style: {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
+      marginBottom: 10
+    }
+  }, React.createElement("div", {
+    style: {
+      minWidth: 0
+    }
+  }, React.createElement("div", {
+    style: {
+      fontSize: 13,
+      fontWeight: 800
+    }
+  }, "ドラの数"), React.createElement("div", {
+    style: {
+      fontSize: 12,
+      color: t.dm,
+      lineHeight: 1.5,
+      textWrap: "balance"
+    }
+  }, "裏ドラ・赤ドラ", pc === 3 ? "・抜きドラ" : "", "も入れた合計")), React.createElement("div", {
+    style: {
+      display: "flex",
+      alignItems: "center",
+      gap: 6,
+      flexShrink: 0
+    }
+  }, [["−", "減らす", -1], ["＋", "増やす", 1]].map(([l, a, d]) => React.createElement("button", {
+    key: l,
+    "aria-label": `ドラを${a}`,
+    disabled: d < 0 && dora === 0,
+    onClick: () => setDoraSet(Math.max(0, dora + d)),
+    style: {
+      order: d,
+      width: 44,
+      height: 44,
+      padding: 0,
+      borderRadius: 9,
+      border: `1.5px solid ${d < 0 && !dora ? t.bd : t.gd}`,
+      background: d < 0 && !dora ? "transparent" : t.gdS,
+      color: d < 0 && !dora ? t.dm : t.gd,
+      fontSize: 19,
+      fontWeight: 800,
+      cursor: "pointer"
+    }
+  }, l)), React.createElement("span", {
+    "data-dora": true,
+    role: "status",
+    style: {
+      order: 0,
+      minWidth: 34,
+      textAlign: "center",
+      fontSize: 22,
+      fontWeight: 900,
+      fontVariantNumeric: "tabular-nums",
+      color: dora ? t.gd : t.dm
+    }
+  }, dora))), React.createElement("div", {
+    style: {
+      display: "grid",
+      gridTemplateColumns: `repeat(${colW - 50 >= 310 ? 8 : 4}, minmax(0, 1fr))`,
+      gap: 5
+    }
+  }, [1, 2, 3, 4, 5, 6, 7, 8].map(n => React.createElement("button", {
+    key: n,
+    "data-doran": n,
+    "aria-label": `ドラ${n}`,
+    "aria-pressed": dora === n,
+    onClick: () => setDoraSet(dora === n ? 0 : n),
+    style: {
+      height: 44,
+      padding: 0,
+      borderRadius: 9,
+      border: `1.5px solid ${dora === n ? t.gd : t.bd}`,
+      background: dora === n ? t.gdS : "transparent",
+      color: dora === n ? t.gd : t.tx,
+      fontSize: 17,
+      fontWeight: 800,
+      cursor: "pointer"
+    }
+  }, n))), aka > 0 && (doraSet === null || doraSet < aka) && React.createElement("div", {
+    "data-aka": true,
+    style: {
+      fontSize: 12,
+      color: t.gd,
+      lineHeight: 1.6,
+      marginTop: 8
+    }
+  }, doraSet === null ? `写っている赤ドラ${aka}枚は、もう入れてあります` : `赤ドラが${aka}枚写っています。合計に入っているか確かめてください`))))), showTiles && React.createElement(React.Fragment, null, React.createElement("div", {
     ref: handRef,
     style: {
       ...box,
@@ -2927,155 +3307,83 @@ function HandInput({
       cursor: "pointer"
     }
   }, "＋ ポン・チー・カン（暗カンも）")), React.createElement("div", {
-    ref: doraRef,
-    style: {
-      ...box,
-      padding: "6px 12px"
-    }
-  }, indRow("ドラ表示牌", doraInd, false, doraN), rch > 0 && indRow("裏ドラ表示牌", uraInd, true, uraN), photo && !reading && tiles.length > 0 && !doraInd.length && React.createElement("div", {
-    style: {
-      fontSize: 12,
-      color: t.gd,
-      lineHeight: 1.6,
-      padding: "2px 0 6px"
-    }
-  }, "ドラ表示牌が写っていません。＋から選べます"), aka > 0 && React.createElement("div", {
-    style: {
-      fontSize: 12,
-      color: t.dm,
-      lineHeight: 1.6,
-      padding: "2px 0 6px"
-    }
-  }, "赤ドラ", aka, "枚は自動で数えています")), React.createElement("div", {
     style: box
-  }, showWinds && React.createElement(React.Fragment, null, React.createElement("div", {
+  }, React.createElement("div", {
+    style: lab
+  }, "答え（タップで直せます）"), React.createElement("div", {
+    "data-answers": true,
+    style: {
+      display: "flex",
+      flexWrap: "wrap",
+      alignItems: "center",
+      gap: 6
+    }
+  }, declared && React.createElement("span", {
+    style: {
+      fontSize: 13,
+      fontWeight: 700,
+      padding: "7px 6px 7px 2px"
+    }
+  }, "リーチ（宣言ずみ）"), asks.map(k => React.createElement("button", {
+    key: k,
+    "data-fix": k,
+    onClick: () => {
+      setPad(null);
+      setAsk(k);
+    },
+    style: {
+      minHeight: 40,
+      maxWidth: "100%",
+      padding: "7px 12px",
+      borderRadius: 9,
+      border: `1.5px solid ${t.ac}66`,
+      background: t.acS,
+      color: t.tx,
+      fontSize: 13,
+      fontWeight: 700,
+      lineHeight: 1.4,
+      overflow: "hidden",
+      textOverflow: "ellipsis",
+      whiteSpace: "nowrap",
+      cursor: "pointer"
+    }
+  }, answerOf[k]))), showWinds && React.createElement("div", {
+    style: {
+      marginTop: 12
+    }
+  }, React.createElement("div", {
     style: lab
   }, "場"), React.createElement("div", {
     style: {
       display: "flex",
-      gap: 6,
-      marginBottom: 10
+      gap: 6
     }
   }, [27, 28].map(w => chip(rnd === w, TILE_PARTS(w)[0] + "場", () => setRnd(w)))), par === false && React.createElement(React.Fragment, null, React.createElement("div", {
-    style: lab
+    style: {
+      ...lab,
+      marginTop: 10
+    }
   }, "自分の風"), React.createElement("div", {
     style: {
       display: "flex",
-      gap: 6,
-      marginBottom: 10
-    }
-  }, (pc === 3 ? [28, 29] : [28, 29, 30]).map(w => chip(st === w, TILE_PARTS(w)[0] + "家", () => setSt(w)))))), menzen ? React.createElement("div", {
-    style: {
-      display: "flex",
       gap: 6
     }
-  }, declared ? React.createElement("div", {
-    style: {
-      flex: "1 1 auto",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      minHeight: 44,
-      borderRadius: 9,
-      background: t.acS,
-      color: t.ac,
-      fontSize: 13,
-      fontWeight: 800
-    }
-  }, "リーチ（宣言ずみ）") : chip(rch > 0, "リーチ", () => {
-    if (rch > 0) {
-      setRiichi(false);
-      setDbl(false);
-      setIppatsu(false);
-    } else setRiichi(true);
-  }), rch > 0 && chip(ippatsu, "一発", () => {
-    setIppatsu(v => !v);
-    if (spec === "rinshan") setSpec(null);
-  })) : React.createElement("div", {
+  }, (pc === 3 ? [28, 29] : [28, 29, 30]).map(w => chip(st === w, TILE_PARTS(w)[0] + "家", () => setSt(w)))))), aka > 0 && (doraSet === null || doraSet < aka) && React.createElement("div", {
     style: {
       fontSize: 12,
-      lineHeight: 1.7,
-      color: declared ? t.gd : t.dm
-    }
-  }, declared ? "リーチを宣言ずみなのに、鳴いた組があります。違っていたら ✕ で消してください" : "鳴いているので、リーチは付きません"), React.createElement("button", {
-    onClick: () => setMore(v => !v),
-    style: {
-      ...textBtn,
-      marginTop: 4,
-      marginBottom: -6
-    }
-  }, more ? "閉じる" : `海底・嶺上など、写真に写らない役${others.length ? `（${others.join("・")}）` : ""}`), more && React.createElement("div", {
-    style: {
-      display: "flex",
-      flexWrap: "wrap",
-      gap: 6,
-      marginTop: 10
-    }
-  }, menzen && chip(dbl, "ダブルリーチ", () => setDbl(v => !v)), chip(spec === "haitei", tsumo === false ? "河底" : "海底", () => setSpec(s => s === "haitei" ? null : "haitei")), tsumo !== false && chip(spec === "rinshan", "嶺上開花", () => {
-    setSpec(s => s === "rinshan" ? null : "rinshan");
-    setIppatsu(false);
-  }, !hasKan), tsumo !== true && chip(spec === "chankan", "搶槓", () => setSpec(s => s === "chankan" ? null : "chankan")), React.createElement("div", {
-    style: {
-      flex: "1 1 100%",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: 8,
-      background: t.sf,
-      borderRadius: 10,
-      padding: "5px 8px 5px 12px",
-      border: `1px solid ${extra ? t.gd + "55" : t.bd}`
-    }
-  }, React.createElement("span", {
-    style: {
-      fontSize: 13,
-      fontWeight: 700
-    }
-  }, "ほかのドラ", pc === 3 ? "（抜きドラなど）" : ""), React.createElement("span", {
-    style: {
-      display: "flex",
-      alignItems: "center",
-      gap: 6
-    }
-  }, React.createElement("button", {
-    "aria-label": "ほかのドラを減らす",
-    onClick: () => setExtra(v => Math.max(0, v - 1)),
-    style: {
-      width: 40,
-      height: 40,
-      padding: 0,
-      borderRadius: 8,
-      border: `1.5px solid ${extra ? t.gd : t.bd}`,
-      background: t.card,
-      color: extra ? t.gd : t.dm,
-      fontSize: 19,
-      fontWeight: 700,
-      cursor: "pointer"
-    }
-  }, "−"), React.createElement("span", {
-    style: {
-      width: 22,
-      textAlign: "center",
-      fontSize: 17,
-      fontWeight: 900,
-      color: extra ? t.gd : t.dm
-    }
-  }, extra), React.createElement("button", {
-    "aria-label": "ほかのドラを増やす",
-    onClick: () => setExtra(v => v + 1),
-    style: {
-      width: 40,
-      height: 40,
-      padding: 0,
-      borderRadius: 8,
-      border: `1.5px solid ${t.gd}`,
-      background: t.gdS,
       color: t.gd,
-      fontSize: 19,
-      fontWeight: 700,
-      cursor: "pointer"
+      lineHeight: 1.6,
+      marginTop: 8,
+      textWrap: "balance"
     }
-  }, "+")))))), footNote && !photo && React.createElement("div", {
+  }, doraSet === null ? `写っている赤ドラ${aka}枚を、ドラに入れました` : `赤ドラが${aka}枚写っています。ドラの合計を確かめてください`), spec === "rinshan" && !specOK.rinshan && React.createElement("div", {
+    style: {
+      fontSize: 12,
+      color: t.gd,
+      lineHeight: 1.6,
+      marginTop: 8
+    }
+  }, "カンの組がないので、嶺上開花は付けていません"))), footNote && !photo && React.createElement("div", {
     style: {
       fontSize: 12,
       color: t.dm,
@@ -3143,19 +3451,7 @@ function HandInput({
       unsure: false
     } : x));
     setPad(null);
-  }), chip(false, "消す", () => removeTile(pad.i))), pad.mode === "ind" && pad.i !== null && React.createElement("div", {
-    style: {
-      display: "flex",
-      marginBottom: 10
-    }
-  }, chip(false, "この表示牌を消す", () => {
-    const {
-      ura,
-      i
-    } = pad;
-    (ura ? setUraInd : setDoraInd)(a => a.filter((_, k) => k !== i));
-    setPad(null);
-  })), pad.mode === "kind" ? React.createElement("div", {
+  }), chip(false, "消す", () => removeTile(pad.i))), pad.mode === "kind" ? React.createElement("div", {
     style: {
       display: "flex",
       gap: 6
@@ -3186,7 +3482,51 @@ function HandInput({
         opacity: dis ? 0.22 : 1
       }
     }, renderTile(...TILE_PARTS(id), padW));
-  })))), !pad && showAsk && React.createElement("div", {
+  })))), asking && (asks.indexOf(q) > 0 || q === "yaku") && React.createElement("div", {
+    style: {
+      flexShrink: 0,
+      background: t.card,
+      borderTop: `1px solid ${t.bd}`,
+      padding: "10px 12px calc(10px + env(safe-area-inset-bottom))",
+      ...(side ? {
+        width: 150,
+        borderTop: "none",
+        borderLeft: `1px solid ${t.bd}`
+      } : null)
+    }
+  }, React.createElement("div", {
+    style: {
+      ...inner,
+      display: "flex",
+      flexDirection: side ? "column" : "row",
+      gap: 8
+    }
+  }, asks.indexOf(q) > 0 && React.createElement("button", {
+    "data-back": true,
+    onClick: goBack,
+    style: {
+      ...pickBtn,
+      flex: q === "yaku" ? "0 0 auto" : 1,
+      minHeight: 52,
+      padding: "8px 18px",
+      fontSize: 15,
+      cursor: "pointer"
+    }
+  }, "もどる"), q === "yaku" && React.createElement("button", {
+    "data-next": true,
+    onClick: () => answer(() => setYakuDone(true)),
+    style: {
+      flex: 1,
+      minHeight: 52,
+      borderRadius: 12,
+      border: "none",
+      background: t.acB,
+      color: "#fff",
+      fontSize: 16,
+      fontWeight: 800,
+      cursor: "pointer"
+    }
+  }, picked.length ? "決定" : "どれもなし"))), !pad && started && !asking && React.createElement("div", {
     style: {
       flexShrink: 0,
       background: t.card,
@@ -18285,7 +18625,7 @@ input, select { padding: 10px 14px; }
         lineHeight: 1.8,
         marginBottom: 12
       }
-    }, "スマホを卓の真ん中に置いたまま、4人で見て使えます"), [["🀄", "卓の真ん中に置く", "4人ぶんの点数がそれぞれの席の向きで表示されます。対局中は画面が動かないので、置きっぱなしで大丈夫です"], ["👥", "メンバーと席を決める", "名前を登録しておけばワンタップ。牌を引いて席を決めることもできます"], ["🔴", "リーチはボタンを押すだけ", "1,000点の減算と供託への持ち越しは自動です。「リーチ」と読み上げます"], ["🏆", "アガリは選ぶだけ", "あがった人・ツモかロン・翻・符を選ぶと点数を計算します。誰がいくら払うかは矢印で表示します"], ["📷", "写真でアガリ", "手牌を撮ると、牌を読み取って役・符・点数を出します。選ぶのは、あがった人と、ツモかロンかだけ。はじめに「設定」の「写真で点数計算」でAPIキーを入れます"], ["📋", "流局・本場・連荘も自動", "テンパイした人を選べば、ノーテン罰符と親の継続を判定します"]].map(([icon, title, desc], i) => React.createElement("div", {
+    }, "スマホを卓の真ん中に置いたまま、4人で見て使えます"), [["🀄", "卓の真ん中に置く", "4人ぶんの点数がそれぞれの席の向きで表示されます。対局中は画面が動かないので、置きっぱなしで大丈夫です"], ["👥", "メンバーと席を決める", "名前を登録しておけばワンタップ。牌を引いて席を決めることもできます"], ["🔴", "リーチはボタンを押すだけ", "1,000点の減算と供託への持ち越しは自動です。「リーチ」と読み上げます"], ["🏆", "アガリは選ぶだけ", "あがった人・ツモかロン・翻・符を選ぶと点数を計算します。誰がいくら払うかは矢印で表示します"], ["📷", "写真でアガリ", "手牌を撮ると、牌を読み取って役・符・点数を出します。読み取りを待つあいだに、あがった人・鳴き・リーチ・ツモかロンか・ドラなどの質問に答えます。はじめに「設定」の「写真で点数計算」でAPIキーを入れます"], ["📋", "流局・本場・連荘も自動", "テンパイした人を選べば、ノーテン罰符と親の継続を判定します"]].map(([icon, title, desc], i) => React.createElement("div", {
       key: i,
       style: {
         display: "flex",
