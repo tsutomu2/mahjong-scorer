@@ -1620,8 +1620,25 @@ export default function MahjongScorer() {
   ];
   const JANTOU_OPTIONS = [
     { id: "suuhai", label: "数牌/オタ風", fu: 0, desc: "数牌や役がつかない風牌" },
-    { id: "yakuhai", label: "役牌", fu: 2, desc: "白發中・場風・自風" },
+    { id: "yakuhai", label: "役牌", fu: 2, desc: "白發中・場風・自風（ダブ東などの連風牌も、Mリーグなど多くのルールで2符）" },
+    { id: "renpu", label: "連風牌（4符のルール）", fu: 4, desc: "場風と自風が重なる牌。雀魂など、4符と数えるルールのときだけ選ぶ" },
   ];
+  // 選んだ内容どうしが食い違っていないか（符の数えまちがいで多いものを確かめる）
+  const fuGuideIssues = (g, isTsumo) => {
+    if (!g || g.chiitoi || g.pinfu || g.kuipin) return [];
+    const out = [];
+    const ko = g.mentsu.filter(m => m.includes("ko_")).length;
+    const minko = g.mentsu.filter(m => m.startsWith("minko_")).length;
+    const ryan = ["ryanmen", "kanchan", "penchan"].includes(g.machi);
+    if (ryan && g.mentsu.length >= 4) out.push({ step: 4, text: "刻子・槓子が4つあるので、待ちは「シャンポン」か「タンキ」になります" });
+    if (g.machi === "shanpon" && ko === 0) out.push({ step: 2, text: "シャンポン待ちでアガると、必ず刻子ができます。刻子を数えてください" });
+    if (!isTsumo && g.machi === "shanpon" && ko > 0 && minko === 0) out.push({ step: 2, text: "シャンポン待ちのロンなので、最後にできた刻子は「明刻」です。暗刻を1つ減らして明刻にしてください" });
+    if (!isTsumo && g.naki === false && minko > 0 && g.machi !== "shanpon") out.push({ step: 2, text: "鳴いていない手で「明刻」になるのは、シャンポン待ちをロンしたときだけです" });
+    if (!isTsumo && g.naki === false && minko > 1) out.push({ step: 2, text: "鳴いていない手の「明刻」は、ロンでできた1つだけです" });
+    if (g.naki === false && g.mentsu.length === 0 && g.machi === "ryanmen" && g.jantou === "suuhai")
+      out.push({ step: 1, text: `この形は平和です。${isTsumo ? "ツモは20符になり、" : ""}平和の1翻も付きます` });
+    return out;
+  };
   const calcFuFromGuide = (guide, isTsumo) => {
     if (!guide) return 30;
     // 七対子は25符固定
@@ -2644,7 +2661,12 @@ export default function MahjongScorer() {
 
           <div style={{ fontSize: 13, lineHeight: 1.8, color: t.tx }}>
             <div style={{ fontWeight: 700, color: t.ac, marginBottom: 4 }}>基本符</div>
-            <div style={{ color: t.dm, marginBottom: 12 }}>ツモあがり = 20符 + ツモ符2{"\n"}ロンあがり（門前）= 30符</div>
+            <div style={{ background: t.sf, borderRadius: 8, padding: 10, marginBottom: 12, fontSize: 12 }}>
+              <div style={{ marginBottom: 4 }}>どの手も「副底」の<b>20符</b>から始めます</div>
+              <div style={{ marginBottom: 4 }}><span style={{ fontWeight: 700 }}>門前のロン</span> = +10符 → 30符</div>
+              <div style={{ marginBottom: 4 }}><span style={{ fontWeight: 700 }}>ツモ</span>（鳴いていても）= +2符 → 22符</div>
+              <div><span style={{ fontWeight: 700 }}>鳴いたロン</span> = 加符なし → 20符</div>
+            </div>
 
             <div style={{ fontWeight: 700, color: t.ac, marginBottom: 4 }}>面子（メンツ）とは？</div>
             <div style={{ color: t.dm, marginBottom: 4 }}>手牌の中の3枚または4枚の組み合わせです。</div>
@@ -2657,7 +2679,7 @@ export default function MahjongScorer() {
                 <span style={{ color: t.gn, fontWeight: 700 }}>暗刻（アンコ）</span> = 自力で揃えた同じ牌3枚
               </div>
               <div style={{ marginBottom: 6 }}>
-                <span style={{ color: t.gn, fontWeight: 700 }}>明槓（ミンカン）</span> = ポンから追加 or 他家から4枚目
+                <span style={{ color: t.gn, fontWeight: 700 }}>明槓（ミンカン）</span> = 他家の牌を使った4枚組（大明槓・加槓）
               </div>
               <div>
                 <span style={{ color: t.gn, fontWeight: 700 }}>暗槓（アンカン）</span> = 自力で揃えた同じ牌4枚
@@ -2673,9 +2695,24 @@ export default function MahjongScorer() {
               </div>
             </div>
 
+            <div style={{ fontWeight: 700, color: t.ac, marginBottom: 4 }}>刻子・槓子の符</div>
+            <div style={{ background: t.sf, borderRadius: 8, padding: "6px 10px 10px", marginBottom: 12, fontSize: 12 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 74px 74px", rowGap: 2, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                <span /><span style={{ color: t.dm, fontSize: 11 }}>2〜8</span><span style={{ color: t.dm, fontSize: 11 }}>1・9・字牌</span>
+                {[["明刻", 2, 4], ["暗刻", 4, 8], ["明槓", 8, 16], ["暗槓", 16, 32]].map(([n, a, b]) => (
+                  <React.Fragment key={n}>
+                    <span style={{ textAlign: "left", fontWeight: 700 }}>{n}</span><span>{a}符</span><span>{b}符</span>
+                  </React.Fragment>
+                ))}
+              </div>
+              <div style={{ color: t.gd, marginTop: 8, lineHeight: 1.7 }}>
+                シャンポン待ちをロンしてできた刻子は「明刻」。ツモなら「暗刻」です
+              </div>
+            </div>
+
             <div style={{ fontWeight: 700, color: t.ac, marginBottom: 4 }}>待ち（マチ）</div>
             <div style={{ background: t.sf, borderRadius: 8, padding: 10, marginBottom: 12, fontSize: 12 }}>
-              <div style={{ marginBottom: 6 }}><span style={{ fontWeight: 700 }}>両面（リャンメン）</span> = 例: 🀇🀈 で 🀆と🀉待ち → 0符</div>
+              <div style={{ marginBottom: 6 }}><span style={{ fontWeight: 700 }}>両面（リャンメン）</span> = 例: 🀈🀉 で 🀇と🀊待ち → 0符</div>
               <div style={{ marginBottom: 6 }}><span style={{ fontWeight: 700 }}>シャンポン</span> = 2つの対子で片方待ち → 0符</div>
               <div style={{ marginBottom: 6 }}><span style={{ fontWeight: 700 }}>カンチャン</span> = 例: 🀇🀉 で間の🀈待ち → +2符</div>
               <div style={{ marginBottom: 6 }}><span style={{ fontWeight: 700 }}>ペンチャン</span> = 例: 🀇🀈 で端の🀉待ち → +2符</div>
@@ -2686,7 +2723,18 @@ export default function MahjongScorer() {
             <div style={{ background: t.sf, borderRadius: 8, padding: 10, fontSize: 12 }}>
               <div style={{ marginBottom: 6 }}>あがりの形にある同じ牌2枚のペア（アタマ）</div>
               <div style={{ marginBottom: 4 }}><span style={{ fontWeight: 700 }}>数牌 / オタ風</span> = 0符</div>
-              <div><span style={{ fontWeight: 700 }}>役牌（白發中・場風・自風）</span> = +2符</div>
+              <div style={{ marginBottom: 4 }}><span style={{ fontWeight: 700 }}>役牌（白發中・場風・自風）</span> = +2符</div>
+              <div><span style={{ fontWeight: 700 }}>連風牌（ダブ東など）</span> = Mリーグなど多くのルールで+2符。雀魂などは+4符</div>
+            </div>
+
+            <div style={{ fontWeight: 700, color: t.ac, margin: "12px 0 4px" }}>最後に10符単位へ切り上げ</div>
+            <div style={{ background: t.sf, borderRadius: 8, padding: 10, fontSize: 12 }}>
+              <div style={{ marginBottom: 6 }}>例: 門前ロン30 ＋ 5筒の暗刻4 ＋ カンチャン2 ＝ 36 → 40符</div>
+              <div style={{ marginBottom: 4, fontWeight: 700, color: t.gd }}>決まった符になる手</div>
+              <div style={{ marginBottom: 4 }}><span style={{ fontWeight: 700 }}>平和のツモ</span> = 20符（ツモ符は付けない）</div>
+              <div style={{ marginBottom: 4 }}><span style={{ fontWeight: 700 }}>七対子</span> = 25符（切り上げない）</div>
+              <div style={{ marginBottom: 4 }}><span style={{ fontWeight: 700 }}>鳴いて20符のままのロン</span> = 30符</div>
+              <div style={{ color: t.dm, marginTop: 6, lineHeight: 1.7 }}>何通りにも取れる手は、点数が一番高くなる取り方で数えます</div>
             </div>
           </div>
         </div>
@@ -3143,7 +3191,7 @@ export default function MahjongScorer() {
           <StepLabel n={3} total={7} label="STEP 3 / 刻子（コーツ）" />
           <div style={{ fontSize: 16, fontWeight: 700, textAlign: "center", marginBottom: 6 }}>刻子はいくつありますか？</div>
           <div style={{ fontSize: 11, color: t.dm, textAlign: "center", marginBottom: 14 }}>同じ牌3枚の組。なければ 0 のまま次へ</div>
-          {!g.naki && !isTsumo && (
+          {!isTsumo && (
             <div style={{ fontSize: 10, color: t.gd, textAlign: "center", marginBottom: 12, lineHeight: 1.7, padding: "7px 10px", borderRadius: 8, background: t.gdS, border: `1px solid ${t.gd}33` }}>
               シャンポン待ちをロンで完成させた刻子は<b>明刻</b>として数えます
             </div>
@@ -3212,6 +3260,8 @@ export default function MahjongScorer() {
                 <div style={{ display: "flex", gap: 3, justifyContent: "center" }}>
                   {j.id === "suuhai" ? (
                     <><Tile label="5" sub="筒" size={24} /><Tile label="5" sub="筒" size={24} /></>
+                  ) : j.id === "renpu" ? (
+                    <><Tile label="東" sub="" size={24} /><Tile label="東" sub="" size={24} /></>
                   ) : (
                     <><Tile label="中" sub="" size={24} /><Tile label="中" sub="" size={24} /></>
                   )}
@@ -3238,6 +3288,15 @@ export default function MahjongScorer() {
             <div style={{ fontSize: 13, color: t.dm, marginBottom: 6 }}>符数</div>
             <div style={{ fontSize: 44, fontWeight: 900, color: t.ac, lineHeight: 1 }}>{fu}<span style={{ fontSize: 20 }}>符</span></div>
           </div>
+          {fuGuideIssues(g, isTsumo).map((w, k) => (
+            <div key={k} style={{ padding: "11px 12px", marginBottom: 10, borderRadius: 10, background: t.gdS, border: `1px solid ${t.gd}66` }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: t.gd, lineHeight: 1.7 }}>確認してください: {w.text}</div>
+              <button onClick={() => setFuGuideStep(w.step)} style={{
+                marginTop: 8, padding: "9px 14px", borderRadius: 9, cursor: "pointer",
+                border: `1px solid ${t.gd}`, background: "transparent", color: t.gd, fontSize: 13, fontWeight: 800,
+              }}>戻って直す</button>
+            </div>
+          ))}
           {/* Breakdown */}
           <div style={{ background: t.sf, borderRadius: 10, padding: 14, marginBottom: 14 }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: t.dm, marginBottom: 8 }}>内訳</div>
@@ -3245,8 +3304,8 @@ export default function MahjongScorer() {
               <div style={{ fontSize: 13, color: t.tx }}>七対子 → 25符固定</div>
             ) : g.kuipin ? (
               <div style={{ fontSize: 13, color: t.tx, lineHeight: 1.9 }}>
-                副底20符のみ（刻子・槓子・待ち・雀頭の加符なし）<br />
-                <span style={{ color: t.gd, fontWeight: 700 }}>鳴きの20符ちょうど → 30符に繰り上げ</span>
+                {isTsumo ? <>副底20符 ＋ ツモ符2符 = 22符<br /></> : <>副底20符のみ（刻子・槓子・待ち・雀頭の加符なし）<br /></>}
+                <span style={{ color: t.gd, fontWeight: 700 }}>{isTsumo ? "10符単位に切り上げ → 30符" : "鳴きの20符ちょうど → 30符に繰り上げ"}</span>
               </div>
             ) : g.pinfu ? (
               <div style={{ fontSize: 13, color: t.tx }}>平和 {isTsumo ? "ツモ → 20符固定" : "ロン → 30符固定"}</div>
@@ -5864,8 +5923,10 @@ input, select { padding: 10px 14px; }
           "暗刻（自力） 么九牌(1,9,字) → 8符",
         ]},
         { type: "text", text: "ポイント: 暗刻は明刻の2倍！么九牌は中張牌の2倍！" },
+        { type: "text", text: "注意: シャンポン待ちをロンしてできた刻子は、鳴いていなくても「明刻」で数えます。ツモなら「暗刻」です。" },
       ],
       questions: [
+        { q: "シャンポン待ちの9筒をロンしてできた刻子は何符？", choices: ["2符","4符","8符"], answer: "4符" },
         { q: "5萬をポンした時（明刻・中張牌）の符は？", choices: ["2符","4符","8符"], answer: "2符", why: "5萬は中張牌（2〜8）。ポンなので明刻で、刻子でいちばん低い2符です。" },
         { q: "東を自力で3枚揃えた時（暗刻・么九牌）の符は？", choices: ["4符","8符","16符"], answer: "8符", why: "東は字牌なので么九牌。暗刻は中張牌の暗刻4符の2倍で8符です。" },
         { q: "9筒をポンした時（明刻・么九牌）の符は？", choices: ["2符","4符","8符"], answer: "4符", why: "9筒は么九牌。明刻なので、中張牌の明刻2符の2倍で4符です。" },
@@ -5937,8 +5998,9 @@ input, select { padding: 10px 14px; }
           "数牌(1〜9)の雀頭 → 0符",
           "オタ風（役がつかない風牌）→ 0符",
           "役牌（白・發・中・場風・自風）→ 2符",
+          "連風牌（ダブ東など）→ 2符（4符と数えるルールもあり）",
         ]},
-        { type: "text", text: "役牌が雀頭の時だけ2符プラスです。" },
+        { type: "text", text: "役牌が雀頭の時だけ2符プラスです。連風牌はMリーグなど多くのルールで2符、雀魂などは4符です。" },
       ],
       questions: [
         { q: "5萬が雀頭の時の符は？", choices: ["0符","2符","4符"], answer: "0符", why: "数牌の雀頭は役に関わらないので0符です。" },
@@ -5962,8 +6024,16 @@ input, select { padding: 10px 14px; }
           "→ 10の倍数に切り上げる",
           "例: 30 + 4 + 2 + 0 = 36 → 40符",
         ]},
+        { type: "text", text: "次の3つだけは、決まった符になります。" },
+        { type: "box", items: [
+          "平和のツモ → 20符（ツモ符を付けない）",
+          "七対子 → 25符（切り上げない）",
+          "鳴いて20符のままのロン → 30符",
+        ]},
       ],
       questions: [
+        { q: "平和をツモあがり。符は？", choices: ["20符","22符","30符"], answer: "20符" },
+        { q: "チーをした手でロン。順子だけ・両面待ち・数牌雀頭。符は？\n(20+0+0+0=20符のまま)", choices: ["20符","25符","30符"], answer: "30符" },
         { q: "門前ロン、暗刻(中張)1つ、両面待ち、数牌雀頭。合計符は？", choices: ["30符","40符","50符"], answer: "40符", why: "基本符30（副底20＋門前加符10）＋ 暗刻(中張)4 ＋ 両面0 ＋ 数牌雀頭0 ＝ 34符 → 10の倍数に切り上げて40符。" },
         { q: "ツモ、暗刻(么九)1つ、カンチャン待ち、役牌雀頭。合計符は？", choices: ["30符","40符","50符"], answer: "40符", why: "基本符22（副底20＋ツモ符2）＋ 暗刻(么九)8 ＋ カンチャン2 ＋ 役牌雀頭2 ＝ 34符 → 切り上げて40符。" },
         { q: "門前ロン、暗刻(么九)2つ、タンキ待ち、数牌雀頭。合計符は？", choices: ["40符","50符","60符"], answer: "50符", why: "基本符30 ＋ 暗刻(么九)8×2 ＝ 16 ＋ タンキ2 ＋ 数牌雀頭0 ＝ 48符 → 切り上げて50符。" },

@@ -2160,8 +2160,45 @@ function MahjongScorer() {
     id: "yakuhai",
     label: "役牌",
     fu: 2,
-    desc: "白發中・場風・自風"
+    desc: "白發中・場風・自風（ダブ東などの連風牌も、Mリーグなど多くのルールで2符）"
+  }, {
+    id: "renpu",
+    label: "連風牌（4符のルール）",
+    fu: 4,
+    desc: "場風と自風が重なる牌。雀魂など、4符と数えるルールのときだけ選ぶ"
   }];
+  const fuGuideIssues = (g, isTsumo) => {
+    if (!g || g.chiitoi || g.pinfu || g.kuipin) return [];
+    const out = [];
+    const ko = g.mentsu.filter(m => m.includes("ko_")).length;
+    const minko = g.mentsu.filter(m => m.startsWith("minko_")).length;
+    const ryan = ["ryanmen", "kanchan", "penchan"].includes(g.machi);
+    if (ryan && g.mentsu.length >= 4) out.push({
+      step: 4,
+      text: "刻子・槓子が4つあるので、待ちは「シャンポン」か「タンキ」になります"
+    });
+    if (g.machi === "shanpon" && ko === 0) out.push({
+      step: 2,
+      text: "シャンポン待ちでアガると、必ず刻子ができます。刻子を数えてください"
+    });
+    if (!isTsumo && g.machi === "shanpon" && ko > 0 && minko === 0) out.push({
+      step: 2,
+      text: "シャンポン待ちのロンなので、最後にできた刻子は「明刻」です。暗刻を1つ減らして明刻にしてください"
+    });
+    if (!isTsumo && g.naki === false && minko > 0 && g.machi !== "shanpon") out.push({
+      step: 2,
+      text: "鳴いていない手で「明刻」になるのは、シャンポン待ちをロンしたときだけです"
+    });
+    if (!isTsumo && g.naki === false && minko > 1) out.push({
+      step: 2,
+      text: "鳴いていない手の「明刻」は、ロンでできた1つだけです"
+    });
+    if (g.naki === false && g.mentsu.length === 0 && g.machi === "ryanmen" && g.jantou === "suuhai") out.push({
+      step: 1,
+      text: `この形は平和です。${isTsumo ? "ツモは20符になり、" : ""}平和の1翻も付きます`
+    });
+    return out;
+  };
   const calcFuFromGuide = (guide, isTsumo) => {
     if (!guide) return 30;
     if (guide.chiitoi) return 25;
@@ -3839,10 +3876,37 @@ function MahjongScorer() {
     }
   }, "基本符"), React.createElement("div", {
     style: {
-      color: t.dm,
-      marginBottom: 12
+      background: t.sf,
+      borderRadius: 8,
+      padding: 10,
+      marginBottom: 12,
+      fontSize: 12
     }
-  }, "ツモあがり = 20符 + ツモ符2", "\n", "ロンあがり（門前）= 30符"), React.createElement("div", {
+  }, React.createElement("div", {
+    style: {
+      marginBottom: 4
+    }
+  }, "どの手も「副底」の", React.createElement("b", null, "20符"), "から始めます"), React.createElement("div", {
+    style: {
+      marginBottom: 4
+    }
+  }, React.createElement("span", {
+    style: {
+      fontWeight: 700
+    }
+  }, "門前のロン"), " = +10符 → 30符"), React.createElement("div", {
+    style: {
+      marginBottom: 4
+    }
+  }, React.createElement("span", {
+    style: {
+      fontWeight: 700
+    }
+  }, "ツモ"), "（鳴いていても）= +2符 → 22符"), React.createElement("div", null, React.createElement("span", {
+    style: {
+      fontWeight: 700
+    }
+  }, "鳴いたロン"), " = 加符なし → 20符")), React.createElement("div", {
     style: {
       fontWeight: 700,
       color: t.ac,
@@ -3888,7 +3952,7 @@ function MahjongScorer() {
       color: t.gn,
       fontWeight: 700
     }
-  }, "明槓（ミンカン）"), " = ポンから追加 or 他家から4枚目"), React.createElement("div", null, React.createElement("span", {
+  }, "明槓（ミンカン）"), " = 他家の牌を使った4枚組（大明槓・加槓）"), React.createElement("div", null, React.createElement("span", {
     style: {
       color: t.gn,
       fontWeight: 700
@@ -3921,6 +3985,51 @@ function MahjongScorer() {
       color: t.ac,
       marginBottom: 4
     }
+  }, "刻子・槓子の符"), React.createElement("div", {
+    style: {
+      background: t.sf,
+      borderRadius: 8,
+      padding: "6px 10px 10px",
+      marginBottom: 12,
+      fontSize: 12
+    }
+  }, React.createElement("div", {
+    style: {
+      display: "grid",
+      gridTemplateColumns: "1fr 74px 74px",
+      rowGap: 2,
+      textAlign: "right",
+      fontVariantNumeric: "tabular-nums"
+    }
+  }, React.createElement("span", null), React.createElement("span", {
+    style: {
+      color: t.dm,
+      fontSize: 11
+    }
+  }, "2〜8"), React.createElement("span", {
+    style: {
+      color: t.dm,
+      fontSize: 11
+    }
+  }, "1・9・字牌"), [["明刻", 2, 4], ["暗刻", 4, 8], ["明槓", 8, 16], ["暗槓", 16, 32]].map(([n, a, b]) => React.createElement(React.Fragment, {
+    key: n
+  }, React.createElement("span", {
+    style: {
+      textAlign: "left",
+      fontWeight: 700
+    }
+  }, n), React.createElement("span", null, a, "符"), React.createElement("span", null, b, "符")))), React.createElement("div", {
+    style: {
+      color: t.gd,
+      marginTop: 8,
+      lineHeight: 1.7
+    }
+  }, "シャンポン待ちをロンしてできた刻子は「明刻」。ツモなら「暗刻」です")), React.createElement("div", {
+    style: {
+      fontWeight: 700,
+      color: t.ac,
+      marginBottom: 4
+    }
   }, "待ち（マチ）"), React.createElement("div", {
     style: {
       background: t.sf,
@@ -3937,7 +4046,7 @@ function MahjongScorer() {
     style: {
       fontWeight: 700
     }
-  }, "両面（リャンメン）"), " = 例: 🀇🀈 で 🀆と🀉待ち → 0符"), React.createElement("div", {
+  }, "両面（リャンメン）"), " = 例: 🀈🀉 で 🀇と🀊待ち → 0符"), React.createElement("div", {
     style: {
       marginBottom: 6
     }
@@ -3990,11 +4099,72 @@ function MahjongScorer() {
     style: {
       fontWeight: 700
     }
-  }, "数牌 / オタ風"), " = 0符"), React.createElement("div", null, React.createElement("span", {
+  }, "数牌 / オタ風"), " = 0符"), React.createElement("div", {
+    style: {
+      marginBottom: 4
+    }
+  }, React.createElement("span", {
     style: {
       fontWeight: 700
     }
-  }, "役牌（白發中・場風・自風）"), " = +2符"))))));
+  }, "役牌（白發中・場風・自風）"), " = +2符"), React.createElement("div", null, React.createElement("span", {
+    style: {
+      fontWeight: 700
+    }
+  }, "連風牌（ダブ東など）"), " = Mリーグなど多くのルールで+2符。雀魂などは+4符")), React.createElement("div", {
+    style: {
+      fontWeight: 700,
+      color: t.ac,
+      margin: "12px 0 4px"
+    }
+  }, "最後に10符単位へ切り上げ"), React.createElement("div", {
+    style: {
+      background: t.sf,
+      borderRadius: 8,
+      padding: 10,
+      fontSize: 12
+    }
+  }, React.createElement("div", {
+    style: {
+      marginBottom: 6
+    }
+  }, "例: 門前ロン30 ＋ 5筒の暗刻4 ＋ カンチャン2 ＝ 36 → 40符"), React.createElement("div", {
+    style: {
+      marginBottom: 4,
+      fontWeight: 700,
+      color: t.gd
+    }
+  }, "決まった符になる手"), React.createElement("div", {
+    style: {
+      marginBottom: 4
+    }
+  }, React.createElement("span", {
+    style: {
+      fontWeight: 700
+    }
+  }, "平和のツモ"), " = 20符（ツモ符は付けない）"), React.createElement("div", {
+    style: {
+      marginBottom: 4
+    }
+  }, React.createElement("span", {
+    style: {
+      fontWeight: 700
+    }
+  }, "七対子"), " = 25符（切り上げない）"), React.createElement("div", {
+    style: {
+      marginBottom: 4
+    }
+  }, React.createElement("span", {
+    style: {
+      fontWeight: 700
+    }
+  }, "鳴いて20符のままのロン"), " = 30符"), React.createElement("div", {
+    style: {
+      color: t.dm,
+      marginTop: 6,
+      lineHeight: 1.7
+    }
+  }, "何通りにも取れる手は、点数が一番高くなる取り方で数えます"))))));
   const MAN_KANJI = {
     "1": "一",
     "2": "二",
@@ -5179,7 +5349,7 @@ function MahjongScorer() {
           textAlign: "center",
           marginBottom: 14
         }
-      }, "同じ牌3枚の組。なければ 0 のまま次へ"), !g.naki && !isTsumo && React.createElement("div", {
+      }, "同じ牌3枚の組。なければ 0 のまま次へ"), !isTsumo && React.createElement("div", {
         style: {
           fontSize: 10,
           color: t.gd,
@@ -5339,6 +5509,14 @@ function MahjongScorer() {
         label: "5",
         sub: "筒",
         size: 24
+      })) : j.id === "renpu" ? React.createElement(React.Fragment, null, React.createElement(Tile, {
+        label: "東",
+        sub: "",
+        size: 24
+      }), React.createElement(Tile, {
+        label: "東",
+        sub: "",
+        size: 24
       })) : React.createElement(React.Fragment, null, React.createElement(Tile, {
         label: "中",
         sub: "",
@@ -5395,7 +5573,36 @@ function MahjongScorer() {
         style: {
           fontSize: 20
         }
-      }, "符"))), React.createElement("div", {
+      }, "符"))), fuGuideIssues(g, isTsumo).map((w, k) => React.createElement("div", {
+        key: k,
+        style: {
+          padding: "11px 12px",
+          marginBottom: 10,
+          borderRadius: 10,
+          background: t.gdS,
+          border: `1px solid ${t.gd}66`
+        }
+      }, React.createElement("div", {
+        style: {
+          fontSize: 13,
+          fontWeight: 700,
+          color: t.gd,
+          lineHeight: 1.7
+        }
+      }, "確認してください: ", w.text), React.createElement("button", {
+        onClick: () => setFuGuideStep(w.step),
+        style: {
+          marginTop: 8,
+          padding: "9px 14px",
+          borderRadius: 9,
+          cursor: "pointer",
+          border: `1px solid ${t.gd}`,
+          background: "transparent",
+          color: t.gd,
+          fontSize: 13,
+          fontWeight: 800
+        }
+      }, "戻って直す"))), React.createElement("div", {
         style: {
           background: t.sf,
           borderRadius: 10,
@@ -5420,12 +5627,12 @@ function MahjongScorer() {
           color: t.tx,
           lineHeight: 1.9
         }
-      }, "副底20符のみ（刻子・槓子・待ち・雀頭の加符なし）", React.createElement("br", null), React.createElement("span", {
+      }, isTsumo ? React.createElement(React.Fragment, null, "副底20符 ＋ ツモ符2符 = 22符", React.createElement("br", null)) : React.createElement(React.Fragment, null, "副底20符のみ（刻子・槓子・待ち・雀頭の加符なし）", React.createElement("br", null)), React.createElement("span", {
         style: {
           color: t.gd,
           fontWeight: 700
         }
-      }, "鳴きの20符ちょうど → 30符に繰り上げ")) : g.pinfu ? React.createElement("div", {
+      }, isTsumo ? "10符単位に切り上げ → 30符" : "鳴きの20符ちょうど → 30符に繰り上げ")) : g.pinfu ? React.createElement("div", {
         style: {
           fontSize: 13,
           color: t.tx
@@ -11003,8 +11210,15 @@ input, select { padding: 10px 14px; }
     }, {
       type: "text",
       text: "ポイント: 暗刻は明刻の2倍！么九牌は中張牌の2倍！"
+    }, {
+      type: "text",
+      text: "注意: シャンポン待ちをロンしてできた刻子は、鳴いていなくても「明刻」で数えます。ツモなら「暗刻」です。"
     }],
     questions: [{
+      q: "シャンポン待ちの9筒をロンしてできた刻子は何符？",
+      choices: ["2符", "4符", "8符"],
+      answer: "4符"
+    }, {
       q: "5萬をポンした時（明刻・中張牌）の符は？",
       choices: ["2符", "4符", "8符"],
       answer: "2符",
@@ -11188,10 +11402,10 @@ input, select { padding: 10px 14px; }
       text: "あがりの形にある2枚のペア（アタマ）を「雀頭」といいます。"
     }, {
       type: "box",
-      items: ["数牌(1〜9)の雀頭 → 0符", "オタ風（役がつかない風牌）→ 0符", "役牌（白・發・中・場風・自風）→ 2符"]
+      items: ["数牌(1〜9)の雀頭 → 0符", "オタ風（役がつかない風牌）→ 0符", "役牌（白・發・中・場風・自風）→ 2符", "連風牌（ダブ東など）→ 2符（4符と数えるルールもあり）"]
     }, {
       type: "text",
-      text: "役牌が雀頭の時だけ2符プラスです。"
+      text: "役牌が雀頭の時だけ2符プラスです。連風牌はMリーグなど多くのルールで2符、雀魂などは4符です。"
     }],
     questions: [{
       q: "5萬が雀頭の時の符は？",
@@ -11252,8 +11466,22 @@ input, select { padding: 10px 14px; }
     }, {
       type: "box",
       items: ["基本符 + 面子の符 + 待ちの符 + 雀頭の符", "→ 10の倍数に切り上げる", "例: 30 + 4 + 2 + 0 = 36 → 40符"]
+    }, {
+      type: "text",
+      text: "次の3つだけは、決まった符になります。"
+    }, {
+      type: "box",
+      items: ["平和のツモ → 20符（ツモ符を付けない）", "七対子 → 25符（切り上げない）", "鳴いて20符のままのロン → 30符"]
     }],
     questions: [{
+      q: "平和をツモあがり。符は？",
+      choices: ["20符", "22符", "30符"],
+      answer: "20符"
+    }, {
+      q: "チーをした手でロン。順子だけ・両面待ち・数牌雀頭。符は？\n(20+0+0+0=20符のまま)",
+      choices: ["20符", "25符", "30符"],
+      answer: "30符"
+    }, {
       q: "門前ロン、暗刻(中張)1つ、両面待ち、数牌雀頭。合計符は？",
       choices: ["30符", "40符", "50符"],
       answer: "40符",
