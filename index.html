@@ -5866,6 +5866,37 @@ function MahjongScorer() {
     lockedRiichi
   }) => {
     const total = pickerTotalHan();
+    const TOITOI = "対々和（トイトイ）",
+      MENTSUMO = "門前清自摸和（メンゼンツモ）";
+    const isYakuman = n => (YAKU_DATA.find(x => x.name === n)?.han || 0) >= 13;
+    const settleYaku = (list, menzen) => {
+      if (list.some(isYakuman)) return list;
+      let n = [...list];
+      if (menzen && isTsumo === true && n.includes(TOITOI)) {
+        try {
+          if (navigator.vibrate) navigator.vibrate([20, 40, 20]);
+        } catch {}
+        return ["四暗刻（スーアンコー）"];
+      }
+      if (menzen && isTsumo === false && n.includes(TOITOI) && !n.includes("三暗刻（サンアンコー）")) n.push("三暗刻（サンアンコー）");
+      if (lockedRiichi && !n.includes("リーチ（立直）") && !n.includes("ダブル立直（ダブルリーチ）")) n.unshift("リーチ（立直）");
+      if (menzen && isTsumo === true && !n.includes(MENTSUMO)) n.push(MENTSUMO);
+      return n;
+    };
+    const pickIssue = (() => {
+      if (pickedYaku.includes("小三元（ショウサンゲン）")) {
+        const k = ["役牌 白（ハク）", "役牌 發（ハツ）", "役牌 中（チュン）"].filter(d => pickedYaku.includes(d)).length;
+        if (k < 2) return {
+          short: `役牌をあと${2 - k}つ選んでください`,
+          long: "小三元には、刻子にした役牌2つ（白・發・中のうち2つ）が必ず付きます。その2つも選んでください"
+        };
+      }
+      if (pickedYaku.includes("混老頭（ホンロウトウ）") && !pickedYaku.includes(TOITOI) && !pickedYaku.includes("七対子（チートイツ）")) return {
+        short: "対々和か七対子も選んでください",
+        long: "混老頭は、必ず対々和か七対子と一緒になります。当てはまるほうも選んでください"
+      };
+      return null;
+    })();
     const CATS = ["1翻", "2翻", "3翻以上", "役満"];
     const effHan = y => pickerNaki ? y.naki : y.han;
     const catOf = y => {
@@ -5898,8 +5929,8 @@ function MahjongScorer() {
           return true;
         }));
         setPickerUra(0);
-      } else if (isTsumo && !pickedYaku.includes("門前清自摸和（メンゼンツモ）")) {
-        setPickedYaku(prev => prev.includes("門前清自摸和（メンゼンツモ）") ? prev : [...prev, "門前清自摸和（メンゼンツモ）"]);
+      } else {
+        setPickedYaku(prev => settleYaku(prev, true));
       }
     };
     if (pickerNaki === null) {
@@ -6189,7 +6220,19 @@ function MahjongScorer() {
         fontWeight: 700,
         opacity: lockedRiichi ? 0.4 : 1
       }
-    }, lockedRiichi ? "🔒 鳴きあり" : "鳴きあり")), React.createElement("div", {
+    }, lockedRiichi ? "🔒 鳴きあり" : "鳴きあり")), pickIssue && React.createElement("div", {
+      style: {
+        fontSize: 12,
+        fontWeight: 700,
+        color: t.gd,
+        lineHeight: 1.6,
+        padding: "8px 10px",
+        marginBottom: 8,
+        borderRadius: 9,
+        background: t.gdS,
+        border: `1px solid ${t.gd}55`
+      }
+    }, pickIssue.long), React.createElement("div", {
       style: {
         display: "flex",
         gap: 8,
@@ -6432,6 +6475,7 @@ function MahjongScorer() {
                 } catch {}
               }
             }
+            next = settleYaku(next, pickerNaki === false);
             const rOn = lockedRiichi || next.includes("リーチ（立直）") || next.includes("ダブル立直（ダブルリーチ）");
             if (!rOn) {
               next = next.filter(n => n !== "一発（イッパツ）");
@@ -6512,11 +6556,11 @@ function MahjongScorer() {
         flex: 1.7,
         marginBottom: 0,
         padding: "14px 8px",
-        opacity: total > 0 && pickedYaku.length > 0 ? 1 : 0.4
+        opacity: total > 0 && pickedYaku.length > 0 && !pickIssue ? 1 : 0.4
       },
-      disabled: total === 0 || pickedYaku.length === 0,
+      disabled: total === 0 || pickedYaku.length === 0 || !!pickIssue,
       onClick: () => onConfirm(total)
-    }, pickedYaku.length === 0 ? "役を選んでください" : total >= 13 ? `${YAKUMAN_LABEL(total)}で確定` : `${total}翻で確定`)));
+    }, pickedYaku.length === 0 ? "役を選んでください" : pickIssue ? pickIssue.short : total >= 13 ? `${YAKUMAN_LABEL(total)}で確定` : `${total}翻で確定`)));
   };
   const ScoreDisplay = ({
     han,

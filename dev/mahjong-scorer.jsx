@@ -3528,6 +3528,33 @@ export default function MahjongScorer() {
 
   const YakuPicker = ({ onConfirm, onCancel, isTsumo, isParent, lockedRiichi }) => {
     const total = pickerTotalHan();
+    const TOITOI = "対々和（トイトイ）", MENTSUMO = "門前清自摸和（メンゼンツモ）";
+    const isYakuman = (n) => (YAKU_DATA.find(x => x.name === n)?.han || 0) >= 13;
+    // 必ず付く役を補い、役満に変わる形は役満に直す（menzen = 門前かどうか）
+    const settleYaku = (list, menzen) => {
+      if (list.some(isYakuman)) return list;
+      let n = [...list];
+      // 門前ツモの対々和は、刻子4つがすべて暗刻 → 四暗刻
+      if (menzen && isTsumo === true && n.includes(TOITOI)) {
+        try { if (navigator.vibrate) navigator.vibrate([20, 40, 20]); } catch {}
+        return ["四暗刻（スーアンコー）"];
+      }
+      // 門前ロンの対々和は、少なくとも3つが暗刻 → 三暗刻も付く（単騎待ちなら四暗刻）
+      if (menzen && isTsumo === false && n.includes(TOITOI) && !n.includes("三暗刻（サンアンコー）")) n.push("三暗刻（サンアンコー）");
+      if (lockedRiichi && !n.includes("リーチ（立直）") && !n.includes("ダブル立直（ダブルリーチ）")) n.unshift("リーチ（立直）");
+      if (menzen && isTsumo === true && !n.includes(MENTSUMO)) n.push(MENTSUMO);
+      return n;
+    };
+    // 一緒に数えないと翻数が足りなくなる役の確認
+    const pickIssue = (() => {
+      if (pickedYaku.includes("小三元（ショウサンゲン）")) {
+        const k = ["役牌 白（ハク）", "役牌 發（ハツ）", "役牌 中（チュン）"].filter(d => pickedYaku.includes(d)).length;
+        if (k < 2) return { short: `役牌をあと${2 - k}つ選んでください`, long: "小三元には、刻子にした役牌2つ（白・發・中のうち2つ）が必ず付きます。その2つも選んでください" };
+      }
+      if (pickedYaku.includes("混老頭（ホンロウトウ）") && !pickedYaku.includes(TOITOI) && !pickedYaku.includes("七対子（チートイツ）"))
+        return { short: "対々和か七対子も選んでください", long: "混老頭は、必ず対々和か七対子と一緒になります。当てはまるほうも選んでください" };
+      return null;
+    })();
     const CATS = ["1翻", "2翻", "3翻以上", "役満"];
     // 鳴き時は食い下がり後の翻数でグループ分け
     const effHan = (y) => (pickerNaki ? y.naki : y.han);
@@ -3562,8 +3589,8 @@ export default function MahjongScorer() {
           return true;
         }));
         setPickerUra(0);                                                  // 鳴き=リーチ不可 → 裏ドラなし
-      } else if (isTsumo && !pickedYaku.includes("門前清自摸和（メンゼンツモ）")) {
-        setPickedYaku(prev => prev.includes("門前清自摸和（メンゼンツモ）") ? prev : [...prev, "門前清自摸和（メンゼンツモ）"]);
+      } else {
+        setPickedYaku(prev => settleYaku(prev, true));
       }
     };
 
@@ -3690,6 +3717,11 @@ export default function MahjongScorer() {
           }}>{lockedRiichi ? "🔒 鳴きあり" : "鳴きあり"}</button>
         </div>
 
+        {pickIssue && (
+          <div style={{ fontSize: 12, fontWeight: 700, color: t.gd, lineHeight: 1.6, padding: "8px 10px", marginBottom: 8, borderRadius: 9, background: t.gdS, border: `1px solid ${t.gd}55` }}>
+            {pickIssue.long}
+          </div>
+        )}
         {/* 合計 ＋ ドラ・裏ドラ */}
         <div style={{ display: "flex", gap: 8, marginBottom: 10, alignItems: "stretch", flexWrap: "wrap" }}>
           {/* 合計 */}
@@ -3819,6 +3851,7 @@ export default function MahjongScorer() {
                             try { if (navigator.vibrate) navigator.vibrate([20, 40, 20]); } catch {}
                           }
                         }
+                        next = settleYaku(next, pickerNaki === false);
                         // リーチが外れたら一発・裏ドラも自動で外す
                         const rOn = lockedRiichi || next.includes("リーチ（立直）") || next.includes("ダブル立直（ダブルリーチ）");
                         if (!rOn) {
@@ -3862,10 +3895,10 @@ export default function MahjongScorer() {
           display: "flex", gap: 8,
         }}>
           <button style={{ ...actionBtn(), flex: 1, marginBottom: 0, padding: "14px 8px" }} onClick={onCancel}>キャンセル</button>
-          <button style={{ ...actionBtn("p"), flex: 1.7, marginBottom: 0, padding: "14px 8px", opacity: total > 0 && pickedYaku.length > 0 ? 1 : 0.4 }}
-            disabled={total === 0 || pickedYaku.length === 0}
+          <button style={{ ...actionBtn("p"), flex: 1.7, marginBottom: 0, padding: "14px 8px", opacity: total > 0 && pickedYaku.length > 0 && !pickIssue ? 1 : 0.4 }}
+            disabled={total === 0 || pickedYaku.length === 0 || !!pickIssue}
             onClick={() => onConfirm(total)}>
-            {pickedYaku.length === 0 ? "役を選んでください" : total >= 13 ? `${YAKUMAN_LABEL(total)}で確定` : `${total}翻で確定`}
+            {pickedYaku.length === 0 ? "役を選んでください" : pickIssue ? pickIssue.short : total >= 13 ? `${YAKUMAN_LABEL(total)}で確定` : `${total}翻で確定`}
           </button>
         </div>
       </div>
