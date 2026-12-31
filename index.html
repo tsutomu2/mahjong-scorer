@@ -2533,7 +2533,10 @@ function MahjongScorer() {
     }
     setRiichiBets(0);
     setDeclaredRiichi([false, false, false, false]);
-    if ((cfg.rules || {}).tobiEnd !== false && ns.some(s => s < 0)) setGameFinished(true);
+    if ((cfg.rules || {}).tobiEnd !== false && ns.some(s => s < 0)) {
+      setShowExtendConfirm(false);
+      setGameFinished(true);
+    }
   }, [gameConfig, dealerIdx, roundWind, PC]);
   const finalizeMultiRon = useCallback((entries, loser) => {
     const ns = [...scores],
@@ -2849,7 +2852,10 @@ function MahjongScorer() {
         } else setGameFinished(true);
       }
     }
-    if (ruleSet.tobiEnd !== false && ns.some(s => s < 0)) setGameFinished(true);
+    if (ruleSet.tobiEnd !== false && ns.some(s => s < 0)) {
+      setShowExtendConfirm(false);
+      setGameFinished(true);
+    }
     resetDrawWiz();
   }, [scores, honba, dealerIdx, roundWind, gameConfig, drawTenpai, resetDrawWiz, fixIdx, manualAdj, rounds, declaredRiichi]);
   const startGame = useCallback(() => {

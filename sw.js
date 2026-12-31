@@ -6,7 +6,7 @@
 //
 // ★ このファイルは手で置いているが、下の2行は build.js が書き替える。
 //   VERSION が変わると新しい入れ物に入れ直し、古いものは捨てる。
-const VERSION = "730e9b54bfe1";
+const VERSION = "a88ae00f199b";
 const EXTRA = [];   // React など、外から読み込むもの（build.js が入れる）
 
 const CACHE = "ponzuke-" + VERSION;

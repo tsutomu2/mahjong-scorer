@@ -1922,7 +1922,7 @@ export default function MahjongScorer() {
     setRiichiBets(0);
     setDeclaredRiichi([false, false, false, false]);
     // 箱下（トビ）で終了
-    if ((cfg.rules || {}).tobiEnd !== false && ns.some(s => s < 0)) setGameFinished(true);
+    if ((cfg.rules || {}).tobiEnd !== false && ns.some(s => s < 0)) { setShowExtendConfirm(false); setGameFinished(true); }
   }, [gameConfig, dealerIdx, roundWind, PC]);
 
   // ダブロン／トリプルロンの確定処理
@@ -2167,7 +2167,7 @@ export default function MahjongScorer() {
     }
 
     // 箱下（トビ）で終了
-    if (ruleSet.tobiEnd !== false && ns.some(s => s < 0)) setGameFinished(true);
+    if (ruleSet.tobiEnd !== false && ns.some(s => s < 0)) { setShowExtendConfirm(false); setGameFinished(true); }
 
     resetDrawWiz();
   }, [scores, honba, dealerIdx, roundWind, gameConfig, drawTenpai, resetDrawWiz, fixIdx, manualAdj, rounds, declaredRiichi]);
