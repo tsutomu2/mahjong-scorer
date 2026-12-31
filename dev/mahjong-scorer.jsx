@@ -132,6 +132,25 @@ const sanitizeGame = (g) => {
     matchType: typeof g.matchType === "string" ? g.matchType : "",
   };
 };
+// リーグの形を確かめる。バックアップのファイルから来たものは、成績表の計算で落ちない形だけ受け取る
+const sanitizeLeague = (l) => {
+  if (!l || typeof l !== "object" || Array.isArray(l)) return null;
+  if (typeof l.id !== "string" && typeof l.id !== "number") return null;
+  if (!Array.isArray(l.members) || l.members.length < 3) return null;
+  const nums = (a, n) => Array.isArray(a) && a.length >= n && a.slice(0, n).every(v => typeof v === "number" && Number.isFinite(v));
+  return {
+    ...l,
+    name: String(l.name == null ? "" : l.name).slice(0, 40),
+    members: l.members.map(x => String(x == null ? "" : x).slice(0, 20)),
+    rules: l.rules && typeof l.rules === "object" && !Array.isArray(l.rules) ? l.rules : {},
+    uma: Array.isArray(l.uma) ? l.uma.map(v => Number(v) || 0) : [0, 0, 0, 0],
+    games: (Array.isArray(l.games) ? l.games : []).filter(g => {
+      if (!g || typeof g !== "object" || !Array.isArray(g.players)) return false;
+      const n = g.players.length;
+      return (n === 3 || n === 4) && nums(g.scores, n) && nums(g.pts, n) && nums(g.ranks, n);
+    }),
+  };
+};
 
 // ══════════════════════════════════
 // ── 配布のしかた ──
@@ -15605,7 +15624,12 @@ input, select { padding: 10px 14px; }
   const [restoreMsg, setRestoreMsg] = useState(null);
 
   const exportBackup = async () => {
-    const data = { version: 1, exportedAt: new Date().toISOString(), history: gameHistory };
+    // 対局履歴だけでなく、機種変更で作り直しになるもの（リーグ戦・名前・グループ・ルールの初期値）も入れる。
+    // 個人ID・復元キー・AIのキーのような「その人だけの鍵」は、ファイルが人の手に渡ることがあるので入れない
+    const data = {
+      version: 2, exportedAt: new Date().toISOString(), history: gameHistory,
+      leagues, presetNames, groups, defaultRules,
+    };
     const json = JSON.stringify(data, null, 2);
     const now = new Date();
     const fname = `mahjong-backup-${now.getFullYear()}${String(now.getMonth()+1).padStart(2,"0")}${String(now.getDate()).padStart(2,"0")}.json`;
@@ -15663,7 +15687,42 @@ input, select { padding: 10px 14px; }
         if (!incoming) { setRestoreMsg({ ok: false, text: "ファイル形式が正しくありません" }); return; }
         // 既存とマージ（id重複は除外。保存は mj_history の useEffect が行う）
         const added = mergeIntoHistory(incoming);
-        setRestoreMsg({ ok: true, text: `${added}件を追加しました（合計${gameHistory.length + added}件）` });
+        // リーグ戦・名前・グループ・ルールの初期値（新しい形のファイルにだけ入っている）
+        let lgAdded = 0;
+        if (Array.isArray(data.leagues)) {
+          const byId = new Map(leagues.map(l => [String(l.id), l]));
+          data.leagues.map(sanitizeLeague).filter(Boolean).forEach(l => {
+            const cur = byId.get(String(l.id));
+            // 同じリーグがあれば、対局数の多いほうを残す
+            if (cur && (cur.games || []).length >= l.games.length) return;
+            byId.set(String(l.id), l);
+            lgAdded++;
+          });
+          if (lgAdded > 0) saveLeagues([...byId.values()]);
+        }
+        const isName = (x) => typeof x === "string" && x.trim() !== "";
+        if (Array.isArray(data.presetNames)) {
+          const names = data.presetNames.filter(isName).map(x => x.trim().slice(0, 20));
+          updatePresetNames(prev => [...new Set([...prev, ...names])]);
+        }
+        if (Array.isArray(data.groups)) {
+          const have = new Set(groups.map(g => String(g.id)));
+          const add = data.groups.filter(g => g && typeof g === "object" && g.id != null && !have.has(String(g.id))
+            && Array.isArray(g.members) && g.members.every(isName) && (g.members.length === 3 || g.members.length === 4));
+          if (add.length > 0) saveGroups([...groups, ...add]);
+        }
+        // ルールの初期値は、この端末でまだ変えていないときだけ引き継ぐ
+        if (data.defaultRules && typeof data.defaultRules === "object"
+          && Object.keys(FACTORY_RULES).every(k => JSON.stringify(defaultRules[k]) === JSON.stringify(FACTORY_RULES[k]))) {
+          const r = { ...FACTORY_RULES };
+          Object.keys(FACTORY_RULES).forEach(k => {
+            const v = data.defaultRules[k];
+            if (v != null && typeof v === typeof FACTORY_RULES[k] && Array.isArray(v) === Array.isArray(FACTORY_RULES[k])) r[k] = v;
+          });
+          if (r.returnPoints < r.startPoints) r.returnPoints = r.startPoints;
+          saveDefaultRules(r); setRules(r); setDraftRules(r);
+        }
+        setRestoreMsg({ ok: true, text: `対局${added}件${lgAdded > 0 ? `・リーグ${lgAdded}件` : ""}を追加しました（対局は合計${gameHistory.length + added}件）` });
       } catch {
         setRestoreMsg({ ok: false, text: "読み込みに失敗しました" });
       }
@@ -15976,11 +16035,11 @@ input, select { padding: 10px 14px; }
           <div style={{ ...card, padding: 14, marginBottom: 14 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: t.dm, marginBottom: 4 }}>データのバックアップ</div>
             <div style={{ fontSize: 11, color: t.dm, marginBottom: 10, lineHeight: 1.6 }}>
-              履歴はこの端末に保存されています。ファイルに書き出せば、機種変更やデータ削除に備えられます。
+              履歴はこの端末に保存されています。ファイルに書き出せば、機種変更やデータ削除に備えられます。リーグ戦・名前・グループ・ルールの初期値も入ります。
             </div>
             <div style={{ display: "flex", gap: 8 }}>
               <button style={{ flex: 1, padding: "12px 8px", borderRadius: 10, border: `1px solid ${t.ac}`, background: t.acS, color: t.ac, fontSize: 13, fontWeight: 700, cursor: "pointer" }}
-                onClick={exportBackup} disabled={gameHistory.length === 0}>
+                onClick={exportBackup} disabled={gameHistory.length === 0 && leagues.length === 0 && presetNames.length === 0}>
                 💾 書き出す
               </button>
               <label style={{ flex: 1, padding: "12px 8px", borderRadius: 10, border: `1px solid ${t.bd}`, background: t.sf, color: t.tx, fontSize: 13, fontWeight: 700, cursor: "pointer", textAlign: "center", display: "block" }}>

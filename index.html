@@ -168,6 +168,24 @@ const sanitizeGame = g => {
     matchType: typeof g.matchType === "string" ? g.matchType : ""
   };
 };
+const sanitizeLeague = l => {
+  if (!l || typeof l !== "object" || Array.isArray(l)) return null;
+  if (typeof l.id !== "string" && typeof l.id !== "number") return null;
+  if (!Array.isArray(l.members) || l.members.length < 3) return null;
+  const nums = (a, n) => Array.isArray(a) && a.length >= n && a.slice(0, n).every(v => typeof v === "number" && Number.isFinite(v));
+  return {
+    ...l,
+    name: String(l.name == null ? "" : l.name).slice(0, 40),
+    members: l.members.map(x => String(x == null ? "" : x).slice(0, 20)),
+    rules: l.rules && typeof l.rules === "object" && !Array.isArray(l.rules) ? l.rules : {},
+    uma: Array.isArray(l.uma) ? l.uma.map(v => Number(v) || 0) : [0, 0, 0, 0],
+    games: (Array.isArray(l.games) ? l.games : []).filter(g => {
+      if (!g || typeof g !== "object" || !Array.isArray(g.players)) return false;
+      const n = g.players.length;
+      return (n === 3 || n === 4) && nums(g.scores, n) && nums(g.pts, n) && nums(g.ranks, n);
+    })
+  };
+};
 const DIST = "web";
 const STORE_URL = "";
 const APP_URL = () => {
@@ -28769,9 +28787,13 @@ input, select { padding: 10px 14px; }
   const [restoreMsg, setRestoreMsg] = useState(null);
   const exportBackup = async () => {
     const data = {
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
-      history: gameHistory
+      history: gameHistory,
+      leagues,
+      presetNames,
+      groups,
+      defaultRules
     };
     const json = JSON.stringify(data, null, 2);
     const now = new Date();
@@ -28847,9 +28869,43 @@ input, select { padding: 10px 14px; }
           return;
         }
         const added = mergeIntoHistory(incoming);
+        let lgAdded = 0;
+        if (Array.isArray(data.leagues)) {
+          const byId = new Map(leagues.map(l => [String(l.id), l]));
+          data.leagues.map(sanitizeLeague).filter(Boolean).forEach(l => {
+            const cur = byId.get(String(l.id));
+            if (cur && (cur.games || []).length >= l.games.length) return;
+            byId.set(String(l.id), l);
+            lgAdded++;
+          });
+          if (lgAdded > 0) saveLeagues([...byId.values()]);
+        }
+        const isName = x => typeof x === "string" && x.trim() !== "";
+        if (Array.isArray(data.presetNames)) {
+          const names = data.presetNames.filter(isName).map(x => x.trim().slice(0, 20));
+          updatePresetNames(prev => [...new Set([...prev, ...names])]);
+        }
+        if (Array.isArray(data.groups)) {
+          const have = new Set(groups.map(g => String(g.id)));
+          const add = data.groups.filter(g => g && typeof g === "object" && g.id != null && !have.has(String(g.id)) && Array.isArray(g.members) && g.members.every(isName) && (g.members.length === 3 || g.members.length === 4));
+          if (add.length > 0) saveGroups([...groups, ...add]);
+        }
+        if (data.defaultRules && typeof data.defaultRules === "object" && Object.keys(FACTORY_RULES).every(k => JSON.stringify(defaultRules[k]) === JSON.stringify(FACTORY_RULES[k]))) {
+          const r = {
+            ...FACTORY_RULES
+          };
+          Object.keys(FACTORY_RULES).forEach(k => {
+            const v = data.defaultRules[k];
+            if (v != null && typeof v === typeof FACTORY_RULES[k] && Array.isArray(v) === Array.isArray(FACTORY_RULES[k])) r[k] = v;
+          });
+          if (r.returnPoints < r.startPoints) r.returnPoints = r.startPoints;
+          saveDefaultRules(r);
+          setRules(r);
+          setDraftRules(r);
+        }
         setRestoreMsg({
           ok: true,
-          text: `${added}件を追加しました（合計${gameHistory.length + added}件）`
+          text: `対局${added}件${lgAdded > 0 ? `・リーグ${lgAdded}件` : ""}を追加しました（対局は合計${gameHistory.length + added}件）`
         });
       } catch {
         setRestoreMsg({
@@ -29526,7 +29582,7 @@ input, select { padding: 10px 14px; }
       marginBottom: 10,
       lineHeight: 1.6
     }
-  }, "履歴はこの端末に保存されています。ファイルに書き出せば、機種変更やデータ削除に備えられます。"), React.createElement("div", {
+  }, "履歴はこの端末に保存されています。ファイルに書き出せば、機種変更やデータ削除に備えられます。リーグ戦・名前・グループ・ルールの初期値も入ります。"), React.createElement("div", {
     style: {
       display: "flex",
       gap: 8
@@ -29544,7 +29600,7 @@ input, select { padding: 10px 14px; }
       cursor: "pointer"
     },
     onClick: exportBackup,
-    disabled: gameHistory.length === 0
+    disabled: gameHistory.length === 0 && leagues.length === 0 && presetNames.length === 0
   }, "💾 書き出す"), React.createElement("label", {
     style: {
       flex: 1,
