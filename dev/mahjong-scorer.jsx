@@ -16831,7 +16831,7 @@ input, select { padding: 10px 14px; }
         let lgAdded = 0;
         if (Array.isArray(data.leagues)) {
           const byId = new Map(leagues.map(l => [String(l.id), l]));
-          data.leagues.map(sanitizeLeague).filter(Boolean).forEach(l => {
+          data.leagues.map(sanitizeLeague).filter(Boolean).map(l => ({ ...l, rules: { ...FACTORY_RULES, ...l.rules } })).forEach(l => {
             const cur = byId.get(String(l.id));
             // 同じリーグがあれば、対局数の多いほうを残す
             if (cur && (cur.games || []).length >= l.games.length) return;
