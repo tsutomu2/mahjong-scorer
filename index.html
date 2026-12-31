@@ -3813,6 +3813,12 @@ function MahjongScorer() {
       }
     }, "この案内はもう出しません")))));
   };
+  const miniTiles = (str, size = 19) => parseFigTiles(str).map(([l, s], i) => React.createElement(Tile, {
+    key: str + i,
+    label: l,
+    sub: s,
+    size: size
+  }));
   const FuHelpModal = () => React.createElement("div", {
     style: {
       position: "fixed",
@@ -4040,37 +4046,82 @@ function MahjongScorer() {
     }
   }, React.createElement("div", {
     style: {
-      marginBottom: 6
+      marginBottom: 8
+    }
+  }, React.createElement("div", null, React.createElement("span", {
+    style: {
+      fontWeight: 700
+    }
+  }, "両面（リャンメン）"), " = 0符"), React.createElement("div", {
+    style: {
+      display: "flex",
+      alignItems: "center",
+      gap: 3,
+      marginTop: 3
+    }
+  }, miniTiles("23m"), React.createElement("span", {
+    style: {
+      margin: "0 3px"
+    }
+  }, "で"), miniTiles("1m"), React.createElement("span", null, "と"), miniTiles("4m"), React.createElement("span", {
+    style: {
+      marginLeft: 3
+    }
+  }, "待ち"))), React.createElement("div", {
+    style: {
+      marginBottom: 8
     }
   }, React.createElement("span", {
     style: {
       fontWeight: 700
     }
-  }, "両面（リャンメン）"), " = 例: 🀈🀉 で 🀇と🀊待ち → 0符"), React.createElement("div", {
+  }, "シャンポン"), " = 2つの対子のどちらか待ち → 0符"), React.createElement("div", {
     style: {
-      marginBottom: 6
+      marginBottom: 8
     }
-  }, React.createElement("span", {
-    style: {
-      fontWeight: 700
-    }
-  }, "シャンポン"), " = 2つの対子で片方待ち → 0符"), React.createElement("div", {
-    style: {
-      marginBottom: 6
-    }
-  }, React.createElement("span", {
+  }, React.createElement("div", null, React.createElement("span", {
     style: {
       fontWeight: 700
     }
-  }, "カンチャン"), " = 例: 🀇🀉 で間の🀈待ち → +2符"), React.createElement("div", {
+  }, "カンチャン"), " = +2符"), React.createElement("div", {
     style: {
-      marginBottom: 6
+      display: "flex",
+      alignItems: "center",
+      gap: 3,
+      marginTop: 3
     }
-  }, React.createElement("span", {
+  }, miniTiles("13m"), React.createElement("span", {
+    style: {
+      margin: "0 3px"
+    }
+  }, "で間の"), miniTiles("2m"), React.createElement("span", {
+    style: {
+      marginLeft: 3
+    }
+  }, "待ち"))), React.createElement("div", {
+    style: {
+      marginBottom: 8
+    }
+  }, React.createElement("div", null, React.createElement("span", {
     style: {
       fontWeight: 700
     }
-  }, "ペンチャン"), " = 例: 🀇🀈 で端の🀉待ち → +2符"), React.createElement("div", null, React.createElement("span", {
+  }, "ペンチャン"), " = +2符"), React.createElement("div", {
+    style: {
+      display: "flex",
+      alignItems: "center",
+      gap: 3,
+      marginTop: 3
+    }
+  }, miniTiles("12m"), React.createElement("span", {
+    style: {
+      margin: "0 3px"
+    }
+  }, "で端の"), miniTiles("3m"), React.createElement("span", {
+    style: {
+      marginLeft: 3
+    }
+  }, "待ち"))), React.createElement("div", null, React.createElement("span", {
     style: {
       fontWeight: 700
     }

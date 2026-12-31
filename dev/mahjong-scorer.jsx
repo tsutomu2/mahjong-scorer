@@ -2650,6 +2650,8 @@ export default function MahjongScorer() {
     );
   };
 
+  // 文章の中に小さい牌を並べる（"23m" → 二萬三萬）
+  const miniTiles = (str, size = 19) => parseFigTiles(str).map(([l, s], i) => <Tile key={str + i} label={l} sub={s} size={size} />);
   const FuHelpModal = () => (
     <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(12,17,23,0.98)", zIndex: 200, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: 16, paddingTop: 'calc(env(safe-area-inset-top, 0px) + 16px)', paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 16px)', overflowY: "auto" }}>
       <div style={{ width: "100%", maxWidth: 400, paddingBottom: 40 }}>
@@ -2712,10 +2714,19 @@ export default function MahjongScorer() {
 
             <div style={{ fontWeight: 700, color: t.ac, marginBottom: 4 }}>待ち（マチ）</div>
             <div style={{ background: t.sf, borderRadius: 8, padding: 10, marginBottom: 12, fontSize: 12 }}>
-              <div style={{ marginBottom: 6 }}><span style={{ fontWeight: 700 }}>両面（リャンメン）</span> = 例: 🀈🀉 で 🀇と🀊待ち → 0符</div>
-              <div style={{ marginBottom: 6 }}><span style={{ fontWeight: 700 }}>シャンポン</span> = 2つの対子で片方待ち → 0符</div>
-              <div style={{ marginBottom: 6 }}><span style={{ fontWeight: 700 }}>カンチャン</span> = 例: 🀇🀉 で間の🀈待ち → +2符</div>
-              <div style={{ marginBottom: 6 }}><span style={{ fontWeight: 700 }}>ペンチャン</span> = 例: 🀇🀈 で端の🀉待ち → +2符</div>
+              <div style={{ marginBottom: 8 }}>
+                <div><span style={{ fontWeight: 700 }}>両面（リャンメン）</span> = 0符</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 3, marginTop: 3 }}>{miniTiles("23m")}<span style={{ margin: "0 3px" }}>で</span>{miniTiles("1m")}<span>と</span>{miniTiles("4m")}<span style={{ marginLeft: 3 }}>待ち</span></div>
+              </div>
+              <div style={{ marginBottom: 8 }}><span style={{ fontWeight: 700 }}>シャンポン</span> = 2つの対子のどちらか待ち → 0符</div>
+              <div style={{ marginBottom: 8 }}>
+                <div><span style={{ fontWeight: 700 }}>カンチャン</span> = +2符</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 3, marginTop: 3 }}>{miniTiles("13m")}<span style={{ margin: "0 3px" }}>で間の</span>{miniTiles("2m")}<span style={{ marginLeft: 3 }}>待ち</span></div>
+              </div>
+              <div style={{ marginBottom: 8 }}>
+                <div><span style={{ fontWeight: 700 }}>ペンチャン</span> = +2符</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 3, marginTop: 3 }}>{miniTiles("12m")}<span style={{ margin: "0 3px" }}>で端の</span>{miniTiles("3m")}<span style={{ marginLeft: 3 }}>待ち</span></div>
+              </div>
               <div><span style={{ fontWeight: 700 }}>タンキ</span> = 雀頭の1枚待ち → +2符</div>
             </div>
 
