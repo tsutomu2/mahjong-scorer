@@ -168,7 +168,7 @@ const APP_URL = () => {
       return location.origin + location.pathname.replace(/index\.html$/, "");
     }
   } catch {}
-  return "https://yamamototsu.github.io/mahjong-scorer/";
+  return "https://tsutomu2.github.io/mahjong-scorer/";
 };
 // 友達に送る中身。配布のしかたが変わっても、直すのはここだけ
 const SHARE_TITLE = "卓上ポンづけ｜麻雀スコアラー";
@@ -355,7 +355,7 @@ const RotateIcon = ({ size = 34 }) => (
 );
 
 // 問い合わせ先（Googleフォームができたら、ここと privacy.html の CONTACT_URL を差し替える）
-const CONTACT_URL = "https://github.com/yamamototsu/mahjong-scorer/issues";
+const CONTACT_URL = "https://github.com/tsutomu2/mahjong-scorer/issues";
 const CONTACT_LABEL = "問い合わせ・データ削除の依頼";
 
 // 換算の単位にお金の単位は使わない。賭けの道具に見えるとストアの決まりに触れるため、
