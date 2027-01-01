@@ -110,12 +110,18 @@ ReactDOM.render(React.createElement(AppGuard, null, React.createElement(MahjongS
 fs.writeFileSync(path.join(repo, 'index.html'), html);
 
 // ── オフライン用（Service Worker）──
-// index.html の中身から版を作り、sw.js の VERSION と EXTRA を書き替える。
+// index.html と絵の中身から版を作り、sw.js の VERSION と EXTRA を書き替える。
 // 版が変わると古い入れ物が捨てられ、新しい本体が取り直される
 const swPath = path.join(repo, 'sw.js');
 if (fs.existsSync(swPath)) {
   const crypto = require('crypto');
-  const ver = crypto.createHash('sha256').update(html).digest('hex').slice(0, 12);
+  // 絵やアイコンを差し替えただけでも版が変わるように、取っておくファイルの中身も混ぜる
+  const h = crypto.createHash('sha256').update(html);
+  for (const f of ['assets/intro.jpg', 'assets/table.jpg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'manifest.webmanifest']) {
+    const p = path.join(repo, f);
+    if (fs.existsSync(p)) h.update(fs.readFileSync(p));
+  }
+  const ver = h.digest('hex').slice(0, 12);
   // 本体が外から読み込むもの（React など）も、いっしょに取っておかないと開けない
   const extra = [...html.matchAll(/<script src="(https:\/\/[^"]+)"/g)].map(m => m[1]);
   const sw = fs.readFileSync(swPath, 'utf8')

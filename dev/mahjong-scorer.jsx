@@ -10442,7 +10442,9 @@ input, select { padding: 10px 14px; }
             }} />
             <div style={{
               position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
-              background: "linear-gradient(to bottom, rgba(5,8,11,0.85) 0%, rgba(5,8,11,0.30) 34%,"
+              // 横向きでは題字が写真の上に重なるので、全体をもう一段暗くする
+              background: isLandscape ? "linear-gradient(to bottom, rgba(5,8,11,0.88) 0%, rgba(5,8,11,0.62) 34%, rgba(5,8,11,0.66) 100%)"
+                : "linear-gradient(to bottom, rgba(5,8,11,0.85) 0%, rgba(5,8,11,0.30) 34%,"
                 + " rgba(5,8,11,0.24) 64%, rgba(5,8,11,0.70) 100%)",
             }} />
           </div>
