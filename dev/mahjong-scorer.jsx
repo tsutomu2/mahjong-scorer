@@ -1285,6 +1285,13 @@ function PhotoPick({ label, style, camera, onFile, children }) {
   );
 }
 
+// Claude の管理画面（キーを作る・前払いする）。置き場所が変わったら、ここを直す
+const CLAUDE_KEY_URL = "https://platform.claude.com/keys/api-keys";
+const CLAUDE_PAY_URL = "https://platform.claude.com/spending/billing";
+const OutLink = ({ href, style, children }) => <a href={href} target="_blank" rel="noopener noreferrer" style={{ display: "inline-block", fontWeight: 800, ...style }}>{children} ↗</a>;
+// 残高が足りないという案内には、前払いのページを開くリンクを添える
+const PayLink = ({ t, text }) => (text || "").includes(CLAUDE_ERROR.billing) ? <div><OutLink href={CLAUDE_PAY_URL} style={{ padding: "7px 0", color: t.ac }}>前払いのページを開く</OutLink></div> : null;
+
 // ── API キーの設定（この端末だけに保存） ──
 function ClaudeKeyPanel({ t, onSaved, invalid }) {
   const [conf, setConf] = useState(claudeConf());
@@ -1337,6 +1344,10 @@ function ClaudeKeyPanel({ t, onSaved, invalid }) {
         </>
       ) : (
         <>
+          <OutLink href={CLAUDE_KEY_URL} style={{
+            display: "flex", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 46, boxSizing: "border-box", padding: "8px 12px", marginBottom: 14, borderRadius: 11,
+            border: `1.5px solid ${t.ac}`, color: t.ac, fontSize: 15, lineHeight: 1.4, textDecoration: "none",
+          }}>キーを作るページを開く</OutLink>
           <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: t.dm, marginBottom: 6 }}>Claude の APIキー
             <input value={input} onChange={e => setInput(e.target.value)} placeholder="sk-ant-…" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="text" style={{
               display: "block", width: "100%", boxSizing: "border-box", marginTop: 6, padding: "12px 12px", borderRadius: 10, border: `1px solid ${t.bd}`,
@@ -1349,15 +1360,15 @@ function ClaudeKeyPanel({ t, onSaved, invalid }) {
           }}>{busy ? "確認しています…" : "保存して接続を確認"}</button>
         </>
       )}
-      {msg && <div role="status" style={{ fontSize: 13, lineHeight: 1.7, marginTop: 8, color: msg.ok ? t.gn : t.gd }}>{msg.text}</div>}
+      {msg && <div role="status" style={{ fontSize: 13, lineHeight: 1.7, marginTop: 8, color: msg.ok ? t.gn : t.gd }}>{msg.text}<PayLink t={t} text={msg.text} /></div>}
       <div style={{ ...note, marginTop: 10 }}>キーはこの端末の中だけに保存し、写真を読み取るときに Claude へ送ります。バックアップには入りません。ホーム画面のアイコンと Safari では保存場所が別なので、ふだん使うほうで入れてください</div>
       <button onClick={() => setHow(v => !v)} style={{ background: "none", border: "none", minHeight: 36, padding: "8px 0", color: t.ac, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>{how ? "キーの作り方を閉じる" : "キーの作り方"}</button>
       {how && (
         <ol style={{ ...note, margin: 0, paddingLeft: 20 }}>
-          <li>platform.claude.com を開いてサインインする</li>
-          <li>「Billing」の「Buy credits」で前払いする。「auto-reload」を入れなければ、買った分で止まります</li>
-          <li>「API keys」の「Create key」でキーを作り、コピーして上の欄に貼る</li>
-          <li>なくしたときは、「API keys」でそのキーを無効（Disable）にする</li>
+          <li><OutLink href={CLAUDE_PAY_URL} style={{ padding: "6px 0", color: t.ac }}>前払いのページ</OutLink>を開いてサインインし、「Buy credits」で前払いする。「auto-reload」を入れなければ、買った分で止まります</li>
+          <li><OutLink href={CLAUDE_KEY_URL} style={{ padding: "6px 0", color: t.ac }}>キーを作るページ</OutLink>で「Create key」を押す。別のつなぎ方をすすめられたら「Somewhere else」を選ぶ</li>
+          <li>できたキーをコピーして、{conf.key && !invalid ? "「キーを消す」を押してから出る欄" : "上の欄"}に貼る。全部見えるのは、このとき1回だけです</li>
+          <li>なくしたときは、キーを作るページでそのキーを無効（Disable）にして、新しく作る</li>
         </ol>
       )}
     </div>
@@ -1802,7 +1813,7 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
           </div>
         )}
         {note && !asking && !sub && !(readOK && route) && (
-          <div role="status" data-note style={{ fontSize: 13, lineHeight: 1.7, padding: "9px 11px", marginBottom: 10, borderRadius: 10, color: note.ok ? t.gn : t.gd, background: note.ok ? t.gnS : t.gdS, border: `1px solid ${(note.ok ? t.gn : t.gd)}55` }}>{note.text}</div>
+          <div role="status" data-note style={{ fontSize: 13, lineHeight: 1.7, padding: "9px 11px", marginBottom: 10, borderRadius: 10, color: note.ok ? t.gn : t.gd, background: note.ok ? t.gnS : t.gdS, border: `1px solid ${(note.ok ? t.gn : t.gd)}55` }}>{note.text}<PayLink t={t} text={note.text} /></div>
         )}
         {keyOpen && !asking && route === "key" && <div style={box}><ClaudeKeyPanel t={t} invalid={keyOpen === "bad"} onSaved={() => { setRoute(photoRoute()); setKeyOpen(null); setNote(null); }} /></div>}
         {/* 質問（1画面に1つ）。撮った写真は、この裏で読み取っている */}
@@ -2264,7 +2275,7 @@ function WaitInput({ t, renderTile, rules, game, who: whoFixed, start, reader, o
             )}
           </div>
         )}
-        {note && !readOK && <div role="status" data-note style={{ fontSize: 13, lineHeight: 1.7, padding: "9px 11px", marginBottom: 10, borderRadius: 10, color: t.gd, background: t.gdS, border: `1px solid ${t.gd}55` }}>{phrase(note.text)}</div>}
+        {note && !readOK && <div role="status" data-note style={{ fontSize: 13, lineHeight: 1.7, padding: "9px 11px", marginBottom: 10, borderRadius: 10, color: t.gd, background: t.gdS, border: `1px solid ${t.gd}55` }}>{phrase(note.text)}{!far && <PayLink t={t} text={note.text} />}</div>}
         {who === null && (photo || manual) && (
           <div data-ask="who" style={{ ...box, border: `1.5px solid ${t.ac}` }}>
             <div style={{ fontSize: 17, fontWeight: 900, marginBottom: 10 }}>だれの手牌？</div>
