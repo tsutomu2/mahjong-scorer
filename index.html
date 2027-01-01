@@ -1987,8 +1987,9 @@ const payLine = (pc, kiriage) => (han, fu, parent, tsumo) => {
   const r = calcScore(fu, han, parent, tsumo, kiriage, pc);
   if (!tsumo) return `${r.total.toLocaleString()}点`;
   if (parent || pc === 3) return `${r.each.toLocaleString()}点オール`;
-  return `${r.fromChild.toLocaleString()} / ${r.fromParent.toLocaleString()}点`;
+  return `子 ${r.fromChild.toLocaleString()} / 親 ${r.fromParent.toLocaleString()}点`;
 };
+const payerLine = (pc, parent, tsumo, loserName) => !tsumo ? `${loserName ? `${loserName}（ロンされた人）` : "ロンされた人"}が払う` : parent || pc === 3 ? `ほかの${pc - 1}人が、1人ずつ払う` : "ほかの子2人と親が、1人ずつ払う";
 const phrase = s => String(s || "").split("|").map((x, i) => React.createElement("span", {
   key: i,
   style: {
@@ -2024,6 +2025,32 @@ function PhotoPick({
     }
   }));
 }
+const CLAUDE_KEY_URL = "https://platform.claude.com/keys/api-keys";
+const CLAUDE_PAY_URL = "https://platform.claude.com/spending/billing";
+const OutLink = ({
+  href,
+  style,
+  children
+}) => React.createElement("a", {
+  href: href,
+  target: "_blank",
+  rel: "noopener noreferrer",
+  style: {
+    display: "inline-block",
+    fontWeight: 800,
+    ...style
+  }
+}, children, " ↗");
+const PayLink = ({
+  t,
+  text
+}) => (text || "").includes(CLAUDE_ERROR.billing) ? React.createElement("div", null, React.createElement(OutLink, {
+  href: CLAUDE_PAY_URL,
+  style: {
+    padding: "7px 0",
+    color: t.ac
+  }
+}, "前払いのページを開く")) : null;
 function ClaudeKeyPanel({
   t,
   onSaved,
@@ -2204,7 +2231,25 @@ function ClaudeKeyPanel({
       ...note,
       marginTop: 8
     }
-  }, "これまでの読み取り ", conf.n, "回・約$", (conf.usd || 0).toFixed((conf.usd || 0) < 0.1 ? 3 : 2), "（この端末での目安）")) : React.createElement(React.Fragment, null, React.createElement("label", {
+  }, "これまでの読み取り ", conf.n, "回・約$", (conf.usd || 0).toFixed((conf.usd || 0) < 0.1 ? 3 : 2), "（この端末での目安）")) : React.createElement(React.Fragment, null, React.createElement(OutLink, {
+    href: CLAUDE_KEY_URL,
+    style: {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      minHeight: 46,
+      boxSizing: "border-box",
+      padding: "8px 12px",
+      marginBottom: 14,
+      borderRadius: 11,
+      border: `1.5px solid ${t.ac}`,
+      color: t.ac,
+      fontSize: 15,
+      lineHeight: 1.4,
+      textDecoration: "none"
+    }
+  }, "キーを作るページを開く"), React.createElement("label", {
     style: {
       display: "block",
       fontSize: 12,
@@ -2257,7 +2302,10 @@ function ClaudeKeyPanel({
       marginTop: 8,
       color: msg.ok ? t.gn : t.gd
     }
-  }, msg.text), React.createElement("div", {
+  }, msg.text, React.createElement(PayLink, {
+    t: t,
+    text: msg.text
+  })), React.createElement("div", {
     style: {
       ...note,
       marginTop: 10
@@ -2280,7 +2328,19 @@ function ClaudeKeyPanel({
       margin: 0,
       paddingLeft: 20
     }
-  }, React.createElement("li", null, "platform.claude.com を開いてサインインする"), React.createElement("li", null, "「Billing」の「Buy credits」で前払いする。「auto-reload」を入れなければ、買った分で止まります"), React.createElement("li", null, "「API keys」の「Create key」でキーを作り、コピーして上の欄に貼る"), React.createElement("li", null, "なくしたときは、「API keys」でそのキーを無効（Disable）にする")));
+  }, React.createElement("li", null, React.createElement(OutLink, {
+    href: CLAUDE_PAY_URL,
+    style: {
+      padding: "6px 0",
+      color: t.ac
+    }
+  }, "前払いのページ"), "を開いてサインインし、「Buy credits」で前払いする。「auto-reload」を入れなければ、買った分で止まります"), React.createElement("li", null, React.createElement(OutLink, {
+    href: CLAUDE_KEY_URL,
+    style: {
+      padding: "6px 0",
+      color: t.ac
+    }
+  }, "キーを作るページ"), "で「Create key」を押す。別のつなぎ方をすすめられたら「Somewhere else」を選ぶ"), React.createElement("li", null, "できたキーをコピーして、", conf.key && !invalid ? "「キーを消す」を押してから出る欄" : "上の欄", "に貼る。全部見えるのは、このとき1回だけです"), React.createElement("li", null, "なくしたときは、キーを作るページでそのキーを無効（Disable）にして、新しく作る")));
 }
 const PhotoGuide = ({
   t,
@@ -3114,7 +3174,8 @@ function HandInput({
   const padTitle = !pad ? "" : pad.mode === "add" ? `追加する牌（あと${Math.max(0, need - tiles.length)}枚）` : pad.mode === "edit" ? "この牌を直す" : pad.mode === "kind" ? "どれをしましたか？" : pad.kind === "chi" ? "チーした3枚のうち、一番小さい牌" : `${KIND[pad.kind]}した牌`;
   const cur = pad && pad.mode === "edit" ? tiles[pad.i] : null;
   const windOf = i => "東南西北"[(i - game.dealer + pc) % pc];
-  const answerText = !answered ? "" : game ? `${windOf(who)} ${game.names[who]}・${tsumo ? "ツモ" : `${game.names[loser]} からロン`}` : `${parent ? "親" : "子"}・${tsumo ? "ツモ" : "ロン"}${pc === 3 ? "（三人麻雀）" : ""}`;
+  const subj = sub ? "あなた" : game && who !== null ? game.names[who] : "あがった人";
+  const answerText = !answered ? "" : game ? `あがった人 ${game.names[who]}${tsumo ? "（ツモ）" : `・ロンされた人 ${game.names[loser]}`}` : `${parent ? "親" : "子"}の${tsumo ? "ツモ" : "ロン"}${pc === 3 ? "（三人麻雀）" : ""}`;
   const readOK = !!(photo && !reading && note && note.ok);
   const canTenho = tsumo === true && parent !== null && nakiA === false && riichiA === false,
     tenhoName = parent ? "天和" : "地和";
@@ -3132,10 +3193,10 @@ function HandInput({
     tenho: tenhoName
   }[spec], dora > 0 && `ドラ${dora}`].filter(Boolean);
   const answerOf = {
-    who: game ? who === null ? "" : `${windOf(who)} ${game.names[who]}` : par === null ? "" : `${par ? "親" : "子"}${pc === 3 ? "・三人麻雀" : ""}`,
-    naki: nakiA ? "鳴きあり" : "鳴きなし",
-    riichi: riichiA ? "リーチ" : "リーチなし",
-    how: how === null ? "" : tsumo ? "ツモ" : game ? `${game.names[loser]} からロン` : "ロン",
+    who: game ? who === null ? "" : `${windOf(who)} ${game.names[who]} があがった` : par === null ? "" : `${par ? "親" : "子"}があがった${pc === 3 ? "・三人麻雀" : ""}`,
+    naki: nakiA ? "鳴いた" : "鳴いていない",
+    riichi: riichiA ? "リーチした" : "リーチしていない",
+    how: how === null ? "" : tsumo ? "ツモ" : game ? `${game.names[loser]} がロンされた` : "ロン",
     yaku: picked.join("・") || "ほかの役・ドラなし"
   };
   const showWinds = !game && all.some(id => id >= 27 && id <= 30);
@@ -3157,7 +3218,7 @@ function HandInput({
       border: `2px solid ${on ? t.ac : t.bd}`,
       background: on ? t.acS : t.sf,
       color: t.tx,
-      fontSize: 17,
+      fontSize: tight && label.length > 5 ? 15 : 17,
       fontWeight: 800,
       lineHeight: 1.35,
       cursor: "pointer"
@@ -3466,7 +3527,10 @@ function HandInput({
       background: note.ok ? t.gnS : t.gdS,
       border: `1px solid ${note.ok ? t.gn : t.gd}55`
     }
-  }, note.text), keyOpen && !asking && route === "key" && React.createElement("div", {
+  }, note.text, React.createElement(PayLink, {
+    t: t,
+    text: note.text
+  })), keyOpen && !asking && route === "key" && React.createElement("div", {
     style: box
   }, React.createElement(ClaudeKeyPanel, {
     t: t,
@@ -3544,13 +3608,13 @@ function HandInput({
       marginBottom: 4,
       textWrap: "balance"
     }
-  }, {
-    who: game ? "だれがあがった？" : "親？ 子？",
-    naki: "鳴いた？",
-    riichi: "リーチした？",
-    how: "ツモ？ ロン？",
-    yaku: "写真ではわからない役とドラ"
-  }[q]), React.createElement("div", {
+  }, phrase({
+    who: game ? "あがった人は、|だれですか？" : "あがった人は、|親ですか？ 子ですか？",
+    naki: `${subj}は、|鳴きましたか？`,
+    riichi: `${subj}は、|リーチしましたか？`,
+    how: `${subj}は、|どうやってあがりましたか？`,
+    yaku: "写真ではわからない|役とドラ"
+  }[q])), React.createElement("div", {
     style: {
       fontSize: 13,
       color: t.dm,
@@ -3558,13 +3622,13 @@ function HandInput({
       marginBottom: 12,
       minHeight: 21
     }
-  }, {
-    who: "",
-    naki: "暗カンだけのときは「なし」",
+  }, phrase({
+    who: game ? "" : "東の席の人が親、|ほかの人は子です",
+    naki: "ポン・チー・カンのこと。|暗カンだけなら「鳴いていない」",
     riichi: "",
     how: "",
-    yaku: "あてはまるものだけ押す"
-  }[q]), q === "who" && (game ? React.createElement(React.Fragment, null, React.createElement("div", {
+    yaku: `${subj}に|あてはまるものだけ押す`
+  }[q])), q === "who" && (game ? React.createElement(React.Fragment, null, React.createElement("div", {
     style: qGrid
   }, game.names.map((n, i) => qBtn(who === i, n, () => answerWho(i), windOf(i) + (i === game.dealer ? "（親）" : "")))), onWait && photo && React.createElement("button", {
     "data-towait": true,
@@ -3579,7 +3643,7 @@ function HandInput({
     }
   }, "アガリではなく、リーチの待ちを調べる")) : React.createElement(React.Fragment, null, React.createElement("div", {
     style: qGrid
-  }, [["親", true], ["子", false]].map(([l, v]) => qBtn(par === v, l, () => answerWho(v)))), React.createElement("div", {
+  }, [["親があがった", true], ["子があがった", false]].map(([l, v]) => qBtn(par === v, l, () => answerWho(v), v ? "東の席" : pc === 3 ? "南・西の席" : "南・西・北の席"))), React.createElement("div", {
     style: {
       ...lab,
       marginTop: 16
@@ -3596,19 +3660,22 @@ function HandInput({
     flex: "1 1 0"
   }))))), q === "naki" && React.createElement("div", {
     style: qGrid
-  }, [["なし", false], ["あり", true]].map(([l, v]) => qBtn(naki === v, l, () => answerNaki(v)))), q === "riichi" && React.createElement("div", {
+  }, [["鳴いていない", false], ["鳴いた", true]].map(([l, v]) => qBtn(naki === v, l, () => answerNaki(v)))), q === "riichi" && React.createElement("div", {
     style: qGrid
-  }, [["なし", false], ["あり", true]].map(([l, v]) => qBtn(riichi === v, l, () => answerRiichi(v)))), q === "how" && React.createElement(React.Fragment, null, React.createElement("div", {
+  }, [["していない", false], ["リーチした", true]].map(([l, v]) => qBtn(riichi === v, l, () => answerRiichi(v)))), q === "how" && React.createElement(React.Fragment, null, React.createElement("div", {
     style: {
       ...qGrid,
       gridTemplateColumns: game ? "minmax(0, 1fr)" : qGrid.gridTemplateColumns
     }
-  }, qBtn(how === "tsumo", "ツモ", () => answerHow("tsumo")), !game && qBtn(how === "ron", "ロン", () => answerHow("ron"))), game && React.createElement(React.Fragment, null, React.createElement("div", {
+  }, qBtn(how === "tsumo", "ツモ", () => answerHow("tsumo"), game ? "自分で引いた牌であがった" : "自分で引いた牌"), !game && qBtn(how === "ron", "ロン", () => answerHow("ron"), "人が捨てた牌")), game && React.createElement(React.Fragment, null, React.createElement("div", {
     style: {
-      ...lab,
-      marginTop: 14
+      marginTop: 16,
+      marginBottom: 7,
+      fontSize: 13,
+      fontWeight: 800,
+      lineHeight: 1.6
     }
-  }, "ロン（だれから？）"), React.createElement("div", {
+  }, phrase("ロンなら、|ロンされた人（牌を捨てた人）を押す")), React.createElement("div", {
     style: {
       display: "grid",
       gridTemplateColumns: `repeat(${pc - 1}, minmax(0, 1fr))`,
@@ -4029,7 +4096,7 @@ function HandInput({
     }
   }, React.createElement("div", {
     style: lab
-  }, "場"), React.createElement("div", {
+  }, "場の風"), React.createElement("div", {
     style: {
       display: "flex",
       gap: 6
@@ -4039,7 +4106,7 @@ function HandInput({
       ...lab,
       marginTop: 10
     }
-  }, "自分の風"), React.createElement("div", {
+  }, "あがった人の風"), React.createElement("div", {
     style: {
       display: "flex",
       gap: 6
@@ -4265,6 +4332,15 @@ function HandInput({
       textAlign: "right"
     }
   }, payText(han, han >= 5 ? 30 : fu, parent, tsumo))), React.createElement("div", {
+    "data-payer": true,
+    style: {
+      fontSize: 13,
+      fontWeight: 700,
+      lineHeight: 1.5,
+      textAlign: "right",
+      textWrap: "balance"
+    }
+  }, payerLine(pc, parent, tsumo, game && loser !== null ? game.names[loser] : null)), React.createElement("div", {
     style: {
       display: "flex",
       alignItems: "center",
@@ -5082,7 +5158,10 @@ function WaitInput({
       background: t.gdS,
       border: `1px solid ${t.gd}55`
     }
-  }, phrase(note.text)), who === null && (photo || manual) && React.createElement("div", {
+  }, phrase(note.text), !far && React.createElement(PayLink, {
+    t: t,
+    text: note.text
+  })), who === null && (photo || manual) && React.createElement("div", {
     "data-ask": "who",
     style: {
       ...box,
@@ -5094,7 +5173,7 @@ function WaitInput({
       fontWeight: 900,
       marginBottom: 10
     }
-  }, "だれの手牌？"), React.createElement("div", {
+  }, "だれの手牌ですか？"), React.createElement("div", {
     style: {
       display: "grid",
       gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
@@ -8692,6 +8771,16 @@ function MahjongApp() {
     textAlign: "center",
     transition: "all 0.12s"
   });
+  const bigSub = s => React.createElement("span", {
+    style: {
+      display: "block",
+      fontSize: 12,
+      fontWeight: 700,
+      lineHeight: 1.5,
+      marginTop: 3,
+      whiteSpace: "nowrap"
+    }
+  }, s);
   const numBtn = on => ({
     height: 62,
     padding: "0 2px",
@@ -8854,7 +8943,7 @@ function MahjongApp() {
         padding: 0
       },
       onClick: () => setOpen(false)
-    }, "✕")), item("流局したときの親", React.createElement(React.Fragment, null, "誰もアガらずに流局したとき、親を続けるかどうかです。", React.createElement("br", null), React.createElement("b", null, "あがり連荘"), "＝流局したら必ず親が流れる（一般的）。", React.createElement("br", null), React.createElement("b", null, "テンパイ連荘"), "＝親がテンパイしていれば続行。", React.createElement("br", null), React.createElement("b", null, "無条件連荘"), "＝ノーテンでも親が続く。", React.createElement("br", null), "どのルールでもノーテン罰符3,000点のやりとりと本場の加算は行われます。")), item("複数人が同時にロン", React.createElement(React.Fragment, null, "1つの捨て牌に2人以上がロンを宣言したときの扱いです。", React.createElement("br", null), React.createElement("b", null, "頭ハネ"), "＝放銃者に近い1人だけがアガリ。", React.createElement("br", null), React.createElement("b", null, "ダブロン"), "＝2人まで、", React.createElement("b", null, "トリプルロン"), "＝3人まで同時に成立。", React.createElement("br", null), "複数で成立する場合、本場と供託は放銃者から反時計回りに最も近い人が受け取ります。")), item("食いタン", React.createElement(React.Fragment, null, "鳴いた状態のタンヤオを認めるかどうかです。認めないルールでは、鳴くと役なしになる場面が増えるため打ち方が大きく変わります。")), item("後付け", React.createElement(React.Fragment, null, "鳴いた時点で役がなくても、アガリの瞬間（ロン・ツモの牌が入った時点）に役が確定していればアガリを認めるかどうかです。役牌をあとからポンして役を付ける「役牌バック」や、役の付く側の牌でだけアガれる「片アガリ」がこれにあたります。認めないルール（先付け）では、鳴いた時点で役が確定している必要があります。")), item("切り上げ満貫", React.createElement(React.Fragment, null, "4翻30符（子7,700・親11,600）と3翻60符を、満貫として扱うルールです。ONにすると子8,000・親12,000になります。")), item("ダブル役満", React.createElement(React.Fragment, null, "大三元＋字一色のように役満が複合したとき、2倍（子64,000・親96,000）・3倍で計算するルールです。OFFでは複合してもシングル役満（子32,000・親48,000）です。「役を選んで計算する」から役満を複数選ぶと適用されます。")), item("オーラスは親トップで終了", React.createElement(React.Fragment, null, "最終局で親がトップの状態でアガる、またはテンパイで流局したときに、そこで対局を終える設定です（アガリやめ・テンパイやめ）。OFFにすると親がトップでも連荘を続けます。")), item("トビで終了", React.createElement(React.Fragment, null, "誰かの持ち点が0未満になった時点で対局を終える設定です。ハコ下・ドボンとも呼びます。OFFにするとマイナスのまま最後まで打ち切ります。")), item("持ち点・返し点", React.createElement(React.Fragment, null, "持ち点は開始時の点数、返し点は精算の基準です。差額の合計がオカとしてトップに渡ります。持ち点と返し点が同じならオカは発生しません。")), React.createElement("div", {
+    }, "✕")), item("流局したときの親", React.createElement(React.Fragment, null, "誰もアガらずに流局したとき、親を続けるかどうかです。", React.createElement("br", null), React.createElement("b", null, "あがり連荘"), "＝流局したら必ず親が流れる（一般的）。", React.createElement("br", null), React.createElement("b", null, "テンパイ連荘"), "＝親がテンパイしていれば続行。", React.createElement("br", null), React.createElement("b", null, "無条件連荘"), "＝ノーテンでも親が続く。", React.createElement("br", null), "どのルールでもノーテン罰符3,000点のやりとりと本場の加算は行われます。")), item("複数人が同時にロン", React.createElement(React.Fragment, null, "1つの捨て牌に2人以上がロンを宣言したときの扱いです。", React.createElement("br", null), React.createElement("b", null, "頭ハネ"), "＝ロンされた人に近い1人だけがアガリ。", React.createElement("br", null), React.createElement("b", null, "ダブロン"), "＝2人まで、", React.createElement("b", null, "トリプルロン"), "＝3人まで同時に成立。", React.createElement("br", null), "複数で成立する場合、本場と供託は、ロンされた人から反時計回りに最も近い人が受け取ります。")), item("食いタン", React.createElement(React.Fragment, null, "鳴いた状態のタンヤオを認めるかどうかです。認めないルールでは、鳴くと役なしになる場面が増えるため打ち方が大きく変わります。")), item("後付け", React.createElement(React.Fragment, null, "鳴いた時点で役がなくても、アガリの瞬間（ロン・ツモの牌が入った時点）に役が確定していればアガリを認めるかどうかです。役牌をあとからポンして役を付ける「役牌バック」や、役の付く側の牌でだけアガれる「片アガリ」がこれにあたります。認めないルール（先付け）では、鳴いた時点で役が確定している必要があります。")), item("切り上げ満貫", React.createElement(React.Fragment, null, "4翻30符（子7,700・親11,600）と3翻60符を、満貫として扱うルールです。ONにすると子8,000・親12,000になります。")), item("ダブル役満", React.createElement(React.Fragment, null, "大三元＋字一色のように役満が複合したとき、2倍（子64,000・親96,000）・3倍で計算するルールです。OFFでは複合してもシングル役満（子32,000・親48,000）です。「役を選んで計算する」から役満を複数選ぶと適用されます。")), item("オーラスは親トップで終了", React.createElement(React.Fragment, null, "最終局で親がトップの状態でアガる、またはテンパイで流局したときに、そこで対局を終える設定です（アガリやめ・テンパイやめ）。OFFにすると親がトップでも連荘を続けます。")), item("トビで終了", React.createElement(React.Fragment, null, "誰かの持ち点が0未満になった時点で対局を終える設定です。ハコ下・ドボンとも呼びます。OFFにするとマイナスのまま最後まで打ち切ります。")), item("持ち点・返し点", React.createElement(React.Fragment, null, "持ち点は開始時の点数、返し点は精算の基準です。差額の合計がオカとしてトップに渡ります。持ち点と返し点が同じならオカは発生しません。")), React.createElement("div", {
       style: {
         fontSize: 11,
         color: t.dm,
@@ -12053,7 +12142,7 @@ function MahjongApp() {
         color: t.dm,
         marginBottom: 10
       }
-    }, han >= 13 ? getLimitName(han) : han >= 5 ? `${han}翻` : `${han}翻 ${fu}符`, " / ", tsumo ? "ツモ" : "ロン", " / ", parent ? "親" : "子");
+    }, parent ? "親" : "子", "の", tsumo ? "ツモ" : "ロン", "・", han >= 13 ? getLimitName(han) : han >= 5 ? `${han}翻` : `${han}翻 ${fu}符`);
     const limitBadge = limit && React.createElement("div", {
       style: {
         display: "inline-block",
@@ -12078,11 +12167,11 @@ function MahjongApp() {
       const payers = nPC - 1;
       const hbEach = hbAdd > 0 ? tsumo ? Math.round(hbAdd / payers) : hbAdd : 0;
       const groups = tsumo ? evenTsumo ? [{
-        lb: "全員から",
+        lb: `ほかの${payers}人から`,
         each: eachAmt(),
         n: payers
       }] : [{
-        lb: "子から",
+        lb: "ほかの子から",
         each: result.fromChild,
         n: nPC - 2
       }, {
@@ -12090,7 +12179,7 @@ function MahjongApp() {
         each: result.fromParent,
         n: 1
       }] : [{
-        lb: loserName ? `${loserName}から` : "放銃者から",
+        lb: loserName ? `${loserName}（ロンされた人）から` : "ロンされた人から",
         each: result.total,
         n: 1
       }];
@@ -12139,7 +12228,7 @@ function MahjongApp() {
           textOverflow: "ellipsis",
           maxWidth: "100%"
         }
-      }, winnerName, " ", tsumo ? "ツモ" : `← ${loserName}`), React.createElement("div", {
+      }, winnerName, " の", tsumo ? "ツモ" : "ロン"), React.createElement("div", {
         style: {
           display: "flex",
           alignItems: "baseline",
@@ -12259,9 +12348,10 @@ function MahjongApp() {
       style: {
         fontSize: 18,
         color: t.gd,
-        fontWeight: 800
+        fontWeight: 800,
+        whiteSpace: "nowrap"
       }
-    }, "全員から"), React.createElement("span", {
+    }, "ほかの", nPC - 1, "人から"), React.createElement("span", {
       style: {
         fontSize: 34,
         fontWeight: 900,
@@ -12377,7 +12467,7 @@ function MahjongApp() {
         marginTop: 8,
         fontWeight: 600
       }
-    }, "放銃者から受け取る")), extra);
+    }, "ロンされた人が払う")), extra);
   };
   const body = {
     padding: "18px 20px 36px",
@@ -12799,8 +12889,8 @@ input, select { padding: 10px 14px; }
     kanji: "頭跳ね",
     yomi: "アタマハネ",
     cat: "アガリ",
-    desc: "複数人が同時にロンしたとき、放銃者に近い1人だけがアガリになるルール",
-    detail: "1つの捨て牌に複数人がロンを宣言したとき、放銃者から反時計回りに最も近い1人だけをアガリとするルールです。残りの人のアガリは無効になります。ダブロンを認めるルールでは全員がアガれますが、本場と供託は頭ハネ順の先頭が受け取ります。",
+    desc: "複数人が同時にロンしたとき、ロンされた人に近い1人だけがアガリになるルール",
+    detail: "1つの捨て牌に複数人がロンを宣言したとき、ロンされた人から反時計回りに最も近い1人だけをアガリとするルールです。残りの人のアガリは無効になります。ダブロンを認めるルールでは全員がアガれますが、本場と供託は頭ハネ順の先頭が受け取ります。",
     abbr: "「アタマハネ」。「頭ハネ」と書くことが多いです。"
   }, {
     kanji: "振聴",
@@ -12839,7 +12929,7 @@ input, select { padding: 10px 14px; }
     yomi: "ダブロン",
     cat: "アガリ",
     desc: "1つの捨て牌に2人が同時にロンすること。認めるかはルール次第",
-    detail: "1つの捨て牌に2人が同時にロンすることです。認めるかどうかはルール次第で、認めない場合は頭ハネになります。認める場合、放銃者は2人分をまとめて支払い、本場と供託は放銃者に近いほうが受け取ります。"
+    detail: "1つの捨て牌に2人が同時にロンすることです。認めるかどうかはルール次第で、認めない場合は頭ハネになります。認める場合、ロンされた人は2人分をまとめて支払い、本場と供託はロンされた人に近いほうが受け取ります。"
   }, {
     kanji: "符",
     yomi: "フ",
@@ -13612,19 +13702,19 @@ input, select { padding: 10px 14px; }
     const r = calcScore(fu, han, isParent, isTsumo, false);
     if (!isTsumo) return {
       kind: "single",
-      label: "放銃者から",
+      label: "ロンされた人が払うのは",
       value: r.total,
       text: r.total.toLocaleString()
     };
     if (isParent) return {
       kind: "single",
-      label: "各家から",
+      label: "ほかの人が1人ずつ払うのは",
       value: r.each,
       text: r.each.toLocaleString()
     };
     return {
       kind: "pair",
-      label: "子から / 親から",
+      label: "子が払う点 / 親が払う点は",
       child: r.fromChild,
       parent: r.fromParent,
       text: `${r.fromChild.toLocaleString()} / ${r.fromParent.toLocaleString()}`
@@ -16501,7 +16591,7 @@ input, select { padding: 10px 14px; }
         color: !tableParent ? t.ac : t.dm
       },
       onClick: () => setTableParent(false)
-    }, "子"), React.createElement("button", {
+    }, "子があがる"), React.createElement("button", {
       style: {
         flex: 1,
         padding: "10px",
@@ -16514,7 +16604,7 @@ input, select { padding: 10px 14px; }
         color: tableParent ? t.gd : t.dm
       },
       onClick: () => setTableParent(true)
-    }, "親")), React.createElement("div", {
+    }, "親があがる")), React.createElement("div", {
       style: {
         display: "flex",
         gap: 6,
@@ -16567,7 +16657,7 @@ input, select { padding: 10px 14px; }
         marginBottom: 8,
         textAlign: "center"
       }
-    }, tableTsumo ? tableParent ? "∀ = 全員から（オール）" : "子から / 親から" : "放銃者から受け取る点数"), React.createElement("div", {
+    }, tableTsumo ? tableParent ? "∀ = ほかの人が1人ずつ払う点数（オール）" : "左＝子が払う点数 / 右＝親が払う点数" : "ロンされた人が払う点数"), React.createElement("div", {
       style: {
         ...card,
         padding: 10,
@@ -18925,7 +19015,7 @@ input, select { padding: 10px 14px; }
       const spV = rs.startPoints ?? 25000;
       const okaPt = (Math.max(spV, rs.returnPoints ?? 30000) - spV) * PC / 1000;
       return okaPt > 0 ? `オカ ${okaPt}pt がトップへ` : "オカなし";
-    })()), row("ウマ（順位点）", umaLabel), row("流局したときの親", renchan, renchanHint), row("オーラス", rs.orasYame !== false ? "親トップで終了" : "やめなし", rs.orasYame !== false ? "アガリやめ・テンパイやめ" : "親がトップでも続行"), row("複数人が同時にロン", mr, rs.multiRon === "atamahane" ? "アガれるのは1人だけ" : "本場と供託は放銃者に近い人へ"), row("食いタン", rs.kuitan ? "あり" : "なし"), row("後付け", rs.atozuke ? "あり" : "なし"), row("切り上げ満貫", rs.kiriage ? "あり" : "なし", rs.kiriage ? "4翻30符・3翻60符を満貫扱い" : null), row("ダブル役満", rs.doubleYakuman ? "あり" : "なし", rs.doubleYakuman ? "役満の複合を2倍・3倍で計算" : null), row("数え役満", rs.kazoeYakuman !== false ? "あり" : "なし", rs.kazoeYakuman !== false ? "13翻以上は役満として計算" : "11翻以上でも三倍満どまり"), row("トビで終了", rs.tobiEnd !== false ? "あり" : "なし"), row("本場", `1本 = ${HU().toLocaleString()}点`, `ツモのときは他家が ${Math.floor(HU() / (PC - 1)).toLocaleString()}点ずつ負担`), row("ノーテン罰符", "場で3,000点", "ノーテンの人が払い、テンパイの人で分け合います"), row("チョンボ", rs.chomboCalc !== false ? "罰符あり" : "記録のみ", rs.chomboCalc !== false ? `親: 子に${(rs.chomboOya ?? 4000).toLocaleString()}ずつ ／ 子: 親に${(rs.chomboKoOya ?? 4000).toLocaleString()}・子に${(rs.chomboKoKo ?? 2000).toLocaleString()}。局はやり直し` : "点数は動かさず記録だけ残します。局はやり直し"), row("ポイント換算", rs.rate > 0 ? `1点 = ${RATE_LABEL(rs.rate)} ${rateUnit}` : "なし", rs.rate > 0 ? `10,000点なら ${GOLD_LABEL(GOLD(10, rs.rate))} ${rateUnit}` : null)) : (() => {
+    })()), row("ウマ（順位点）", umaLabel), row("流局したときの親", renchan, renchanHint), row("オーラス", rs.orasYame !== false ? "親トップで終了" : "やめなし", rs.orasYame !== false ? "アガリやめ・テンパイやめ" : "親がトップでも続行"), row("複数人が同時にロン", mr, rs.multiRon === "atamahane" ? "アガれるのは1人だけ" : "本場と供託は、ロンされた人に近い人へ"), row("食いタン", rs.kuitan ? "あり" : "なし"), row("後付け", rs.atozuke ? "あり" : "なし"), row("切り上げ満貫", rs.kiriage ? "あり" : "なし", rs.kiriage ? "4翻30符・3翻60符を満貫扱い" : null), row("ダブル役満", rs.doubleYakuman ? "あり" : "なし", rs.doubleYakuman ? "役満の複合を2倍・3倍で計算" : null), row("数え役満", rs.kazoeYakuman !== false ? "あり" : "なし", rs.kazoeYakuman !== false ? "13翻以上は役満として計算" : "11翻以上でも三倍満どまり"), row("トビで終了", rs.tobiEnd !== false ? "あり" : "なし"), row("本場", `1本 = ${HU().toLocaleString()}点`, `ツモのときは、ほかの人が ${Math.floor(HU() / (PC - 1)).toLocaleString()}点ずつ払います`), row("ノーテン罰符", "場で3,000点", "ノーテンの人が払い、テンパイの人で分け合います"), row("チョンボ", rs.chomboCalc !== false ? "罰符あり" : "記録のみ", rs.chomboCalc !== false ? `親がしたら、ほかの人に${(rs.chomboOya ?? 4000).toLocaleString()}ずつ払う。子がしたら、親に${(rs.chomboKoOya ?? 4000).toLocaleString()}・ほかの子に${(rs.chomboKoKo ?? 2000).toLocaleString()}ずつ払う。局はやり直し` : "点数は動かさず記録だけ残します。局はやり直し"), row("ポイント換算", rs.rate > 0 ? `1点 = ${RATE_LABEL(rs.rate)} ${rateUnit}` : "なし", rs.rate > 0 ? `10,000点なら ${GOLD_LABEL(GOLD(10, rs.rate))} ${rateUnit}` : null)) : (() => {
       const seg = (opts, cur, onPick) => React.createElement("div", {
         style: {
           display: "flex",
@@ -22280,7 +22370,7 @@ input, select { padding: 10px 14px; }
         color: t.dm,
         marginBottom: 8
       }
-    }, "チョンボ罰符の既定額（1,000点刻み）"), [["chomboOya", "親のチョンボ → 子に", 4000, 3], ["chomboKoOya", "子のチョンボ → 親に", 4000, 1], ["chomboKoKo", "子のチョンボ → 子に", 2000, 2]].map(([key, label, def, mult]) => {
+    }, "チョンボ罰符の既定額（1,000点刻み）"), [["chomboOya", "親がしたら、ほかの人に払う", 4000, 3], ["chomboKoOya", "子がしたら、親に払う", 4000, 1], ["chomboKoKo", "子がしたら、ほかの子に払う", 2000, 2]].map(([key, label, def, mult]) => {
       const cur = draftRules[key] ?? def;
       return React.createElement("div", {
         key: key,
@@ -24819,7 +24909,7 @@ input, select { padding: 10px 14px; }
           gap: 6,
           marginTop: 4
         }
-      }, [["子がロン", "基本点 × 4", "放銃者が全額"], ["親がロン", "基本点 × 6", "放銃者が全額"], ["子がツモ", "子は ×1 / 親は ×2", "3人から集める"], ["親がツモ", "各家 ×2", "3人が同額"]].map(([who, f, note]) => React.createElement("div", {
+      }, [["子がロン", "基本点 × 4", "ロンされた人が全額"], ["親がロン", "基本点 × 6", "ロンされた人が全額"], ["子がツモ", "子は ×1 / 親は ×2", "3人から集める"], ["親がツモ", "1人ずつ ×2", "3人が同額"]].map(([who, f, note]) => React.createElement("div", {
         key: who,
         style: {
           display: "flex",
@@ -25423,7 +25513,7 @@ input, select { padding: 10px 14px; }
           color: t.dm,
           lineHeight: 1.9
         }
-      }, React.createElement("div", null, "・ロン → 放銃者が払う合計点"), React.createElement("div", null, "・親のツモ → 各家が払う点数"), React.createElement("div", null, "・子のツモ → 子から / 親から の2つ"))), React.createElement("button", {
+      }, React.createElement("div", null, "・ロン → ロンされた人が払う合計点"), React.createElement("div", null, "・親のツモ → ほかの人が1人ずつ払う点数"), React.createElement("div", null, "・子のツモ → 子が払う点数 / 親が払う点数 の2つ"))), React.createElement("button", {
         style: {
           ...actionBtn(),
           marginTop: 16
@@ -26283,7 +26373,7 @@ input, select { padding: 10px 14px; }
     }
   }, "または順に選ぶ"), React.createElement("div", {
     style: question
-  }, "あがり方は？"), React.createElement("div", {
+  }, "どうやってあがりましたか？"), React.createElement("div", {
     style: {
       display: "flex",
       gap: 10,
@@ -26295,13 +26385,13 @@ input, select { padding: 10px 14px; }
       setCTsumo(true);
       setCalcStep(1);
     }
-  }, "ツモ"), React.createElement("button", {
+  }, "ツモ", bigSub("自分で引いた牌")), React.createElement("button", {
     style: bigBtn(t.rd, t.rdS),
     onClick: () => {
       setCTsumo(false);
       setCalcStep(1);
     }
-  }, "ロン"))), calcStep === 1 && React.createElement("div", {
+  }, "ロン", bigSub("人が捨てた牌")))), calcStep === 1 && React.createElement("div", {
     style: card
   }, React.createElement(Back, {
     onClick: () => setCalcStep(0)
@@ -26310,7 +26400,7 @@ input, select { padding: 10px 14px; }
     cur: 1
   }), React.createElement("div", {
     style: question
-  }, "あがった人は？"), React.createElement("div", {
+  }, phrase("あがった人は、|親ですか？ 子ですか？")), React.createElement("div", {
     style: {
       display: "flex",
       gap: 10,
@@ -26322,13 +26412,13 @@ input, select { padding: 10px 14px; }
       setCParent(true);
       setCalcStep(2);
     }
-  }, "親"), React.createElement("button", {
+  }, "親", bigSub("東の席")), React.createElement("button", {
     style: bigBtn(t.ac, t.acS),
     onClick: () => {
       setCParent(false);
       setCalcStep(2);
     }
-  }, "子"))), calcStep === 2 && React.createElement("div", {
+  }, "子", bigSub(calcPC === 3 ? "南・西の席" : "南・西・北の席")))), calcStep === 2 && React.createElement("div", {
     style: card
   }, yakuPickerOpen ? (YakuPicker({
     isTsumo: cTsumo,
@@ -27287,7 +27377,7 @@ input, select { padding: 10px 14px; }
   }, "1つの捨て牌に2人以上がロンを宣言したときの扱い"), [{
     key: "atamahane",
     label: "頭ハネ（アタマハネ）",
-    desc: "放銃者に近い1人だけがアガリ。他は無効"
+    desc: "ロンされた人に近い1人だけがアガリ。他は無効"
   }, {
     key: "double",
     label: "ダブロンあり",
@@ -27363,7 +27453,7 @@ input, select { padding: 10px 14px; }
       lineHeight: 1.7,
       marginTop: 2
     }
-  }, "※ 本場と供託は、放銃者から反時計回りに最も近い人が受け取ります")), React.createElement("div", {
+  }, "※ 本場と供託は、ロンされた人から反時計回りに最も近い人が受け取ります")), React.createElement("div", {
     style: {
       marginBottom: 8,
       marginTop: 16
@@ -28694,9 +28784,10 @@ input, select { padding: 10px 14px; }
             fontWeight: 900,
             color: dim ? "rgba(255,255,255,0.75)" : t.rd,
             lineHeight: 1.2,
-            flexShrink: 0
+            flexShrink: 0,
+            whiteSpace: "nowrap"
           }
-        }, "ロン"), React.createElement("div", {
+        }, "ロンされた"), React.createElement("div", {
           style: {
             fontSize: nameFont(players[i], 4.1),
             fontWeight: 700,
@@ -28717,7 +28808,7 @@ input, select { padding: 10px 14px; }
             flexShrink: 0,
             whiteSpace: "nowrap"
           }
-        }, sel ? "✓ 選択中" : "から出アガリ"));
+        }, sel ? "✓ 選択中" : "牌を捨てた人"));
       })()) : isWallTarget ? React.createElement("div", {
         style: {
           display: "flex",
@@ -29030,14 +29121,14 @@ input, select { padding: 10px 14px; }
         border: `1px solid ${t.bd}`,
         background: t.sf
       }
-    }, multiRonMax >= 3 ? "トリプルロン" : multiRonMax === 2 ? "ダブロン" : "頭ハネ")) : React.createElement("span", null, ronPick.length >= 2 ? "② ホウジュウした人をタップ" : "② ツモ、またはホウジュウした人をタップ")), tmWinStep === "how" && ronPick.length >= 2 && React.createElement("div", {
+    }, multiRonMax >= 3 ? "トリプルロン" : multiRonMax === 2 ? "ダブロン" : "頭ハネ")) : React.createElement("span", null, ronPick.length >= 2 ? "② ロンされた人をタップ" : "② ツモ、または ロンされた人をタップ")), tmWinStep === "how" && ronPick.length >= 2 && React.createElement("div", {
       style: {
         fontSize: 10,
         color: t.dm,
         textAlign: "center",
         marginBottom: 6
       }
-    }, ronPick.length, "人でロン。放銃者に近い人から順に手を入力します"), React.createElement("div", {
+    }, ronPick.length, "人でロン。ロンされた人に近い順に、手を入力します"), React.createElement("div", {
       style: {
         display: "flex",
         gap: 8
@@ -29358,7 +29449,7 @@ input, select { padding: 10px 14px; }
         lineHeight: 1.35,
         whiteSpace: "nowrap"
       }
-    }, "ホウジュウ", React.createElement("br", null), "した人を選択")) : ronLoserPick !== null ? React.createElement("button", {
+    }, "ロンされた", React.createElement("br", null), "人を選択")) : ronLoserPick !== null ? React.createElement("button", {
       onClick: e => {
         e.stopPropagation();
         confirmRonLoser(ronLoserPick);
@@ -30009,7 +30100,7 @@ input, select { padding: 10px 14px; }
     onClick: resetGW
   }, "✕")), React.createElement("div", {
     style: question
-  }, "誰があがった？"), React.createElement("div", {
+  }, phrase("あがった人は、|だれですか？")), React.createElement("div", {
     style: {
       display: "grid",
       gridTemplateColumns: "1fr 1fr",
@@ -30041,7 +30132,7 @@ input, select { padding: 10px 14px; }
     }
   }, "STEP 2"), React.createElement("div", {
     style: question
-  }, "あがり方は？"), React.createElement("div", {
+  }, phrase(`${players[gWinner] || "あがった人"}は、|どうやってあがりましたか？`)), React.createElement("div", {
     style: {
       display: "flex",
       gap: 10,
@@ -30054,13 +30145,13 @@ input, select { padding: 10px 14px; }
       setGLoser(null);
       setGStep(4);
     })
-  }, "ツモ"), React.createElement("button", {
+  }, "ツモ", bigSub("自分で引いた牌")), React.createElement("button", {
     style: bigBtn(t.rd, t.rdS),
     onClick: () => playVoice("ロン", () => {
       setGTsumo(false);
       setGStep(3);
     })
-  }, "ロン"))), gStep === 3 && React.createElement("div", {
+  }, "ロン", bigSub("人が捨てた牌")))), gStep === 3 && React.createElement("div", {
     style: card
   }, gwBack(() => {
     setGStep(2);
@@ -30073,7 +30164,7 @@ input, select { padding: 10px 14px; }
     }
   }, "STEP 3"), React.createElement("div", {
     style: question
-  }, "誰から？"), React.createElement("div", {
+  }, phrase("ロンされた人（牌を捨てた人）は、|だれですか？")), React.createElement("div", {
     style: {
       display: "grid",
       gridTemplateColumns: "1fr 1fr 1fr",
@@ -30113,7 +30204,7 @@ input, select { padding: 10px 14px; }
     }
   }, "リーチ棒"), React.createElement("div", {
     style: question
-  }, "リーチした人は？"), React.createElement("div", {
+  }, phrase("リーチした人は、|だれですか？")), React.createElement("div", {
     style: {
       fontSize: 12,
       color: t.dm,
@@ -30580,7 +30671,7 @@ input, select { padding: 10px 14px; }
         overflow: "hidden",
         textOverflow: "ellipsis"
       }
-    }, gTsumo ? "ツモ" : "ロン", !gTsumo && gLoser !== null ? ` ← ${players[gLoser]}` : ""), React.createElement("span", {
+    }, gTsumo ? "ツモ" : "ロン", !gTsumo && gLoser !== null ? `（ロンされた人 ${players[gLoser]}）` : ""), React.createElement("span", {
       style: editTag
     }, "訂正"))), tableMode && fixIdx === null ? React.createElement("div", {
       style: rowStyle
@@ -30822,7 +30913,7 @@ input, select { padding: 10px 14px; }
     onClick: resetDrawWiz
   }, "✕")), React.createElement("div", {
     style: question
-  }, "テンパイしている人は？"), React.createElement("div", {
+  }, phrase("テンパイしている人は、|だれですか？")), React.createElement("div", {
     style: {
       display: "grid",
       gridTemplateColumns: "1fr 1fr",
@@ -31010,7 +31101,7 @@ input, select { padding: 10px 14px; }
     const cd = fixIdx !== null ? rounds[fixIdx]?.dealer ?? dealerIdx : dealerIdx;
     return React.createElement(React.Fragment, null, React.createElement("div", {
       style: question
-    }, "誰がチョンボ？"), React.createElement("div", {
+    }, phrase("チョンボした人は、|だれですか？")), React.createElement("div", {
       style: {
         display: "grid",
         gridTemplateColumns: "1fr 1fr",
@@ -31103,14 +31194,14 @@ input, select { padding: 10px 14px; }
         ...question,
         marginBottom: 4
       }
-    }, "みんなに払う額"), React.createElement("div", {
+    }, phrase(`${players[chomboWho]} が|ほかの人に払う点数`)), React.createElement("div", {
       style: {
         fontSize: 10,
         color: t.dm,
         textAlign: "center",
         marginBottom: 12
       }
-    }, "同じ局をやり直します（親・本場・供託はそのまま、宣言済みのリーチ棒は返します）"), cr.calc ? React.createElement(React.Fragment, null, !isOya && amtRow(`親（${players[cd]}）に`, chomboToOya, setChomboToOya), amtRow(isOya ? "子に（1人あたり）" : "子に（1人あたり）", chomboToKo, setChomboToKo), React.createElement("div", {
+    }, "同じ局をやり直します（親・本場・供託はそのまま、宣言済みのリーチ棒は返します）"), cr.calc ? React.createElement(React.Fragment, null, !isOya && amtRow(`親（${players[cd]}）に`, chomboToOya, setChomboToOya), amtRow(isOya ? `ほかの${PC - 1}人に（1人あたり）` : "ほかの子に（1人あたり）", chomboToKo, setChomboToKo), React.createElement("div", {
       style: {
         background: t.sf,
         borderRadius: 10,

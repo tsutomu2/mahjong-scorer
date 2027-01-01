@@ -1269,8 +1269,11 @@ const payLine = (pc, kiriage) => (han, fu, parent, tsumo) => {
   const r = calcScore(fu, han, parent, tsumo, kiriage, pc);
   if (!tsumo) return `${r.total.toLocaleString()}点`;
   if (parent || pc === 3) return `${r.each.toLocaleString()}点オール`;
-  return `${r.fromChild.toLocaleString()} / ${r.fromParent.toLocaleString()}点`;
+  return `子 ${r.fromChild.toLocaleString()} / 親 ${r.fromParent.toLocaleString()}点`;
 };
+// その点をだれが払うか
+const payerLine = (pc, parent, tsumo, loserName) => (!tsumo ? `${loserName ? `${loserName}（ロンされた人）` : "ロンされた人"}が払う`
+  : parent || pc === 3 ? `ほかの${pc - 1}人が、1人ずつ払う` : "ほかの子2人と親が、1人ずつ払う");
 // 文を「|」の位置でだけ折り返す（単語の途中で切れないように）
 const phrase = (s) => String(s || "").split("|").map((x, i) => <span key={i} style={{ display: "inline-block" }}>{x}</span>);
 
@@ -1738,23 +1741,25 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
     : pad.kind === "chi" ? "チーした3枚のうち、一番小さい牌" : `${KIND[pad.kind]}した牌`;
   const cur = pad && pad.mode === "edit" ? tiles[pad.i] : null;
   const windOf = (i) => "東南西北"[(i - game.dealer + pc) % pc];
-  const answerText = !answered ? "" : game ? `${windOf(who)} ${game.names[who]}・${tsumo ? "ツモ" : `${game.names[loser]} からロン`}`
-    : `${parent ? "親" : "子"}・${tsumo ? "ツモ" : "ロン"}${pc === 3 ? "（三人麻雀）" : ""}`;
+  // だれに聞いているのか、だれのことなのかが分かるように、いつも人を主語にして書く
+  const subj = sub ? "あなた" : game && who !== null ? game.names[who] : "あがった人";
+  const answerText = !answered ? "" : game ? `あがった人 ${game.names[who]}${tsumo ? "（ツモ）" : `・ロンされた人 ${game.names[loser]}`}`
+    : `${parent ? "親" : "子"}の${tsumo ? "ツモ" : "ロン"}${pc === 3 ? "（三人麻雀）" : ""}`;
   const readOK = !!(photo && !reading && note && note.ok);   // きれいに読めたあと。写真は小さくして、牌と点数を1画面に入れる
   const canTenho = tsumo === true && parent !== null && nakiA === false && riichiA === false, tenhoName = parent ? "天和" : "地和";
   const kanOK = !tiles.length || reading === 1 || hasKan;   // 読み取りが終わるまでは、カンがあるか分からない
   const specOK = { haitei: true, rinshan: tsumo !== false && kanOK, chankan: tsumo !== true, tenho: canTenho };
   const picked = [riichiA && dbl && "ダブルリーチ", riichiA && ippatsu && "一発", spec && specOK[spec] && { haitei: tsumo ? "海底" : "河底", rinshan: "嶺上開花", chankan: "搶槓", tenho: tenhoName }[spec], dora > 0 && `ドラ${dora}`].filter(Boolean);
   const answerOf = {
-    who: game ? (who === null ? "" : `${windOf(who)} ${game.names[who]}`) : par === null ? "" : `${par ? "親" : "子"}${pc === 3 ? "・三人麻雀" : ""}`,
-    naki: nakiA ? "鳴きあり" : "鳴きなし", riichi: riichiA ? "リーチ" : "リーチなし",
-    how: how === null ? "" : tsumo ? "ツモ" : game ? `${game.names[loser]} からロン` : "ロン",
+    who: game ? (who === null ? "" : `${windOf(who)} ${game.names[who]} があがった`) : par === null ? "" : `${par ? "親" : "子"}があがった${pc === 3 ? "・三人麻雀" : ""}`,
+    naki: nakiA ? "鳴いた" : "鳴いていない", riichi: riichiA ? "リーチした" : "リーチしていない",
+    how: how === null ? "" : tsumo ? "ツモ" : game ? `${game.names[loser]} がロンされた` : "ロン",
     yaku: picked.join("・") || "ほかの役・ドラなし",
   };
   const showWinds = !game && all.some(id => id >= 27 && id <= 30);
   const qGrid = { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 };
   const qBtn = (on, label, onClick, sub, small) => (
-    <button key={label + (sub || "")} data-q aria-pressed={on} onClick={onClick} style={{ minHeight: 68, minWidth: 0, padding: "8px 6px", borderRadius: 12, border: `2px solid ${on ? t.ac : t.bd}`, background: on ? t.acS : t.sf, color: t.tx, fontSize: 17, fontWeight: 800, lineHeight: 1.35, cursor: "pointer" }}>
+    <button key={label + (sub || "")} data-q aria-pressed={on} onClick={onClick} style={{ minHeight: 68, minWidth: 0, padding: "8px 6px", borderRadius: 12, border: `2px solid ${on ? t.ac : t.bd}`, background: on ? t.acS : t.sf, color: t.tx, fontSize: tight && label.length > 5 ? 15 : 17, fontWeight: 800, lineHeight: 1.35, cursor: "pointer" }}>
       {sub && <span style={{ display: "block", fontSize: 12, color: t.dm }}>{sub}</span>}
       <span style={{ display: "block", overflow: "hidden", ...(small ? { fontSize: tight ? 12 : 13, overflowWrap: "anywhere", maxHeight: "2.7em" } : { textOverflow: "ellipsis", whiteSpace: "nowrap" }) }}>{label}</span>
     </button>
@@ -1829,27 +1834,27 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
             <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 12 }}>
               {asks.map((k, n) => <span key={k} style={{ flex: 1, height: 4, borderRadius: 2, background: n <= asks.indexOf(q) ? t.ac : t.bd }} />)}
             </div>
-            <div style={{ fontSize: tight ? 17 : 19, fontWeight: 900, lineHeight: 1.4, marginBottom: 4, textWrap: "balance" }}>{{ who: game ? "だれがあがった？" : "親？ 子？", naki: "鳴いた？", riichi: "リーチした？", how: "ツモ？ ロン？", yaku: "写真ではわからない役とドラ" }[q]}</div>
-            <div style={{ fontSize: 13, color: t.dm, lineHeight: 1.6, marginBottom: 12, minHeight: 21 }}>{{ who: "", naki: "暗カンだけのときは「なし」", riichi: "", how: "", yaku: "あてはまるものだけ押す" }[q]}</div>
+            <div style={{ fontSize: tight ? 17 : 19, fontWeight: 900, lineHeight: 1.4, marginBottom: 4, textWrap: "balance" }}>{phrase({ who: game ? "あがった人は、|だれですか？" : "あがった人は、|親ですか？ 子ですか？", naki: `${subj}は、|鳴きましたか？`, riichi: `${subj}は、|リーチしましたか？`, how: `${subj}は、|どうやってあがりましたか？`, yaku: "写真ではわからない|役とドラ" }[q])}</div>
+            <div style={{ fontSize: 13, color: t.dm, lineHeight: 1.6, marginBottom: 12, minHeight: 21 }}>{phrase({ who: game ? "" : "東の席の人が親、|ほかの人は子です", naki: "ポン・チー・カンのこと。|暗カンだけなら「鳴いていない」", riichi: "", how: "", yaku: `${subj}に|あてはまるものだけ押す` }[q])}</div>
             {q === "who" && (game
               ? (<>
                 <div style={qGrid}>{game.names.map((n, i) => qBtn(who === i, n, () => answerWho(i), windOf(i) + (i === game.dealer ? "（親）" : "")))}</div>
                 {onWait && photo && <button data-towait onClick={() => onWait(fileRef.current)} style={{ ...textBtn, display: "block", width: "100%", minHeight: 44, marginTop: 8, textAlign: "center" }}>アガリではなく、リーチの待ちを調べる</button>}
               </>)
               : (<>
-                <div style={qGrid}>{[["親", true], ["子", false]].map(([l, v]) => qBtn(par === v, l, () => answerWho(v)))}</div>
+                <div style={qGrid}>{[["親があがった", true], ["子があがった", false]].map(([l, v]) => qBtn(par === v, l, () => answerWho(v), v ? "東の席" : pc === 3 ? "南・西の席" : "南・西・北の席"))}</div>
                 <div style={{ ...lab, marginTop: 16 }}>人数</div>
                 <div style={{ display: "flex", gap: 8 }}>{[[4, "四人麻雀"], [3, "三人麻雀"]].map(([n, l]) => chip(pc === n, l, () => { if (n === 3 && st === 30) setSt(28); if (onPc) onPc(n); }, false, { flex: "1 1 0" }))}</div>
               </>))}
-            {q === "naki" && <div style={qGrid}>{[["なし", false], ["あり", true]].map(([l, v]) => qBtn(naki === v, l, () => answerNaki(v)))}</div>}
-            {q === "riichi" && <div style={qGrid}>{[["なし", false], ["あり", true]].map(([l, v]) => qBtn(riichi === v, l, () => answerRiichi(v)))}</div>}
+            {q === "naki" && <div style={qGrid}>{[["鳴いていない", false], ["鳴いた", true]].map(([l, v]) => qBtn(naki === v, l, () => answerNaki(v)))}</div>}
+            {q === "riichi" && <div style={qGrid}>{[["していない", false], ["リーチした", true]].map(([l, v]) => qBtn(riichi === v, l, () => answerRiichi(v)))}</div>}
             {q === "how" && (<>
               <div style={{ ...qGrid, gridTemplateColumns: game ? "minmax(0, 1fr)" : qGrid.gridTemplateColumns }}>
-                {qBtn(how === "tsumo", "ツモ", () => answerHow("tsumo"))}
-                {!game && qBtn(how === "ron", "ロン", () => answerHow("ron"))}
+                {qBtn(how === "tsumo", "ツモ", () => answerHow("tsumo"), game ? "自分で引いた牌であがった" : "自分で引いた牌")}
+                {!game && qBtn(how === "ron", "ロン", () => answerHow("ron"), "人が捨てた牌")}
               </div>
               {game && (<>
-                <div style={{ ...lab, marginTop: 14 }}>ロン（だれから？）</div>
+                <div style={{ marginTop: 16, marginBottom: 7, fontSize: 13, fontWeight: 800, lineHeight: 1.6 }}>{phrase("ロンなら、|ロンされた人（牌を捨てた人）を押す")}</div>
                 <div style={{ display: "grid", gridTemplateColumns: `repeat(${pc - 1}, minmax(0, 1fr))`, gap: 8 }}>{game.names.map((n, i) => (i === who ? null : qBtn(how === i, n, () => answerHow(i), windOf(i), true)))}</div>
               </>)}
             </>)}
@@ -1953,10 +1958,10 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
           </div>
           {showWinds && (
             <div style={{ marginTop: 12 }}>
-              <div style={lab}>場</div>
+              <div style={lab}>場の風</div>
               <div style={{ display: "flex", gap: 6 }}>{[27, 28].map(w => chip(rnd === w, TILE_PARTS(w)[0] + "場", () => setRnd(w)))}</div>
               {par === false && (<>
-                <div style={{ ...lab, marginTop: 10 }}>自分の風</div>
+                <div style={{ ...lab, marginTop: 10 }}>あがった人の風</div>
                 <div style={{ display: "flex", gap: 6 }}>{(pc === 3 ? [28, 29] : [28, 29, 30]).map(w => chip(st === w, TILE_PARTS(w)[0] + "家", () => setSt(w)))}</div>
               </>)}
             </div>
@@ -2027,6 +2032,7 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
               <span data-hanfu style={{ fontSize: 15, fontWeight: 800, whiteSpace: "nowrap" }}>{hanFuText}</span>
               <span data-pay style={{ fontSize: 22, fontWeight: 900, color: t.gd, fontVariantNumeric: "tabular-nums", textAlign: "right" }}>{payText(han, han >= 5 ? 30 : fu, parent, tsumo)}</span>
             </div>
+            <div data-payer style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.5, textAlign: "right", textWrap: "balance" }}>{payerLine(pc, parent, tsumo, game && loser !== null ? game.names[loser] : null)}</div>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, minHeight: 32 }}>
               {best.yakuman ? <span /> : <button onClick={() => setShowFu(v => !v)} style={textBtn}>{showFu ? "符の内訳を閉じる" : `符の内訳（${fu}符）`}</button>}
               {game && (game.honba > 0 || game.sticks > 0) && <span data-extra style={{ fontSize: 12, color: t.dm, textAlign: "right" }}>{[game.honba > 0 && `${game.honba}本場 +${(game.honba * game.unit).toLocaleString()}`, game.sticks > 0 && `リーチ棒 +${(game.sticks * 1000).toLocaleString()}`].filter(Boolean).join("・")}</span>}
@@ -2278,7 +2284,7 @@ function WaitInput({ t, renderTile, rules, game, who: whoFixed, start, reader, o
         {note && !readOK && <div role="status" data-note style={{ fontSize: 13, lineHeight: 1.7, padding: "9px 11px", marginBottom: 10, borderRadius: 10, color: t.gd, background: t.gdS, border: `1px solid ${t.gd}55` }}>{phrase(note.text)}{!far && <PayLink t={t} text={note.text} />}</div>}
         {who === null && (photo || manual) && (
           <div data-ask="who" style={{ ...box, border: `1.5px solid ${t.ac}` }}>
-            <div style={{ fontSize: 17, fontWeight: 900, marginBottom: 10 }}>だれの手牌？</div>
+            <div style={{ fontSize: 17, fontWeight: 900, marginBottom: 10 }}>だれの手牌ですか？</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
               {game.names.map((n, i) => (
                 <button key={i} data-q onClick={() => setWho(i)} style={{ minHeight: 60, minWidth: 0, padding: "8px 6px", borderRadius: 12, border: `2px solid ${t.bd}`, background: t.sf, color: t.tx, fontSize: 16, fontWeight: 800, lineHeight: 1.35, cursor: "pointer" }}>
@@ -4409,6 +4415,8 @@ function MahjongApp() {
   const card = { background: t.card, borderRadius: 14, padding: 22, marginBottom: 18, border: `1px solid ${t.bd}`, boxSizing: "border-box", maxWidth: "100%", overflow: "hidden", lineHeight: 1.7 };
   const question = { fontSize: 16, fontWeight: 700, margin: "4px 0 20px", textAlign: "center", lineHeight: 1.6, letterSpacing: "0.02em" };
   const bigBtn = (c, s) => ({ flex: "1 1 140px", maxWidth: 200, padding: "20px 8px", border: `2px solid ${c}`, borderRadius: 14, background: s, color: c, fontSize: 20, fontWeight: 800, cursor: "pointer", textAlign: "center", transition: "all 0.12s" });
+  // 大きいボタンの下に添える、ひとことの説明
+  const bigSub = (s) => <span style={{ display: "block", fontSize: 12, fontWeight: 700, lineHeight: 1.5, marginTop: 3, whiteSpace: "nowrap" }}>{s}</span>;
   // 文字を画面幅に追従させる。19pxのままだと狭い端末（280〜320px）で
   // 4列のマス目が枠や画面の外へはみ出る。365px以上では19pxのまま変わらない。
   const numBtn = (on) => ({ height: 62, padding: "0 2px", border: `2px solid ${on ? t.ac : t.bd}`, borderRadius: 12, background: on ? t.acS : "transparent", color: on ? t.ac : t.tx, fontSize: "clamp(14px, 5.2vw, 19px)", fontWeight: 800, cursor: "pointer", textAlign: "center", transition: "all 0.1s", display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box", whiteSpace: "nowrap", letterSpacing: "-0.03em" });
@@ -4466,9 +4474,9 @@ function MahjongApp() {
               どのルールでもノーテン罰符3,000点のやりとりと本場の加算は行われます。</>)}
 
             {item("複数人が同時にロン", <>1つの捨て牌に2人以上がロンを宣言したときの扱いです。<br />
-              <b>頭ハネ</b>＝放銃者に近い1人だけがアガリ。<br />
+              <b>頭ハネ</b>＝ロンされた人に近い1人だけがアガリ。<br />
               <b>ダブロン</b>＝2人まで、<b>トリプルロン</b>＝3人まで同時に成立。<br />
-              複数で成立する場合、本場と供託は放銃者から反時計回りに最も近い人が受け取ります。</>)}
+              複数で成立する場合、本場と供託は、ロンされた人から反時計回りに最も近い人が受け取ります。</>)}
 
             {item("食いタン", <>鳴いた状態のタンヤオを認めるかどうかです。認めないルールでは、鳴くと役なしになる場面が増えるため打ち方が大きく変わります。</>)}
 
@@ -5946,7 +5954,7 @@ function MahjongApp() {
     const eachAmt = () => (result.each != null ? result.each : result.fromChild);
     const headLine = (
       <div style={{ fontSize: 13, color: t.dm, marginBottom: 10 }}>
-        {han >= 13 ? getLimitName(han) : han >= 5 ? `${han}翻` : `${han}翻 ${fu}符`} / {tsumo ? "ツモ" : "ロン"} / {parent ? "親" : "子"}
+        {parent ? "親" : "子"}の{tsumo ? "ツモ" : "ロン"}・{han >= 13 ? getLimitName(han) : han >= 5 ? `${han}翻` : `${han}翻 ${fu}符`}
       </div>
     );
     const limitBadge = limit && <div style={{ display: "inline-block", padding: "4px 18px", borderRadius: 20, fontSize: 14, fontWeight: 800, background: han >= 13 ? t.gdS : t.acS, color: han >= 13 ? t.gd : t.ac, marginBottom: 12 }}>{limit}</div>;
@@ -5960,10 +5968,10 @@ function MahjongApp() {
       const hbEach = hbAdd > 0 ? (tsumo ? Math.round(hbAdd / payers) : hbAdd) : 0;
       const groups = tsumo
         ? (evenTsumo
-            ? [{ lb: "全員から", each: eachAmt(), n: payers }]
-            : [{ lb: "子から", each: result.fromChild, n: nPC - 2 },
+            ? [{ lb: `ほかの${payers}人から`, each: eachAmt(), n: payers }]
+            : [{ lb: "ほかの子から", each: result.fromChild, n: nPC - 2 },
                { lb: "親から", each: result.fromParent, n: 1 }])
-        : [{ lb: loserName ? `${loserName}から` : "放銃者から", each: result.total, n: 1 }];
+        : [{ lb: loserName ? `${loserName}（ロンされた人）から` : "ロンされた人から", each: result.total, n: 1 }];
       const amount = (v, n) => `${v.toLocaleString()}点${n >= 2 ? ` ×${n}人` : ""}`;
       const line = (lb, v, opt) => (
         <div key={lb} style={{
@@ -5988,7 +5996,7 @@ function MahjongApp() {
           <div style={{
             fontSize: 17, fontWeight: 800, color: t.tx, marginBottom: 6,
             whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%",
-          }}>{winnerName} {tsumo ? "ツモ" : `← ${loserName}`}</div>
+          }}>{winnerName} の{tsumo ? "ツモ" : "ロン"}</div>
           {/* 実際に受け取る点数（和了点＋本場）。リーチ棒は点に混ぜず本数で添える */}
           <div style={{ display: "flex", alignItems: "baseline", justifyContent: "center", gap: 8, flexWrap: "wrap" }}>
             <span style={{ fontSize: 40, fontWeight: 900, color: t.ac, lineHeight: 1.2, fontVariantNumeric: "tabular-nums" }}>
@@ -6044,7 +6052,7 @@ function MahjongApp() {
               <span style={{ fontSize: 40, fontWeight: 900, color: t.ac, lineHeight: 1.1 }}>{result.total.toLocaleString()}</span>
             </div>
             <div style={{ padding: "12px 0", borderTop: `1px solid ${t.bd}`, display: "flex", alignItems: "baseline", justifyContent: "center", gap: 12 }}>
-              <span style={{ fontSize: 18, color: t.gd, fontWeight: 800 }}>全員から</span>
+              <span style={{ fontSize: 18, color: t.gd, fontWeight: 800, whiteSpace: "nowrap" }}>ほかの{nPC - 1}人から</span>
               <span style={{ fontSize: 34, fontWeight: 900, color: t.gd, lineHeight: 1.1 }}>
                 {eachAmt().toLocaleString()}
                 <span style={{ fontSize: 15, fontWeight: 800, color: t.dm, marginLeft: 5 }}>×{nPC - 1}</span>
@@ -6075,7 +6083,7 @@ function MahjongApp() {
         /* ロン */
         <div>
           <div style={{ fontSize: 48, fontWeight: 900, color: t.ac, lineHeight: 1.1 }}>{result.total.toLocaleString()}</div>
-          <div style={{ fontSize: 15, color: t.dm, marginTop: 8, fontWeight: 600 }}>放銃者から受け取る</div>
+          <div style={{ fontSize: 15, color: t.dm, marginTop: 8, fontWeight: 600 }}>ロンされた人が払う</div>
         </div>
       )}
       {extra}
@@ -6250,13 +6258,13 @@ input, select { padding: 10px 14px; }
     { kanji: "自摸", yomi: "ツモ", cat: "アガリ", desc: "山から牌を1枚取ること。また、自分で引いた牌でアガること", detail: "山から自分で牌を引くことです。引いた牌でアガることも「ツモ」といいます。門前でツモアガれば門前清自摸和が1翻つきます。ツモアガリでは3人全員から点数を受け取ります。" },
     { kanji: "栄和", yomi: "ロン", cat: "アガリ", desc: "他家の捨て牌でアガること", detail: "他家の捨て牌でアガることです。通常「ロン」と発声します。放銃した1人だけが点数を支払います。フリテンの状態ではロンできません。" },
     { kanji: "放銃", yomi: "ホウジュウ", cat: "アガリ", desc: "自分の捨て牌で他家にロンされること。「振り込む」ともいう", detail: "自分の捨てた牌で他家にロンされることです。「振り込む」「刺さる」ともいいます。ツモアガリなら3人で分担する失点を1人で背負うため、麻雀で最も避けたい事象とされます。", abbr: "「ホウジュウ」。「振り込む」「刺さる」「打ち込む」も同じ意味です。" },
-    { kanji: "頭跳ね", yomi: "アタマハネ", cat: "アガリ", desc: "複数人が同時にロンしたとき、放銃者に近い1人だけがアガリになるルール", detail: "1つの捨て牌に複数人がロンを宣言したとき、放銃者から反時計回りに最も近い1人だけをアガリとするルールです。残りの人のアガリは無効になります。ダブロンを認めるルールでは全員がアガれますが、本場と供託は頭ハネ順の先頭が受け取ります。", abbr: "「アタマハネ」。「頭ハネ」と書くことが多いです。" },
+    { kanji: "頭跳ね", yomi: "アタマハネ", cat: "アガリ", desc: "複数人が同時にロンしたとき、ロンされた人に近い1人だけがアガリになるルール", detail: "1つの捨て牌に複数人がロンを宣言したとき、ロンされた人から反時計回りに最も近い1人だけをアガリとするルールです。残りの人のアガリは無効になります。ダブロンを認めるルールでは全員がアガれますが、本場と供託は頭ハネ順の先頭が受け取ります。", abbr: "「アタマハネ」。「頭ハネ」と書くことが多いです。" },
     { kanji: "振聴", yomi: "フリテン", cat: "アガリ", desc: "自分の待ち牌を自分で捨てている状態。ロンできずツモのみになる", detail: "自分の待ち牌のいずれかを、自分がすでに捨てている状態です。この状態ではロンできず、ツモでしかアガれません。リーチ後に見逃した場合や、同巡内で見逃した場合にも一時的なフリテンが発生します。", abbr: "「フリテン」。カタカナ表記が一般的です。" },
     { kanji: "流局", yomi: "リュウキョク", cat: "アガリ", desc: "誰もアガれずに山が尽きて局が終わること", detail: "誰もアガらないまま牌山が尽きて局が終わることです。王牌14枚を残した時点で終了となります。テンパイしていた人とノーテンの人の間で罰符をやりとりし、供託のリーチ棒は場に残って次局に持ち越されます。" },
     { kanji: "連荘", yomi: "レンチャン", cat: "アガリ", desc: "親がアガる、またはテンパイして続けて親を務めること", detail: "親がアガる、またはルールによってはテンパイで流局した場合に、同じ人が続けて親を務めることです。連荘するたびに本場が1つ増え、1本場につき300点が加算されます。親は子の1.5倍の点数を得られるため、連荘は大きな武器になります。", abbr: "「レンチャン」。「レンチャンする」と動詞でも使います。" },
     { kanji: "親流れ", yomi: "オヤナガレ", cat: "アガリ", desc: "親が交代して次の人に移ること", detail: "親が次の人に移ることです。子がアガったとき、または親がノーテンで流局したとき（ルールによる）に起こります。子のアガリで流れると本場は0に戻りますが、流局で流れたときは本場が1つ増えて次の親に移ります。" },
     { kanji: "本場", yomi: "ホンバ", cat: "アガリ", desc: "連荘や流局が続いた回数。1本場につき300点が加算される", detail: "連荘や流局が続いた回数を表します。1本場ごとにアガリ点へ300点が加算され、ツモの場合は各家から100点ずつ集めます。表示は「東1局2本場」のようになり、積み棒で場に示します。" },
-    { kanji: "ダブロン", yomi: "ダブロン", cat: "アガリ", desc: "1つの捨て牌に2人が同時にロンすること。認めるかはルール次第", detail: "1つの捨て牌に2人が同時にロンすることです。認めるかどうかはルール次第で、認めない場合は頭ハネになります。認める場合、放銃者は2人分をまとめて支払い、本場と供託は放銃者に近いほうが受け取ります。" },
+    { kanji: "ダブロン", yomi: "ダブロン", cat: "アガリ", desc: "1つの捨て牌に2人が同時にロンすること。認めるかはルール次第", detail: "1つの捨て牌に2人が同時にロンすることです。認めるかどうかはルール次第で、認めない場合は頭ハネになります。認める場合、ロンされた人は2人分をまとめて支払い、本場と供託はロンされた人に近いほうが受け取ります。" },
     { kanji: "符", yomi: "フ", cat: "点数", desc: "手牌の構成から計算する点数の基礎値。20符を土台に加算していく", detail: "手牌の構成から計算する点数の基礎値です。副底20符を土台に、面子・雀頭・待ちの形・門前ロンの加符などを足し、最後に1の位を切り上げます。平和ツモは20符固定、七対子は25符固定という例外があります。" },
     { kanji: "翻", yomi: "ハン", cat: "点数", desc: "役の大きさを表す単位。翻が1つ増えると点数が約2倍になる", detail: "役の大きさを表す単位です。翻が1つ増えるごとに点数はおよそ2倍になります。1〜4翻は符と組み合わせて計算し、5翻以上は満貫・跳満などの固定点になります。ドラも翻数に加算されますが、ドラだけではアガれません。" },
     { kanji: "満貫", yomi: "マンガン", cat: "点数", desc: "5翻以上（または基本点2000点）の区切り。子8000点・親12000点", detail: "5翻以上、または基本点が2000点に達したときの区切りです。子は8000点、親は12000点。4翻でも符が高ければ計算上2000点を超えることがあり、その場合も満貫として扱います（頭打ち）。" },
@@ -6406,10 +6414,10 @@ input, select { padding: 10px 14px; }
   // 出題1問ぶんの答えを作る
   const sqAnswer = (fu, han, isParent, isTsumo) => {
     const r = calcScore(fu, han, isParent, isTsumo, false);
-    if (!isTsumo) return { kind: "single", label: "放銃者から", value: r.total, text: r.total.toLocaleString() };
-    if (isParent) return { kind: "single", label: "各家から", value: r.each, text: r.each.toLocaleString() };
+    if (!isTsumo) return { kind: "single", label: "ロンされた人が払うのは", value: r.total, text: r.total.toLocaleString() };
+    if (isParent) return { kind: "single", label: "ほかの人が1人ずつ払うのは", value: r.each, text: r.each.toLocaleString() };
     return {
-      kind: "pair", label: "子から / 親から",
+      kind: "pair", label: "子が払う点 / 親が払う点は",
       child: r.fromChild, parent: r.fromParent,
       text: `${r.fromChild.toLocaleString()} / ${r.fromParent.toLocaleString()}`,
     };
@@ -7883,9 +7891,9 @@ input, select { padding: 10px 14px; }
         {/* Toggles */}
         <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
           <button style={{ flex: 1, padding: "10px", borderRadius: 10, fontSize: 13, fontWeight: 700, cursor: "pointer", border: `2px solid ${!tableParent ? t.ac : t.bd}`, background: !tableParent ? t.acS : "transparent", color: !tableParent ? t.ac : t.dm }}
-            onClick={() => setTableParent(false)}>子</button>
+            onClick={() => setTableParent(false)}>子があがる</button>
           <button style={{ flex: 1, padding: "10px", borderRadius: 10, fontSize: 13, fontWeight: 700, cursor: "pointer", border: `2px solid ${tableParent ? t.gd : t.bd}`, background: tableParent ? t.gdS : "transparent", color: tableParent ? t.gd : t.dm }}
-            onClick={() => setTableParent(true)}>親</button>
+            onClick={() => setTableParent(true)}>親があがる</button>
         </div>
         <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
           <button style={{ flex: 1, padding: "10px", borderRadius: 10, fontSize: 13, fontWeight: 700, cursor: "pointer", border: `2px solid ${!tableTsumo ? t.rd : t.bd}`, background: !tableTsumo ? t.rdS : "transparent", color: !tableTsumo ? t.rd : t.dm }}
@@ -7904,7 +7912,7 @@ input, select { padding: 10px 14px; }
         </button>
 
         <div style={{ fontSize: 11, color: t.dm, marginBottom: 8, textAlign: "center" }}>
-          {tableTsumo ? (tableParent ? "∀ = 全員から（オール）" : "子から / 親から") : "放銃者から受け取る点数"}
+          {tableTsumo ? (tableParent ? "∀ = ほかの人が1人ずつ払う点数（オール）" : "左＝子が払う点数 / 右＝親が払う点数") : "ロンされた人が払う点数"}
         </div>
 
         {/* Main table */}
@@ -9292,7 +9300,7 @@ input, select { padding: 10px 14px; }
               {row("オーラス", rs.orasYame !== false ? "親トップで終了" : "やめなし",
                 rs.orasYame !== false ? "アガリやめ・テンパイやめ" : "親がトップでも続行")}
               {row("複数人が同時にロン", mr,
-                rs.multiRon === "atamahane" ? "アガれるのは1人だけ" : "本場と供託は放銃者に近い人へ")}
+                rs.multiRon === "atamahane" ? "アガれるのは1人だけ" : "本場と供託は、ロンされた人に近い人へ")}
               {row("食いタン", rs.kuitan ? "あり" : "なし")}
               {row("後付け", rs.atozuke ? "あり" : "なし")}
               {row("切り上げ満貫", rs.kiriage ? "あり" : "なし",
@@ -9303,11 +9311,11 @@ input, select { padding: 10px 14px; }
                 rs.kazoeYakuman !== false ? "13翻以上は役満として計算" : "11翻以上でも三倍満どまり")}
               {row("トビで終了", rs.tobiEnd !== false ? "あり" : "なし")}
               {row("本場", `1本 = ${HU().toLocaleString()}点`,
-                `ツモのときは他家が ${Math.floor(HU() / (PC - 1)).toLocaleString()}点ずつ負担`)}
+                `ツモのときは、ほかの人が ${Math.floor(HU() / (PC - 1)).toLocaleString()}点ずつ払います`)}
               {row("ノーテン罰符", "場で3,000点", "ノーテンの人が払い、テンパイの人で分け合います")}
               {row("チョンボ", rs.chomboCalc !== false ? "罰符あり" : "記録のみ",
                 rs.chomboCalc !== false
-                  ? `親: 子に${(rs.chomboOya ?? 4000).toLocaleString()}ずつ ／ 子: 親に${(rs.chomboKoOya ?? 4000).toLocaleString()}・子に${(rs.chomboKoKo ?? 2000).toLocaleString()}。局はやり直し`
+                  ? `親がしたら、ほかの人に${(rs.chomboOya ?? 4000).toLocaleString()}ずつ払う。子がしたら、親に${(rs.chomboKoOya ?? 4000).toLocaleString()}・ほかの子に${(rs.chomboKoKo ?? 2000).toLocaleString()}ずつ払う。局はやり直し`
                   : "点数は動かさず記録だけ残します。局はやり直し")}
               {row("ポイント換算", rs.rate > 0 ? `1点 = ${RATE_LABEL(rs.rate)} ${rateUnit}` : "なし",
                 rs.rate > 0 ? `10,000点なら ${GOLD_LABEL(GOLD(10, rs.rate))} ${rateUnit}` : null)}
@@ -11110,9 +11118,9 @@ input, select { padding: 10px 14px; }
                 <div style={{ padding: "10px 0" }}>
                   <div style={{ fontSize: 11, fontWeight: 700, color: t.dm, marginBottom: 8 }}>チョンボ罰符の既定額（1,000点刻み）</div>
                   {[
-                    ["chomboOya", "親のチョンボ → 子に", 4000, 3],
-                    ["chomboKoOya", "子のチョンボ → 親に", 4000, 1],
-                    ["chomboKoKo", "子のチョンボ → 子に", 2000, 2],
+                    ["chomboOya", "親がしたら、ほかの人に払う", 4000, 3],
+                    ["chomboKoOya", "子がしたら、親に払う", 4000, 1],
+                    ["chomboKoKo", "子がしたら、ほかの子に払う", 2000, 2],
                   ].map(([key, label, def, mult]) => {
                     const cur = draftRules[key] ?? def;
                     return (
@@ -12480,10 +12488,10 @@ input, select { padding: 10px 14px; }
               <>
                 <div style={{ display: "grid", gap: 6, marginTop: 4 }}>
                   {[
-                    ["子がロン", "基本点 × 4", "放銃者が全額"],
-                    ["親がロン", "基本点 × 6", "放銃者が全額"],
+                    ["子がロン", "基本点 × 4", "ロンされた人が全額"],
+                    ["親がロン", "基本点 × 6", "ロンされた人が全額"],
                     ["子がツモ", "子は ×1 / 親は ×2", "3人から集める"],
-                    ["親がツモ", "各家 ×2", "3人が同額"],
+                    ["親がツモ", "1人ずつ ×2", "3人が同額"],
                   ].map(([who, f, note]) => (
                     <div key={who} style={{
                       display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8,
@@ -12758,9 +12766,9 @@ input, select { padding: 10px 14px; }
 
           <div style={{ marginTop: 14, padding: 14, borderRadius: 12, background: t.card, border: `1px solid ${t.bd}` }}>
             <div style={{ fontSize: 11, color: t.dm, lineHeight: 1.9 }}>
-              <div>・ロン → 放銃者が払う合計点</div>
-              <div>・親のツモ → 各家が払う点数</div>
-              <div>・子のツモ → 子から / 親から の2つ</div>
+              <div>・ロン → ロンされた人が払う合計点</div>
+              <div>・親のツモ → ほかの人が1人ずつ払う点数</div>
+              <div>・子のツモ → 子が払う点数 / 親が払う点数 の2つ</div>
             </div>
           </div>
 
@@ -13213,10 +13221,10 @@ input, select { padding: 10px 14px; }
             background: t.gd, color: "#1a1a1a", fontWeight: 900, whiteSpace: "nowrap",
           }, "📷 手牌を撮って計算する")}
           <div style={{ fontSize: 12, color: t.dm, textAlign: "center", marginBottom: 10 }}>または順に選ぶ</div>
-          <div style={question}>あがり方は？</div>
+          <div style={question}>どうやってあがりましたか？</div>
           <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
-            <button style={bigBtn(t.gn, t.gnS)} onClick={() => { setCTsumo(true); setCalcStep(1); }}>ツモ</button>
-            <button style={bigBtn(t.rd, t.rdS)} onClick={() => { setCTsumo(false); setCalcStep(1); }}>ロン</button>
+            <button style={bigBtn(t.gn, t.gnS)} onClick={() => { setCTsumo(true); setCalcStep(1); }}>ツモ{bigSub("自分で引いた牌")}</button>
+            <button style={bigBtn(t.rd, t.rdS)} onClick={() => { setCTsumo(false); setCalcStep(1); }}>ロン{bigSub("人が捨てた牌")}</button>
           </div>
         </div>
       )}
@@ -13224,10 +13232,10 @@ input, select { padding: 10px 14px; }
         <div style={card}>
           <Back onClick={() => setCalcStep(0)} />
           <Dots total={4} cur={1} />
-          <div style={question}>あがった人は？</div>
+          <div style={question}>{phrase("あがった人は、|親ですか？ 子ですか？")}</div>
           <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
-            <button style={bigBtn(t.gd, t.gdS)} onClick={() => { setCParent(true); setCalcStep(2); }}>親</button>
-            <button style={bigBtn(t.ac, t.acS)} onClick={() => { setCParent(false); setCalcStep(2); }}>子</button>
+            <button style={bigBtn(t.gd, t.gdS)} onClick={() => { setCParent(true); setCalcStep(2); }}>親{bigSub("東の席")}</button>
+            <button style={bigBtn(t.ac, t.acS)} onClick={() => { setCParent(false); setCalcStep(2); }}>子{bigSub(calcPC === 3 ? "南・西の席" : "南・西・北の席")}</button>
           </div>
         </div>
       )}
@@ -13745,7 +13753,7 @@ input, select { padding: 10px 14px; }
               <div style={{ fontSize: 12, fontWeight: 700, color: t.dm, marginBottom: 4, letterSpacing: "0.05em" }}>複数人が同時にロン</div>
               <div style={{ fontSize: 10, color: t.dm, marginBottom: 8 }}>1つの捨て牌に2人以上がロンを宣言したときの扱い</div>
               {[
-                { key: "atamahane", label: "頭ハネ（アタマハネ）", desc: "放銃者に近い1人だけがアガリ。他は無効" },
+                { key: "atamahane", label: "頭ハネ（アタマハネ）", desc: "ロンされた人に近い1人だけがアガリ。他は無効" },
                 { key: "double",    label: "ダブロンあり",         desc: "2人まで同時にアガれる" },
                 { key: "triple",    label: "トリプルロンあり",     desc: "3人同時のアガリも認める" },
               ].map(o => {
@@ -13773,7 +13781,7 @@ input, select { padding: 10px 14px; }
                 );
               })}
               <div style={{ fontSize: 10, color: t.dm, lineHeight: 1.7, marginTop: 2 }}>
-                ※ 本場と供託は、放銃者から反時計回りに最も近い人が受け取ります
+                ※ 本場と供託は、ロンされた人から反時計回りに最も近い人が受け取ります
               </div>
             </div>
 
@@ -14558,12 +14566,12 @@ input, select { padding: 10px 14px; }
                 display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "0.8cqmin",
                 overflow: "hidden",
               }}>
-                <div style={{ fontSize: "4.6cqmin", fontWeight: 900, color: dim ? "rgba(255,255,255,0.75)" : t.rd, lineHeight: 1.2, flexShrink: 0 }}>ロン</div>
+                <div style={{ fontSize: "4.6cqmin", fontWeight: 900, color: dim ? "rgba(255,255,255,0.75)" : t.rd, lineHeight: 1.2, flexShrink: 0, whiteSpace: "nowrap" }}>ロンされた</div>
                 <div style={{ fontSize: nameFont(players[i], 4.1), fontWeight: 700, color: t.tx, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "95%", lineHeight: 1.35, flexShrink: 0 }}>
                   {players[i]}
                 </div>
                 <div style={{ fontSize: "max(10px, 2.7cqmin)", color: sel ? t.rd : t.dm, fontWeight: sel ? 800 : 400, lineHeight: 1.3, flexShrink: 0, whiteSpace: "nowrap" }}>
-                  {sel ? "✓ 選択中" : "から出アガリ"}
+                  {sel ? "✓ 選択中" : "牌を捨てた人"}
                 </div>
               </button>
               );
@@ -14758,12 +14766,12 @@ input, select { padding: 10px 14px; }
                   }}>{multiRonMax >= 3 ? "トリプルロン" : multiRonMax === 2 ? "ダブロン" : "頭ハネ"}</span>
                 </>
               ) : (
-                <span>{ronPick.length >= 2 ? "② ホウジュウした人をタップ" : "② ツモ、またはホウジュウした人をタップ"}</span>
+                <span>{ronPick.length >= 2 ? "② ロンされた人をタップ" : "② ツモ、または ロンされた人をタップ"}</span>
               )}
             </div>
             {tmWinStep === "how" && ronPick.length >= 2 && (
               <div style={{ fontSize: 10, color: t.dm, textAlign: "center", marginBottom: 6 }}>
-                {ronPick.length}人でロン。放銃者に近い人から順に手を入力します
+                {ronPick.length}人でロン。ロンされた人に近い順に、手を入力します
               </div>
             )}
             <div style={{ display: "flex", gap: 8 }}>
@@ -14953,7 +14961,7 @@ input, select { padding: 10px 14px; }
                     {ronPick.length === 3 ? "トリプルロン" : "ダブロン"}
                   </div>
                   <div style={{ fontSize: 9, color: t.dm, lineHeight: 1.35, whiteSpace: "nowrap" }}>
-                    ホウジュウ<br />した人を選択
+                    ロンされた<br />人を選択
                   </div>
                 </div>
               ) : ronLoserPick !== null ? (
@@ -15312,7 +15320,7 @@ input, select { padding: 10px 14px; }
                   <span style={{ fontSize: 12, color: t.dm, whiteSpace: "nowrap", flexShrink: 0 }}>STEP 1</span>
                   <button style={{ background: "none", border: "none", color: t.dm, fontSize: 18, cursor: "pointer" }} onClick={resetGW}>✕</button>
                 </div>
-                <div style={question}>誰があがった？</div>
+                <div style={question}>{phrase("あがった人は、|だれですか？")}</div>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                   {players.slice(0, PC).map((p, i) => (
                     <button key={i} style={pSelBtn(gWinner === i)} onClick={() => {
@@ -15331,10 +15339,10 @@ input, select { padding: 10px 14px; }
               <div style={card}>
                 {gwBack(() => { setGStep(1); setGWinner(null); })}
                 <div style={{ fontSize: 12, color: t.dm, marginBottom: 4 }}>STEP 2</div>
-                <div style={question}>あがり方は？</div>
+                <div style={question}>{phrase(`${players[gWinner] || "あがった人"}は、|どうやってあがりましたか？`)}</div>
                 <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
-                  <button style={bigBtn(t.gn, t.gnS)} onClick={() => playVoice("ツモ", () => { setGTsumo(true); setGLoser(null); setGStep(4); })}>ツモ</button>
-                  <button style={bigBtn(t.rd, t.rdS)} onClick={() => playVoice("ロン", () => { setGTsumo(false); setGStep(3); })}>ロン</button>
+                  <button style={bigBtn(t.gn, t.gnS)} onClick={() => playVoice("ツモ", () => { setGTsumo(true); setGLoser(null); setGStep(4); })}>ツモ{bigSub("自分で引いた牌")}</button>
+                  <button style={bigBtn(t.rd, t.rdS)} onClick={() => playVoice("ロン", () => { setGTsumo(false); setGStep(3); })}>ロン{bigSub("人が捨てた牌")}</button>
                 </div>
               </div>
             )}
@@ -15342,7 +15350,7 @@ input, select { padding: 10px 14px; }
               <div style={card}>
                 {gwBack(() => { setGStep(2); setGTsumo(null); })}
                 <div style={{ fontSize: 12, color: t.dm, marginBottom: 4 }}>STEP 3</div>
-                <div style={question}>誰から？</div>
+                <div style={question}>{phrase("ロンされた人（牌を捨てた人）は、|だれですか？")}</div>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
                   {players.slice(0, PC).map((p, i) => i !== gWinner && (
                     <button key={i} style={pSelBtn(gLoser === i)} onClick={() => { setGLoser(i); setGStep(4); }}>
@@ -15357,7 +15365,7 @@ input, select { padding: 10px 14px; }
               <div style={card}>
                 {gwBack(() => { if (gTsumo) { setGStep(2); setGTsumo(null); } else { setGStep(3); setGLoser(null); } })}
                 <div style={{ fontSize: 12, color: t.dm, marginBottom: 4 }}>リーチ棒</div>
-                <div style={question}>リーチした人は？</div>
+                <div style={question}>{phrase("リーチした人は、|だれですか？")}</div>
                 <div style={{ fontSize: 12, color: t.dm, textAlign: "center", marginBottom: 12 }}>
                   {declaredRiichi.some(Boolean) ? "宣言済みの人は自動で反映されます" : "なければそのまま「次へ」"}
                 </div>
@@ -15575,7 +15583,7 @@ input, select { padding: 10px 14px; }
                           style={{ ...rowStyle, cursor: "pointer" }}>
                           <span style={{ fontSize: 12, color: t.dm, whiteSpace: "nowrap", flexShrink: 0 }}>あがり方</span>
                           <span style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                            <span style={{ fontSize: 13, fontWeight: 700, color: gTsumo ? t.gn : t.rd, textWrap: "balance", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{gTsumo ? "ツモ" : "ロン"}{!gTsumo && gLoser !== null ? ` ← ${players[gLoser]}` : ""}</span>
+                            <span style={{ fontSize: 13, fontWeight: 700, color: gTsumo ? t.gn : t.rd, textWrap: "balance", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{gTsumo ? "ツモ" : "ロン"}{!gTsumo && gLoser !== null ? `（ロンされた人 ${players[gLoser]}）` : ""}</span>
                             <span style={editTag}>訂正</span>
                           </span>
                         </button>
@@ -15660,7 +15668,7 @@ input, select { padding: 10px 14px; }
                 <span style={{ fontSize: 12, color: t.dm, whiteSpace: "nowrap", flexShrink: 0 }}>流局</span>
                 <button style={{ background: "none", border: "none", color: t.dm, fontSize: 18, cursor: "pointer" }} onClick={resetDrawWiz}>✕</button>
               </div>
-              <div style={question}>テンパイしている人は？</div>
+              <div style={question}>{phrase("テンパイしている人は、|だれですか？")}</div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 16 }}>
                 {players.slice(0, PC).map((p, i) => {
                   const isTenpai = drawTenpai[i];
@@ -15779,7 +15787,7 @@ input, select { padding: 10px 14px; }
                 const cd = fixIdx !== null ? (rounds[fixIdx]?.dealer ?? dealerIdx) : dealerIdx;
                 return (
                 <>
-                  <div style={question}>誰がチョンボ？</div>
+                  <div style={question}>{phrase("チョンボした人は、|だれですか？")}</div>
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                     {players.slice(0, PC).map((p, i) => (
                       <button key={i} style={{
@@ -15824,14 +15832,14 @@ input, select { padding: 10px 14px; }
                   <div style={{ fontSize: 12, fontWeight: 700, color: t.rd, textAlign: "center", marginBottom: 2 }}>
                     {players[chomboWho]}{isOya ? "（親）" : ""} のチョンボ
                   </div>
-                  <div style={{ ...question, marginBottom: 4 }}>みんなに払う額</div>
+                  <div style={{ ...question, marginBottom: 4 }}>{phrase(`${players[chomboWho]} が|ほかの人に払う点数`)}</div>
                   <div style={{ fontSize: 10, color: t.dm, textAlign: "center", marginBottom: 12 }}>
                     同じ局をやり直します（親・本場・供託はそのまま、宣言済みのリーチ棒は返します）
                   </div>
                   {cr.calc ? (
                     <>
                       {!isOya && amtRow(`親（${players[cd]}）に`, chomboToOya, setChomboToOya)}
-                      {amtRow(isOya ? "子に（1人あたり）" : "子に（1人あたり）", chomboToKo, setChomboToKo)}
+                      {amtRow(isOya ? `ほかの${PC - 1}人に（1人あたり）` : "ほかの子に（1人あたり）", chomboToKo, setChomboToKo)}
                       {/* 受け渡しの一覧 */}
                       <div style={{ background: t.sf, borderRadius: 10, padding: "10px 12px", marginBottom: 12 }}>
                         {players.slice(0, PC).map((p, i) => (
