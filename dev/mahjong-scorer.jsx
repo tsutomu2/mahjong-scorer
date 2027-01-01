@@ -12935,7 +12935,7 @@ input, select { padding: 10px 14px; }
                 background: sqQ.isParent ? t.gd : t.sf,
                 color: sqQ.isParent ? "#1a1a1a" : t.tx,
                 border: `1px solid ${sqQ.isParent ? t.gd : t.bd}`,
-              }}>{who}</span>
+              }}>{who}が</span>
               <span style={{
                 fontSize: 15, fontWeight: 900, padding: "5px 14px", borderRadius: 8,
                 background: sqQ.isTsumo ? t.gnS : t.rdS,
