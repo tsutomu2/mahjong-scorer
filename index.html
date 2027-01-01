@@ -5329,9 +5329,10 @@ function WaitInput({
   }, React.createElement("div", {
     style: {
       fontSize: 13,
-      fontWeight: 800
+      fontWeight: 800,
+      lineHeight: 1.5
     }
-  }, "いま手にあるドラの数"), React.createElement("div", {
+  }, phrase("いま手にある|ドラの数")), React.createElement("div", {
     style: {
       fontSize: 12,
       color: t.dm,
@@ -6055,7 +6056,7 @@ function SubApp({
     }
   }, React.createElement("div", {
     style: {
-      maxWidth: 440,
+      maxWidth: window.innerWidth > window.innerHeight && window.innerWidth >= 560 && (hasScore || idle && last) ? 860 : 440,
       margin: "0 auto"
     }
   }, !(!err && hasScore && seat >= 0) && React.createElement("div", {
@@ -6278,7 +6279,7 @@ function SubApp({
     t: t,
     st: st,
     seat: seat,
-    room: (away ? 64 : 0) + 262
+    room: (away ? 64 : 0) + 238
   })), React.createElement("div", {
     "data-last": true,
     style: {
@@ -6288,7 +6289,7 @@ function SubApp({
       minHeight: 21,
       textAlign: "center"
     }
-  }, st.last ? phrase("前の局: |" + st.last) : ""), React.createElement("div", {
+  }, st.last ? phrase("前の局：|" + st.last) : ""), React.createElement("div", {
     style: {
       display: "flex",
       gap: 10,
@@ -21163,7 +21164,7 @@ input, select { padding: 10px 14px; }
         lineHeight: 1.8,
         marginBottom: 12
       }
-    }, "スマホを卓の真ん中に置いたまま、4人で見て使えます"), [["🀄", "卓の真ん中に置く", "4人ぶんの点数がそれぞれの席の向きで表示されます。対局中は画面が動かないので、置きっぱなしで大丈夫です"], ["👥", "メンバーと席を決める", "名前を登録しておけばワンタップ。牌を引いて席を決めることもできます"], ["🔴", "リーチはボタンを押すだけ", "1,000点の減算と供託への持ち越しは自動です。「リーチ」と読み上げます"], ["🏆", "アガリは選ぶだけ", "あがった人・ツモかロン・翻・符を選ぶと点数を計算します。誰がいくら払うかは矢印で表示します"], ["📷", "写真でアガリ", "手牌を撮ると、牌を読み取って役・符・点数を出します。読み取りを待つあいだに、あがった人・鳴き・リーチ・ツモかロンか・ドラなどの質問に答えます。はじめに「設定」の「写真で点数計算」でAPIキーを入れます"], ["📱", "みんなのスマホをつなぐ", "対局の画面の「📱 つなぐ」で出るQRコードを、それぞれのスマホで読み取ります。あがった人が自分のスマホで手牌を撮ると、このスマホが計算します"], ["📋", "流局・本場・連荘も自動", "テンパイした人を選べば、ノーテン罰符と親の継続を判定します"]].map(([icon, title, desc], i) => React.createElement("div", {
+    }, "スマホを卓の真ん中に置いたまま、4人で見て使えます"), [["🀄", "卓の真ん中に置く", "4人ぶんの点数がそれぞれの席の向きで表示されます。対局中は画面が動かないので、置きっぱなしで大丈夫です"], ["👥", "メンバーと席を決める", "名前を登録しておけばワンタップ。牌を引いて席を決めることもできます"], ["🔴", "リーチはボタンを押すだけ", "1,000点の減算と供託への持ち越しは自動です。「リーチ」と読み上げます"], ["🏆", "アガリは選ぶだけ", "あがった人・ツモかロン・翻・符を選ぶと点数を計算します。誰がいくら払うかは矢印で表示します"], ["📷", "写真でアガリ", "手牌を撮ると、牌を読み取って役・符・点数を出します。読み取りを待つあいだに、あがった人・鳴き・リーチ・ツモかロンか・ドラなどの質問に答えます。はじめに「設定」の「写真で点数計算」でAPIキーを入れます"], ["📱", "みんなのスマホをつなぐ", "対局の画面の「📱 つなぐ」で出るQRコードを、それぞれのスマホで読み取ります。手元で、みんなの点数と、リーチの待ち・点数が見られます。あがった人が自分のスマホで手牌を撮ると、このスマホが計算します"], ["📋", "流局・本場・連荘も自動", "テンパイした人を選べば、ノーテン罰符と親の継続を判定します"]].map(([icon, title, desc], i) => React.createElement("div", {
       key: i,
       style: {
         display: "flex",
@@ -36229,10 +36230,9 @@ input, select { padding: 10px 14px; }
         fontSize: 15,
         fontWeight: 800,
         lineHeight: 1.7,
-        marginBottom: 12,
-        textWrap: "balance"
+        marginBottom: 12
       }
-    }, "それぞれのスマホのカメラで読み取ってください"), roomQR ? React.createElement("div", {
+    }, phrase("それぞれのスマホのカメラで|読み取ってください")), roomQR ? React.createElement("div", {
       "data-roomqr": true,
       "aria-label": "つなぐためのQRコード",
       style: {

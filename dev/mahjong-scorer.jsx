@@ -2316,7 +2316,7 @@ function WaitInput({ t, renderTile, rules, game, who: whoFixed, start, reader, o
             </div>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 13, fontWeight: 800 }}>いま手にあるドラの数</div>
+                <div style={{ fontSize: 13, fontWeight: 800, lineHeight: 1.5 }}>{phrase("いま手にある|ドラの数")}</div>
                 <div style={{ fontSize: 12, color: t.dm, lineHeight: 1.5 }}>{phrase(`赤ドラ${pc === 3 ? "・抜きドラ" : ""}も|入れた合計`)}</div>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
@@ -2545,7 +2545,7 @@ function SubApp({ room }) {
 
   return (
     <div data-sub style={{ minHeight: "100vh", background: t.bg, color: t.tx, fontFamily: "'Noto Sans JP','Hiragino Kaku Gothic ProN',system-ui,sans-serif", padding: "calc(14px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom))" }}>
-      <div style={{ maxWidth: 440, margin: "0 auto" }}>
+      <div style={{ maxWidth: window.innerWidth > window.innerHeight && window.innerWidth >= 560 && (hasScore || (idle && last)) ? 860 : 440, margin: "0 auto" }}>
         {!(!err && hasScore && seat >= 0) && <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 14 }}>
           <span style={{ fontSize: 17, fontWeight: 900 }}>卓上ポンづけ</span>
           <span role="status" style={{ flexShrink: 0, whiteSpace: "nowrap", fontSize: 13, fontWeight: 700, color: err ? t.rd : seat >= 0 && members[uid] ? t.gn : t.dm }}>{err ? "つながっていません" : seat >= 0 && members[uid] ? "● 接続中" : ""}</span>
@@ -2589,8 +2589,8 @@ function SubApp({ room }) {
             </button>
           </div>
           {away && <div role="status" data-away style={{ fontSize: 13, lineHeight: 1.6, padding: "8px 11px", borderRadius: 10, marginTop: 6, color: t.gd, background: t.gdS, border: `1px solid ${t.gd}55` }}>{phrase(online === false ? "このスマホの電波が届いていません。|戻ると、自動でつながり直します" : "メインのスマホと|つながっていません。|画面がついているか、|確かめてもらってください")}</div>}
-          <div style={{ padding: "10px 0 8px" }}><SubScores t={t} st={st} seat={seat} room={(away ? 64 : 0) + 262} /></div>
-          <div data-last style={{ fontSize: 13, color: t.dm, lineHeight: 1.6, minHeight: 21, textAlign: "center" }}>{st.last ? phrase("前の局: |" + st.last) : ""}</div>
+          <div style={{ padding: "10px 0 8px" }}><SubScores t={t} st={st} seat={seat} room={(away ? 64 : 0) + 238} /></div>
+          <div data-last style={{ fontSize: 13, color: t.dm, lineHeight: 1.6, minHeight: 21, textAlign: "center" }}>{st.last ? phrase("前の局：|" + st.last) : ""}</div>
           <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
             {act("wait", "🀄", "リーチの待ち", st.key === false ? "待ち牌と点数" : "写真で待ちと点数", t.ac, openWait, waitSeen())}
             {act("win", "📷", "アガった！", "手牌を撮る", t.gd, openShoot, shotSeen())}
@@ -10609,7 +10609,7 @@ input, select { padding: 10px 14px; }
               ["📷", "写真でアガリ",
                 "手牌を撮ると、牌を読み取って役・符・点数を出します。読み取りを待つあいだに、あがった人・鳴き・リーチ・ツモかロンか・ドラなどの質問に答えます。はじめに「設定」の「写真で点数計算」でAPIキーを入れます"],
               ["📱", "みんなのスマホをつなぐ",
-                "対局の画面の「📱 つなぐ」で出るQRコードを、それぞれのスマホで読み取ります。あがった人が自分のスマホで手牌を撮ると、このスマホが計算します"],
+                "対局の画面の「📱 つなぐ」で出るQRコードを、それぞれのスマホで読み取ります。手元で、みんなの点数と、リーチの待ち・点数が見られます。あがった人が自分のスマホで手牌を撮ると、このスマホが計算します"],
               ["📋", "流局・本場・連荘も自動",
                 "テンパイした人を選べば、ノーテン罰符と親の継続を判定します"],
             ].map(([icon, title, desc], i) => (
@@ -18500,7 +18500,7 @@ input, select { padding: 10px 14px; }
           )}
           {roomId && !q && (<>
             <div style={{ ...b, textAlign: "center" }}>
-              <div style={{ fontSize: 15, fontWeight: 800, lineHeight: 1.7, marginBottom: 12, textWrap: "balance" }}>それぞれのスマホのカメラで読み取ってください</div>
+              <div style={{ fontSize: 15, fontWeight: 800, lineHeight: 1.7, marginBottom: 12 }}>{phrase("それぞれのスマホのカメラで|読み取ってください")}</div>
               {roomQR ? <div data-roomqr aria-label="つなぐためのQRコード" style={{ width: "min(240px, 70vw)", margin: "0 auto", padding: 12, background: "#fff", borderRadius: 12, lineHeight: 0 }}
                 dangerouslySetInnerHTML={{ __html: roomQR.replace(/width="[^"]*" height="[^"]*"/, 'style="width:100%;height:auto"') }} /> : <div style={{ fontSize: 14, color: t.dm, padding: 30 }}>QRコードを作っています…</div>}
             </div>
