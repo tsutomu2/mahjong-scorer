@@ -1996,6 +1996,273 @@ const phrase = s => String(s || "").split("|").map((x, i) => React.createElement
     display: "inline-block"
   }
 }, x));
+const onSize = (el, f) => {
+  if (window.ResizeObserver) {
+    const o = new ResizeObserver(f);
+    o.observe(el);
+    return () => o.disconnect();
+  }
+  window.addEventListener("resize", f);
+  return () => window.removeEventListener("resize", f);
+};
+function FitLine({
+  children,
+  style
+}) {
+  const box = React.useRef(null),
+    inn = React.useRef(null);
+  React.useLayoutEffect(() => {
+    let live = true;
+    const fit = () => {
+      const b = box.current,
+        e = inn.current;
+      if (!live || !b || !e) return;
+      e.style.maxWidth = "none";
+      e.style.transform = "none";
+      const k = b.clientWidth / (e.scrollWidth || 1);
+      if (k >= 0.995 || !b.clientWidth) return;
+      e.style.maxWidth = `${b.clientWidth / 0.6}px`;
+      e.style.transform = `scaleX(${Math.max(0.6, k)})`;
+    };
+    fit();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+    const off = onSize(box.current, fit);
+    return () => {
+      live = false;
+      off();
+    };
+  }, [children]);
+  return React.createElement("span", {
+    ref: box,
+    style: {
+      display: "block",
+      minWidth: 0,
+      overflow: "hidden",
+      whiteSpace: "nowrap",
+      textAlign: "left",
+      ...style
+    }
+  }, React.createElement("span", {
+    ref: inn,
+    style: {
+      display: "inline-block",
+      verticalAlign: "top",
+      overflow: "hidden",
+      textOverflow: "ellipsis",
+      transformOrigin: "0 50%"
+    }
+  }, children));
+}
+const rankRows = (scores, names) => {
+  const a = names.map((name, i) => ({
+      i,
+      name,
+      v: scores[i] || 0
+    })).sort((x, y) => y.v - x.v || x.i - y.i),
+    even = a.every(r => r.v === a[0].v);
+  return a.map((r, k) => ({
+    ...r,
+    rank: even ? 0 : k + 1
+  }));
+};
+function RankList({
+  t,
+  rows,
+  form,
+  rowH,
+  width,
+  open,
+  onToggle
+}) {
+  const grid = form === "grid",
+    side = form === "side";
+  const tog = {
+    border: `1px solid ${t.bd}`,
+    borderRadius: 10,
+    background: t.sf,
+    color: t.dm,
+    fontFamily: "inherit",
+    fontWeight: 800,
+    cursor: "pointer",
+    boxSizing: "border-box",
+    whiteSpace: "nowrap",
+    lineHeight: 1.3
+  };
+  if (!open) return React.createElement("div", {
+    "data-ranklist": "off",
+    style: {
+      flexShrink: 0,
+      display: "flex",
+      justifyContent: "flex-end",
+      ...(side ? {
+        position: "absolute",
+        top: 0,
+        left: 0,
+        zIndex: 1
+      } : {
+        marginBottom: 8
+      })
+    }
+  }, React.createElement("button", {
+    "data-ranktoggle": true,
+    "aria-expanded": false,
+    onClick: onToggle,
+    style: {
+      ...tog,
+      minHeight: 34,
+      padding: "6px 12px",
+      fontSize: 12
+    }
+  }, "順位と点数を表示"));
+  const z = Math.min(rowH, (width - 96) / 4.6),
+    fs = a => Math.max(11, Math.round(z * a)),
+    tight = window.innerWidth < 350;
+  return React.createElement("div", {
+    "data-ranklist": form,
+    style: {
+      flexShrink: 0,
+      display: "flex",
+      alignItems: "stretch",
+      gap: 6,
+      ...(side ? {
+        width,
+        alignSelf: "center",
+        marginRight: 10
+      } : {
+        marginBottom: 8
+      })
+    }
+  }, React.createElement("div", {
+    style: {
+      flex: "1 1 0",
+      minWidth: 0,
+      boxSizing: "border-box",
+      display: "grid",
+      gridTemplateColumns: grid ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)",
+      columnGap: grid ? tight ? 10 : 20 : 0,
+      padding: grid ? tight ? "2px 7px" : "2px 10px" : "2px 14px",
+      borderRadius: 12,
+      border: `1px solid ${t.bd}`,
+      background: t.card
+    }
+  }, rows.map((r, k) => React.createElement("div", {
+    key: r.i,
+    "data-rankrow": r.i,
+    style: {
+      position: "relative",
+      display: "flex",
+      alignItems: "center",
+      gap: grid ? 5 : 10,
+      minWidth: 0,
+      height: rowH,
+      lineHeight: 1.2
+    }
+  }, k >= (grid ? 2 : 1) && React.createElement("i", {
+    style: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: 1,
+      background: t.bd
+    }
+  }), React.createElement("span", {
+    "data-rank": true,
+    style: {
+      flexShrink: 0,
+      minWidth: grid ? 0 : "1.9em",
+      fontSize: grid ? 11 : fs(0.43),
+      fontWeight: 900,
+      whiteSpace: "nowrap",
+      color: r.rank === 1 ? t.gd : t.dm
+    }
+  }, r.rank ? `${r.rank}位` : "―"), React.createElement(FitLine, {
+    style: {
+      flex: "1 1 0",
+      fontSize: grid ? 12 : fs(0.49),
+      fontWeight: 700,
+      color: t.tx,
+      lineHeight: 1.3
+    }
+  }, r.name), React.createElement("span", {
+    "data-rankpt": true,
+    style: {
+      flexShrink: 0,
+      fontSize: grid ? 13 : fs(0.55),
+      fontWeight: 900,
+      fontVariantNumeric: "tabular-nums",
+      letterSpacing: "-0.01em",
+      whiteSpace: "nowrap",
+      color: r.v < 0 ? t.rd : t.tx
+    }
+  }, r.v.toLocaleString())))), React.createElement("button", {
+    "data-ranktoggle": true,
+    "aria-expanded": true,
+    "aria-label": "順位と点数を隠す",
+    onClick: onToggle,
+    style: {
+      ...tog,
+      flex: "0 0 40px",
+      padding: 0,
+      fontSize: 12
+    }
+  }, "隠す"));
+}
+function TableArea({
+  pc,
+  list,
+  hold,
+  children
+}) {
+  const ref = React.useRef(null),
+    last = React.useRef(null),
+    [box, setBox] = useState(null);
+  React.useLayoutEffect(() => {
+    const f = () => {
+      const e = ref.current;
+      if (e) setBox(b => b && b.w === e.clientWidth && b.h === e.clientHeight ? b : {
+        w: e.clientWidth,
+        h: e.clientHeight
+      });
+    };
+    f();
+    return onSize(ref.current, f);
+  }, []);
+  const w = box ? box.w : 0,
+    h = box ? box.h : 0,
+    side = w - h >= 260,
+    free = side ? h : h - w,
+    rowH = Math.min(40, Math.floor((free - 22) / pc));
+  const form = side ? "side" : rowH >= 24 ? "rows" : "grid";
+  if (box && !(hold && last.current && last.current.w === w)) last.current = {
+    w,
+    look: {
+      form,
+      rowH: form === "grid" ? 23 : Math.max(20, rowH),
+      width: side ? Math.min(290, Math.max(240, Math.round(w * 0.32))) : w
+    }
+  };
+  return React.createElement("div", {
+    ref: ref,
+    style: {
+      position: "relative",
+      flex: "1 1 auto",
+      minHeight: 0,
+      display: "flex",
+      flexDirection: side ? "row" : "column"
+    }
+  }, box && list && list(last.current.look), React.createElement("div", {
+    style: {
+      flex: "1 1 0",
+      minWidth: 0,
+      minHeight: 0,
+      containerType: "size",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center"
+    }
+  }, children));
+}
 const CAM = {
   close: null,
   subs: new Set(),
@@ -18141,7 +18408,6 @@ input, select { padding: 10px 14px; }
   const [tableMode, setTableMode] = useState(true);
   const [homeCat, setHomeCat] = useState(null);
   const [tmWinStep, setTmWinStep] = useState(null);
-  const [gwFlip, setGwFlip] = useState(false);
   const [tmCorrectBackup, setTmCorrectBackup] = useState(null);
   const [tmDrawMode, setTmDrawMode] = useState(false);
   const [showRoundEdit, setShowRoundEdit] = useState(false);
@@ -18264,6 +18530,20 @@ input, select { padding: 10px 14px; }
   const shareApp = () => shareLink(SHARE_TITLE, SHARE_TEXT, SHARE_URL());
   const shareMyCode = () => shareLink("卓上ポンづけ｜友達追加", `卓上ポンづけで友達になりましょう。このリンクを開くと、わたしの個人ID（${myCode}）が入った状態で開きます。`, FRIEND_LINK(myCode));
   const [tmMenu, setTmMenu] = useState(false);
+  const [rankOpen, setRankOpen] = useState(() => {
+    try {
+      return localStorage.getItem("mj_rank_list") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const toggleRank = () => {
+    const v = !rankOpen;
+    setRankOpen(v);
+    try {
+      localStorage.setItem("mj_rank_list", v ? "1" : "0");
+    } catch {}
+  };
   const [seatRot, setSeatRot] = useState(0);
   const [playerDetail, setPlayerDetail] = useState(null);
   const [rankPeek, setRankPeek] = useState(null);
@@ -19558,8 +19838,7 @@ input, select { padding: 10px 14px; }
         ...card,
         maxWidth: 400,
         width: "100%",
-        margin: 0,
-        transform: showRuleCheck === "flip" ? "rotate(180deg)" : "none"
+        margin: 0
       },
       onClick: e => e.stopPropagation()
     }, React.createElement("div", {
@@ -28814,7 +29093,6 @@ input, select { padding: 10px 14px; }
   const openHandWinRef = React.useRef(() => {});
   const TableMenuModal = () => {
     if (!tmMenu) return null;
-    const flip = tmMenu === "flip";
     const close = () => setTmMenu(false);
     const canFix = rounds.length > 0;
     const item = (icon, label, hint, on, disabled) => React.createElement("button", {
@@ -28882,8 +29160,7 @@ input, select { padding: 10px 14px; }
         ...card,
         maxWidth: 400,
         width: "100%",
-        margin: 0,
-        transform: flip ? "rotate(180deg)" : "none"
+        margin: 0
       },
       onClick: e => e.stopPropagation()
     }, React.createElement("div", {
@@ -28916,7 +29193,7 @@ input, select { padding: 10px 14px; }
     }, "✕")), !byHand && !reviewing && fixIdx === null && item("🀄", "アガリ入力", "2人同時のロンや、写真を使えないときに、手で入れます", () => {
       setTmMenu(false);
       setTmDrawMode(false);
-      openHandWinRef.current(!!flip);
+      openHandWinRef.current();
     }), !byPhoto && !reviewing && fixIdx === null && item("🔍", "リーチの待ちを調べる", "手牌の写真か、並べた牌から、待ち牌と点数を出します", () => {
       setTmMenu(false);
       setPhotoUI({
@@ -28926,10 +29203,10 @@ input, select { padding: 10px 14px; }
     }), item("✏️", "局の修正", canFix ? "終わった局を選んで入力し直します" : "まだ終わった局がありません", () => {
       setTmMenu(false);
       setEditingRoundIdx(null);
-      setShowRoundEdit(flip ? "flip" : true);
+      setShowRoundEdit(true);
     }, !canFix), item("📋", "ルールの確認・変更", "この対局のルールを確認して、その場で変えられます", () => {
       setTmMenu(false);
-      setShowRuleCheck(flip ? "flip" : true);
+      setShowRuleCheck(true);
     }), !reviewing && fixIdx === null && item("⚠️", "チョンボ", "誤ロン・誤ツモなどの罰符を入れます（局はやり直し）", () => {
       setTmMenu(false);
       setTmWinStep(null);
@@ -28971,8 +29248,7 @@ input, select { padding: 10px 14px; }
   }, React.createElement("div", {
     style: {
       width: "100%",
-      maxWidth: 400,
-      transform: showRoundEdit === "flip" ? "rotate(180deg)" : "none"
+      maxWidth: 400
     }
   }, React.createElement("div", {
     style: card
@@ -29194,6 +29470,7 @@ input, select { padding: 10px 14px; }
       const scale = n <= 4 ? 1 : n <= 6 ? 0.88 : n <= 8 ? 0.76 : n <= 11 ? 0.66 : 0.58;
       return `max(10px, ${(base * scale).toFixed(2)}cqmin)`;
     };
+    const ranks = rankRows(scores, players.slice(0, PC));
     const panelInner = i => {
       const isDealer = i === dealerIdx;
       const seatWind = SEAT_WINDS[(i - dealerIdx + PC) % PC];
@@ -29600,7 +29877,6 @@ input, select { padding: 10px 14px; }
         border: `1px solid ${t.bd}`
       })
     });
-    const rowSeat = flip => ((flip && PC === 4 ? 2 : 0) + seatRot) % PC;
     const BAR_GAP = "clamp(4px, 1.6vw, 8px)";
     const barIcon = fs => ({
       ...smallBtn(),
@@ -29643,14 +29919,14 @@ input, select { padding: 10px 14px; }
       textOverflow: "ellipsis",
       fontSize: "clamp(12px, 3.7vw, 16px)"
     });
-    const rankBtn = flip => React.createElement("button", {
+    const rankBtn = () => React.createElement("button", {
       "aria-label": "順位と点差",
       style: {
         ...barIcon("clamp(14px, 4.2vw, 17px)")
       },
       onClick: () => {
         setRankPeekMode("rank");
-        setRankPeek(rowSeat(flip));
+        setRankPeek(seatRot % PC);
       }
     }, withLabel("📊", "順位"));
     const rotateBtn = () => React.createElement("button", {
@@ -29665,22 +29941,19 @@ input, select { padding: 10px 14px; }
     }, withLabel(React.createElement(RotateIcon, {
       size: 18
     }), "向き"));
-    const openHandWin = flip => {
+    const openHandWin = () => {
       resetGW();
       setGRiichi(fixSeedRiichi());
       setRonPick([]);
       setMultiRon(null);
       setRonLoserPick(null);
       setTmCorrectBackup(null);
-      setGwFlip(!!flip && PC === 4);
       setTmWinStep("winner");
     };
     openHandWinRef.current = openHandWin;
-    const actionRow = flip => flip && (reviewing || correctingDrawIdx !== null) ? null : React.createElement("div", {
+    const actionRow = () => React.createElement("div", {
       style: {
-        transform: flip ? "rotate(180deg)" : "none",
-        marginBottom: flip ? 8 : 0,
-        marginTop: flip ? 0 : 10
+        marginTop: 10
       }
     }, tmDrawMode ? React.createElement(React.Fragment, null, React.createElement("div", {
       style: {
@@ -29815,8 +30088,8 @@ input, select { padding: 10px 14px; }
     }, React.createElement("button", {
       "aria-label": "ルール確認",
       style: barIcon(),
-      onClick: () => setShowRuleCheck(flip ? "flip" : true)
-    }, withLabel("📋", "ルール")), rankBtn(flip), React.createElement("button", {
+      onClick: () => setShowRuleCheck(true)
+    }, withLabel("📋", "ルール")), rankBtn(), React.createElement("button", {
       style: barMain("p"),
       onClick: () => {
         setEditingRoundIdx(null);
@@ -29830,10 +30103,10 @@ input, select { padding: 10px 14px; }
     }, React.createElement("button", {
       "aria-label": "メニュー",
       style: barIcon(),
-      onClick: () => setTmMenu(flip ? "flip" : true)
-    }, withLabel("📋", "修正")), rankBtn(flip), (byHand || fixIdx !== null) && React.createElement("button", {
+      onClick: () => setTmMenu(true)
+    }, withLabel("📋", "修正")), rankBtn(), (byHand || fixIdx !== null) && React.createElement("button", {
       style: barMain("p"),
-      onClick: () => openHandWin(flip)
+      onClick: openHandWin
     }, "アガリ入力"), React.createElement("button", {
       style: barMain(),
       onClick: () => {
@@ -29928,24 +30201,22 @@ input, select { padding: 10px 14px; }
         fontSize: 13,
         fontWeight: 800
       }
-    }, "✓ 前回の対局のつづきから再開しました"), RuleCheckModal(), TableMenuModal(), RonRuleWarnModal(), actionRow(true), React.createElement("div", {
-      style: {
-        flex: "1 1 auto",
-        minHeight: 0,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center"
-      }
+    }, "✓ 前回の対局のつづきから再開しました"), RuleCheckModal(), TableMenuModal(), RonRuleWarnModal(), React.createElement(TableArea, {
+      pc: PC,
+      hold: !!tmWinStep || tmDrawMode,
+      list: reviewing || fixIdx !== null || correctingDrawIdx !== null ? null : o => React.createElement(RankList, {
+        t: t,
+        rows: ranks,
+        open: rankOpen,
+        onToggle: toggleRank,
+        ...o
+      })
     }, React.createElement("div", {
       style: {
         position: "relative",
-        aspectRatio: "1 / 1",
-        width: "100%",
-        height: "auto",
-        maxWidth: "100%",
-        maxHeight: "100%",
-        flex: "0 1 auto",
-        margin: "auto",
+        flexShrink: 0,
+        width: "min(100cqw, 100cqh)",
+        height: "min(100cqw, 100cqh)",
         containerType: "size",
         backgroundImage: `url(${TABLE_IMG})`,
         backgroundSize: "100% 100%",
@@ -30324,7 +30595,7 @@ input, select { padding: 10px 14px; }
         fontWeight: 800,
         lineHeight: 1.4
       }
-    }, "📱 ", !roomId ? byPhoto ? "つなぐ" : "スマホをつなぐ" : `${roomSeats.length}台${byPhoto ? "" : " つながっています"}`)), actionRow(false), reviewing && React.createElement("button", {
+    }, "📱 ", !roomId ? byPhoto ? "つなぐ" : "スマホをつなぐ" : `${roomSeats.length}台${byPhoto ? "" : " つながっています"}`)), actionRow(), reviewing && React.createElement("button", {
       onClick: () => {
         if (!window.confirm("修正をやめて、修正前の結果に戻しますか？")) return;
         cancelReviewing();
@@ -30625,8 +30896,7 @@ input, select { padding: 10px 14px; }
       paddingTop: 'calc(env(safe-area-inset-top, 0px) + 20px)',
       paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 20px)',
       overflowY: "auto",
-      WebkitOverflowScrolling: "touch",
-      transform: tableMode && gwFlip ? "rotate(180deg)" : "none"
+      WebkitOverflowScrolling: "touch"
     }
   }, React.createElement("div", {
     style: {
@@ -37236,7 +37506,6 @@ input, select { padding: 10px 14px; }
           setMultiRon(null);
           setRonLoserPick(null);
           setTmCorrectBackup(null);
-          setGwFlip(false);
           setGWinner(r.winner);
           setGTsumo(r.tsumo);
           setGLoser(r.loser);

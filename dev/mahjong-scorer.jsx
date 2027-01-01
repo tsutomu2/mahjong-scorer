@@ -1276,6 +1276,83 @@ const payerLine = (pc, parent, tsumo, loserName) => (!tsumo ? `${loserName ? `${
   : parent || pc === 3 ? `ほかの${pc - 1}人が、1人ずつ払う` : "ほかの子2人と親が、1人ずつ払う");
 // 文を「|」の位置でだけ折り返す（単語の途中で切れないように）
 const phrase = (s) => String(s || "").split("|").map((x, i) => <span key={i} style={{ display: "inline-block" }}>{x}</span>);
+// 要素の大きさが変わるたびに f を呼ぶ（古いブラウザでは画面の大きさが変わったとき）
+const onSize = (el, f) => {
+  if (window.ResizeObserver) { const o = new ResizeObserver(f); o.observe(el); return () => o.disconnect(); }
+  window.addEventListener("resize", f); return () => window.removeEventListener("resize", f);
+};
+// 1行の文字を、入れ物の幅に収める。入りきらないときだけ横に縮める（0.6倍まで。まだ長ければ末尾を…にする）
+function FitLine({ children, style }) {
+  const box = React.useRef(null), inn = React.useRef(null);
+  React.useLayoutEffect(() => {
+    let live = true;
+    const fit = () => {
+      const b = box.current, e = inn.current; if (!live || !b || !e) return;
+      e.style.maxWidth = "none"; e.style.transform = "none";
+      const k = b.clientWidth / (e.scrollWidth || 1);
+      if (k >= 0.995 || !b.clientWidth) return;
+      e.style.maxWidth = `${b.clientWidth / 0.6}px`; e.style.transform = `scaleX(${Math.max(0.6, k)})`;
+    };
+    fit(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+    const off = onSize(box.current, fit);
+    return () => { live = false; off(); };
+  }, [children]);
+  return (
+    <span ref={box} style={{ display: "block", minWidth: 0, overflow: "hidden", whiteSpace: "nowrap", textAlign: "left", ...style }}>
+      <span ref={inn} style={{ display: "inline-block", verticalAlign: "top", overflow: "hidden", textOverflow: "ellipsis", transformOrigin: "0 50%" }}>{children}</span>
+    </span>
+  );
+}
+// いまの順位。同点は起家に近い席が上位。まだ全員同点のとき（対局のはじめ）は、順位を付けない（rank: 0）
+const rankRows = (scores, names) => {
+  const a = names.map((name, i) => ({ i, name, v: scores[i] || 0 })).sort((x, y) => y.v - x.v || x.i - y.i), even = a.every(r => r.v === a[0].v);
+  return a.map((r, k) => ({ ...r, rank: even ? 0 : k + 1 }));
+};
+// 卓の上に出す、いまの順位と点数の一覧。form: rows=1人1行 / grid=2列（縦が足りない端末） / side=卓の左（横長の画面）
+function RankList({ t, rows, form, rowH, width, open, onToggle }) {
+  const grid = form === "grid", side = form === "side";
+  const tog = { border: `1px solid ${t.bd}`, borderRadius: 10, background: t.sf, color: t.dm, fontFamily: "inherit", fontWeight: 800, cursor: "pointer", boxSizing: "border-box", whiteSpace: "nowrap", lineHeight: 1.3 };
+  if (!open) return (
+    <div data-ranklist="off" style={{ flexShrink: 0, display: "flex", justifyContent: "flex-end", ...(side ? { position: "absolute", top: 0, left: 0, zIndex: 1 } : { marginBottom: 8 }) }}>
+      <button data-ranktoggle aria-expanded={false} onClick={onToggle} style={{ ...tog, minHeight: 34, padding: "6px 12px", fontSize: 12 }}>順位と点数を表示</button>
+    </div>
+  );
+  // 字の大きさは、行の高さと幅の小さいほうに合わせる（4文字の名前と6けたの点数が並ぶ幅）
+  const z = Math.min(rowH, (width - 96) / 4.6), fs = (a) => Math.max(11, Math.round(z * a)), tight = window.innerWidth < 350;
+  return (
+    <div data-ranklist={form} style={{ flexShrink: 0, display: "flex", alignItems: "stretch", gap: 6, ...(side ? { width, alignSelf: "center", marginRight: 10 } : { marginBottom: 8 }) }}>
+      <div style={{ flex: "1 1 0", minWidth: 0, boxSizing: "border-box", display: "grid", gridTemplateColumns: grid ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)", columnGap: grid ? (tight ? 10 : 20) : 0, padding: grid ? (tight ? "2px 7px" : "2px 10px") : "2px 14px", borderRadius: 12, border: `1px solid ${t.bd}`, background: t.card }}>
+        {rows.map((r, k) => (
+          <div key={r.i} data-rankrow={r.i} style={{ position: "relative", display: "flex", alignItems: "center", gap: grid ? 5 : 10, minWidth: 0, height: rowH, lineHeight: 1.2 }}>
+            {k >= (grid ? 2 : 1) && <i style={{ position: "absolute", top: 0, left: 0, right: 0, height: 1, background: t.bd }} />}
+            <span data-rank style={{ flexShrink: 0, minWidth: grid ? 0 : "1.9em", fontSize: grid ? 11 : fs(0.43), fontWeight: 900, whiteSpace: "nowrap", color: r.rank === 1 ? t.gd : t.dm }}>{r.rank ? `${r.rank}位` : "―"}</span>
+            <FitLine style={{ flex: "1 1 0", fontSize: grid ? 12 : fs(0.49), fontWeight: 700, color: t.tx, lineHeight: 1.3 }}>{r.name}</FitLine>
+            <span data-rankpt style={{ flexShrink: 0, fontSize: grid ? 13 : fs(0.55), fontWeight: 900, fontVariantNumeric: "tabular-nums", letterSpacing: "-0.01em", whiteSpace: "nowrap", color: r.v < 0 ? t.rd : t.tx }}>{r.v.toLocaleString()}</span>
+          </div>
+        ))}
+      </div>
+      <button data-ranktoggle aria-expanded={true} aria-label="順位と点数を隠す" onClick={onToggle} style={{ ...tog, flex: "0 0 40px", padding: 0, fontSize: 12 }}>隠す</button>
+    </div>
+  );
+}
+// 卓と、その上（横長の画面では左）の一覧の置き場所。空いている広さを測って、一覧の形を決める。卓はいつも正方形。
+// hold=アガリ・流局を入れている途中。下のボタンの高さが変わっても、一覧の大きさは変えない
+function TableArea({ pc, list, hold, children }) {
+  const ref = React.useRef(null), last = React.useRef(null), [box, setBox] = useState(null);
+  React.useLayoutEffect(() => {
+    const f = () => { const e = ref.current; if (e) setBox(b => (b && b.w === e.clientWidth && b.h === e.clientHeight ? b : { w: e.clientWidth, h: e.clientHeight })); };
+    f(); return onSize(ref.current, f);
+  }, []);
+  const w = box ? box.w : 0, h = box ? box.h : 0, side = w - h >= 260, free = side ? h : h - w, rowH = Math.min(40, Math.floor((free - 22) / pc));
+  const form = side ? "side" : rowH >= 24 ? "rows" : "grid";
+  if (box && !(hold && last.current && last.current.w === w)) last.current = { w, look: { form, rowH: form === "grid" ? 23 : Math.max(20, rowH), width: side ? Math.min(290, Math.max(240, Math.round(w * 0.32))) : w } };
+  return (
+    <div ref={ref} style={{ position: "relative", flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: side ? "row" : "column" }}>
+      {box && list && list(last.current.look)}
+      <div style={{ flex: "1 1 0", minWidth: 0, minHeight: 0, containerType: "size", display: "flex", alignItems: "center", justifyContent: "center" }}>{children}</div>
+    </div>
+  );
+}
 
 // 撮影・写真選びのボタン（iPhoneでは、押すとすぐカメラが開く）
 // ── 枠つきのカメラ ──
@@ -8459,13 +8536,11 @@ input, select { padding: 10px 14px; }
   const [tableMode, setTableMode] = useState(true);
   const [homeCat, setHomeCat] = useState(null); // null | play | practice | settings
   const [tmWinStep, setTmWinStep] = useState(null); // null | "winner" | "how"
-  // 向かいの席（上側のボタン）から入力を始めたか。翻・符・確認の画面をその人向きにする
-  const [gwFlip, setGwFlip] = useState(false);
   // 最終確認画面の「訂正」で卓の選択に戻ったときの控え。
   // 選択をキャンセルしたら対局画面ではなく元の確認画面に戻す
   const [tmCorrectBackup, setTmCorrectBackup] = useState(null);
   const [tmDrawMode, setTmDrawMode] = useState(false); // 卓上モードの流局入力
-  const [showRoundEdit, setShowRoundEdit] = useState(false); // 局の修正モーダル（"flip" で180度回転）
+  const [showRoundEdit, setShowRoundEdit] = useState(false); // 局の修正モーダル
   // ── オフラインで開けるようにする（Service Worker）──
   // 本体と絵をあらかじめ取っておくので、圏外でもアプリが立ち上がる。
   // 新しい版が届いたら、押してもらってから切り替える（対局中に入れ替わらないように）
@@ -8578,7 +8653,10 @@ input, select { padding: 10px 14px; }
     FRIEND_LINK(myCode),
   );
 
-  const [tmMenu, setTmMenu] = useState(false);               // 卓上の📋メニュー（"flip" で180度回転）
+  const [tmMenu, setTmMenu] = useState(false);               // 卓上の📋メニュー
+  // 卓の上の「順位と点数の一覧」を出すか（この端末だけで覚える）
+  const [rankOpen, setRankOpen] = useState(() => { try { return localStorage.getItem("mj_rank_list") !== "0"; } catch { return true; } });
+  const toggleRank = () => { const v = !rankOpen; setRankOpen(v); try { localStorage.setItem("mj_rank_list", v ? "1" : "0"); } catch {} };
   const [seatRot, setSeatRot] = useState(0); // 卓の回転（0-3）自分を手前に持ってくる
   const [playerDetail, setPlayerDetail] = useState(null); // 変動履歴を表示するプレイヤーのindex
   const [rankPeek, setRankPeek] = useState(null);         // 長押しで順位・点差を表示するプレイヤーのindex
@@ -9412,8 +9490,6 @@ input, select { padding: 10px 14px; }
       }} onClick={() => { setShowRuleCheck(false); setRuleEditMode(false); setRcSet(null); }}>
         <div style={{
           ...card, maxWidth: 400, width: "100%", margin: 0,
-          // 上側（対面向き）のボタンから開いたときは、向かいの人が読める向きにする
-          transform: showRuleCheck === "flip" ? "rotate(180deg)" : "none",
         }} onClick={e => e.stopPropagation()}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
             <div>
@@ -14417,7 +14493,6 @@ input, select { padding: 10px 14px; }
   const openHandWinRef = React.useRef(() => {});   // 卓の「アガリ入力」と同じ動き
   const TableMenuModal = () => {
     if (!tmMenu) return null;
-    const flip = tmMenu === "flip";
     const close = () => setTmMenu(false);
     const canFix = rounds.length > 0;
     const item = (icon, label, hint, on, disabled) => (
@@ -14446,8 +14521,6 @@ input, select { padding: 10px 14px; }
       }} onClick={close}>
         <div style={{
           ...card, maxWidth: 400, width: "100%", margin: 0,
-          // 上側（対面向き）のボタンから開いたときは、向かいの人が読める向きにする
-          transform: flip ? "rotate(180deg)" : "none",
         }} onClick={e => e.stopPropagation()}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
             <span style={{ fontSize: 16, fontWeight: 800, color: t.tx }}>メニュー</span>
@@ -14456,17 +14529,17 @@ input, select { padding: 10px 14px; }
           </div>
           {!byHand && !reviewing && fixIdx === null && item("🀄", "アガリ入力",
             "2人同時のロンや、写真を使えないときに、手で入れます",
-            () => { setTmMenu(false); setTmDrawMode(false); openHandWinRef.current(!!flip); })}
+            () => { setTmMenu(false); setTmDrawMode(false); openHandWinRef.current(); })}
           {!byPhoto && !reviewing && fixIdx === null && item("🔍", "リーチの待ちを調べる",
             "手牌の写真か、並べた牌から、待ち牌と点数を出します",
             () => { setTmMenu(false); setPhotoUI({ mode: "wait", file: null }); })}
           {item("✏️", "局の修正",
             canFix ? "終わった局を選んで入力し直します" : "まだ終わった局がありません",
-            () => { setTmMenu(false); setEditingRoundIdx(null); setShowRoundEdit(flip ? "flip" : true); },
+            () => { setTmMenu(false); setEditingRoundIdx(null); setShowRoundEdit(true); },
             !canFix)}
           {item("📋", "ルールの確認・変更",
             "この対局のルールを確認して、その場で変えられます",
-            () => { setTmMenu(false); setShowRuleCheck(flip ? "flip" : true); })}
+            () => { setTmMenu(false); setShowRuleCheck(true); })}
           {/* 誤ロンなどは「アガリ入力」から探されることが多いので、ここにも入口を置く */}
           {!reviewing && fixIdx === null && item("⚠️", "チョンボ",
             "誤ロン・誤ツモなどの罰符を入れます（局はやり直し）",
@@ -14488,8 +14561,7 @@ input, select { padding: 10px 14px; }
   // 局の修正モーダル（卓上モード・通常画面の両方から使う）
   const RoundEditModal = () => !showRoundEdit ? null : (
           <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(12,17,23,0.98)", zIndex: 150, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "20px 16px", paddingTop: 'calc(env(safe-area-inset-top, 0px) + 20px)', paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 20px)', overflowY: "auto" }}>
-            {/* 上側（対面向き）のボタンから開いたときは、向かいの人が読める向きにする */}
-            <div style={{ width: "100%", maxWidth: 400, transform: showRoundEdit === "flip" ? "rotate(180deg)" : "none" }}>
+            <div style={{ width: "100%", maxWidth: 400 }}>
               <div style={card}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
                   <span style={{ fontSize: 16, fontWeight: 800 }}>局の修正</span>
@@ -14610,6 +14682,7 @@ input, select { padding: 10px 14px; }
       return `max(10px, ${(base * scale).toFixed(2)}cqmin)`;
     };
 
+    const ranks = rankRows(scores, players.slice(0, PC));
     const panelInner = (i) => {
       const isDealer = i === dealerIdx;
       const seatWind = SEAT_WINDS[(i - dealerIdx + PC) % PC];
@@ -14836,14 +14909,12 @@ input, select { padding: 10px 14px; }
       );
     };
 
-    // 操作ボタン列（上段は対面向きに180度回転）
+    // 操作ボタン列（卓の下、手前の人の向きだけ）
     const smallBtn = (v) => ({
       width: "100%", padding: "11px 6px", border: "none", borderRadius: 10,
       fontSize: 13, fontWeight: 700, cursor: "pointer", boxSizing: "border-box", lineHeight: 1.4,
       ...(v === "p" ? { background: t.acB, color: "#fff" } : { background: t.sf, color: t.tx, border: `1px solid ${t.bd}` }),
     });
-    // 順位ビューはボタンを押した側の席の人を基準にする（上のバーは対面向き）
-    const rowSeat = (flip) => (((flip && PC === 4) ? 2 : 0) + seatRot) % PC;
     // 操作バーは端末によって文字の出方が変わり、固定サイズだと横にはみ出す。
     // すき間・アイコン幅・文字を画面幅に合わせて縮め、さらに文字ボタンは
     // minWidth:0 にして、どうしても足りないときは枠から出ずに詰まるようにする
@@ -14868,9 +14939,10 @@ input, select { padding: 10px 14px; }
       whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
       fontSize: "clamp(12px, 3.7vw, 16px)",
     });
-    const rankBtn = (flip) => (
+    // 順位と点差は、手前の席の人を基準に出す
+    const rankBtn = () => (
       <button aria-label="順位と点差" style={{ ...barIcon("clamp(14px, 4.2vw, 17px)") }}
-        onClick={() => { setRankPeekMode("rank"); setRankPeek(rowSeat(flip)); }}>{withLabel("📊", "順位")}</button>
+        onClick={() => { setRankPeekMode("rank"); setRankPeek(seatRot % PC); }}>{withLabel("📊", "順位")}</button>
     );
     const rotateBtn = () => (
       <button aria-label="席順を回す" style={{
@@ -14879,13 +14951,10 @@ input, select { padding: 10px 14px; }
         {withLabel(<RotateIcon size={18} />, "向き")}
       </button>
     );
-    const openHandWin = (flip) => { resetGW(); setGRiichi(fixSeedRiichi()); setRonPick([]); setMultiRon(null); setRonLoserPick(null); setTmCorrectBackup(null); setGwFlip(!!flip && PC === 4); setTmWinStep("winner"); };
+    const openHandWin = () => { resetGW(); setGRiichi(fixSeedRiichi()); setRonPick([]); setMultiRon(null); setRonLoserPick(null); setTmCorrectBackup(null); setTmWinStep("winner"); };
     openHandWinRef.current = openHandWin;
-    const actionRow = (flip) => (flip && (reviewing || correctingDrawIdx !== null)) ? null : (
-      <div style={{
-        transform: flip ? "rotate(180deg)" : "none",
-        marginBottom: flip ? 8 : 0, marginTop: flip ? 0 : 10,
-      }}>
+    const actionRow = () => (
+      <div style={{ marginTop: 10 }}>
         {tmDrawMode ? (
           <>
             <div style={{ fontSize: 12, fontWeight: 700, color: fixIdx !== null ? t.gd : t.gn, textAlign: "center", marginBottom: 4 }}>
@@ -14966,8 +15035,8 @@ input, select { padding: 10px 14px; }
              「アガリ入力」「流局」は出さない（押すと局が増えてしまう） */
           <div style={{ display: "flex", gap: BAR_GAP }}>
             <button aria-label="ルール確認" style={barIcon()}
-              onClick={() => setShowRuleCheck(flip ? "flip" : true)}>{withLabel("📋", "ルール")}</button>
-            {rankBtn(flip)}
+              onClick={() => setShowRuleCheck(true)}>{withLabel("📋", "ルール")}</button>
+            {rankBtn()}
             <button style={barMain("p")}
               onClick={() => { setEditingRoundIdx(null); setShowRoundEdit(true); }}>✏️ 局を選んで修正</button>
             {rotateBtn()}
@@ -14975,9 +15044,9 @@ input, select { padding: 10px 14px; }
         ) : (
           <div style={{ display: "flex", gap: BAR_GAP }}>
             <button aria-label="メニュー" style={barIcon()}
-              onClick={() => setTmMenu(flip ? "flip" : true)}>{withLabel("📋", "修正")}</button>
-            {rankBtn(flip)}
-            {(byHand || fixIdx !== null) && <button style={barMain("p")} onClick={() => openHandWin(flip)}>アガリ入力</button>}
+              onClick={() => setTmMenu(true)}>{withLabel("📋", "修正")}</button>
+            {rankBtn()}
+            {(byHand || fixIdx !== null) && <button style={barMain("p")} onClick={openHandWin}>アガリ入力</button>}
             <button style={barMain()} onClick={() => { setDrawTenpai(fixSeedTenpai()); setTmDrawMode(true); }}>流局</button>
             {/* 対局を保留はめったに押さないので、「アガリ入力」から離して外側に置く */}
             <button aria-label="対局を保留" style={barIcon()}
@@ -15035,16 +15104,11 @@ input, select { padding: 10px 14px; }
         {RuleCheckModal()}
         {TableMenuModal()}
         {RonRuleWarnModal()}
-        {actionRow(true)}
-
+        {/* 終わった局を直しているあいだは、いまの順位ではないので一覧を出さない */}
+        <TableArea pc={PC} hold={!!tmWinStep || tmDrawMode} list={(reviewing || fixIdx !== null || correctingDrawIdx !== null) ? null : (o) => <RankList t={t} rows={ranks} open={rankOpen} onToggle={toggleRank} {...o} />}>
         <div style={{
-          flex: "1 1 auto", minHeight: 0,
-          display: "flex", alignItems: "center", justifyContent: "center",
-        }}>
-        <div style={{
-          position: "relative", aspectRatio: "1 / 1",
-          width: "100%", height: "auto", maxWidth: "100%", maxHeight: "100%",
-          flex: "0 1 auto", margin: "auto",
+          position: "relative", flexShrink: 0,
+          width: "min(100cqw, 100cqh)", height: "min(100cqw, 100cqh)",
           containerType: "size",
           backgroundImage: `url(${TABLE_IMG})`,
           backgroundSize: "100% 100%", backgroundColor: "#103526",
@@ -15268,9 +15332,9 @@ input, select { padding: 10px 14px; }
             </div>
           </div>
         </div>
-        </div>
+        </TableArea>
 
-        {/* 写真でアガリ。撮るときは端末を手に取るので、向かい側のバーには置かず手前だけに出す */}
+        {/* 写真でアガリ */}
         {!reviewing && fixIdx === null && !tmWinStep && !tmDrawMode && correctingDrawIdx === null && (
           <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
             {byPhoto && photoButton("win", {
@@ -15285,7 +15349,7 @@ input, select { padding: 10px 14px; }
             }}>📱 {!roomId ? (byPhoto ? "つなぐ" : "スマホをつなぐ") : `${roomSeats.length}台${byPhoto ? "" : " つながっています"}`}</button>}
           </div>
         )}
-        {actionRow(false)}
+        {actionRow()}
         {reviewing && (
           <button onClick={() => {
             if (!window.confirm("修正をやめて、修正前の結果に戻しますか？")) return;
@@ -15433,8 +15497,7 @@ input, select { padding: 10px 14px; }
 
       {/* ── Round Wizard Modal ── */}
       {showGW && (
-        /* 向かいの席から入力を始めたときは、画面ごと逆さにしてその人が読める向きにする */
-        <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(12,17,23,0.98)", zIndex: 100, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "20px 16px", paddingTop: 'calc(env(safe-area-inset-top, 0px) + 20px)', paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 20px)', overflowY: "auto", WebkitOverflowScrolling: "touch", transform: (tableMode && gwFlip) ? "rotate(180deg)" : "none" }}>
+        <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(12,17,23,0.98)", zIndex: 100, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "20px 16px", paddingTop: 'calc(env(safe-area-inset-top, 0px) + 20px)', paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 20px)', overflowY: "auto", WebkitOverflowScrolling: "touch" }}>
           <div style={{ width: "100%", maxWidth: 400 }}>
             {/* 確認画面の「訂正」から来たときは、どのステップからでも
                 やめて確認画面に戻れるようにする */}
@@ -18769,7 +18832,7 @@ input, select { padding: 10px 14px; }
           if (rem) closeRemote({ s: "done", text: r.text });
           setPhotoUI(null);
           if (mode === "win") {
-            resetGW(); setRonPick([]); setMultiRon(null); setRonLoserPick(null); setTmCorrectBackup(null); setGwFlip(false);
+            resetGW(); setRonPick([]); setMultiRon(null); setRonLoserPick(null); setTmCorrectBackup(null);
             setGWinner(r.winner); setGTsumo(r.tsumo); setGLoser(r.loser);
             setGHan(r.han); setGFu(fuOf(r));
             // 卓上で宣言し忘れたリーチも、記録に残す（棒は本人に戻るので点数は変わらない）
