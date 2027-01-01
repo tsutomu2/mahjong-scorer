@@ -6295,7 +6295,7 @@ function SubApp({
       gap: 10,
       marginTop: 8
     }
-  }, act("wait", "🀄", "リーチの待ち", st.key === false ? "待ち牌と点数" : "写真で待ちと点数", t.ac, openWait, waitSeen()), act("win", "📷", "アガった！", "手牌を撮る", t.gd, openShoot, shotSeen())), st.key !== false && React.createElement("button", {
+  }, act("wait", "🀄", "リーチの待ち", st.key === false ? "待ち牌と点数" : "写真で待ちと点数", t.ac, openWait, waitSeen()), st.win !== false && act("win", "📷", "アガった！", "手牌を撮る", t.gd, openShoot, shotSeen())), st.key !== false && st.win !== false && React.createElement("button", {
     onClick: () => openShoot(null),
     style: {
       ...link,
@@ -7681,6 +7681,23 @@ function MahjongApp() {
   const [gKnownNaki, setGKnownNaki] = useState(null);
   const [yakuPickerOpen, setYakuPickerOpen] = useState(false);
   const [photoUI, setPhotoUI] = useState(null);
+  const [winBy, setWinBy] = useState(() => {
+    try {
+      const v = localStorage.getItem("mj_win_by");
+      return v === "photo" || v === "hand" ? v : "both";
+    } catch {
+      return "both";
+    }
+  });
+  const saveWinBy = v => {
+    setWinBy(v);
+    try {
+      localStorage.setItem("mj_win_by", v);
+    } catch {}
+  };
+  const byPhoto = winBy !== "hand",
+    byHand = winBy !== "photo";
+  const HAND_AT = byHand ? "「アガリ入力」" : "「📋 修正」の中の「アガリ入力」";
   const [photoApply, setPhotoApply] = useState(false);
   const [, setPhotoConfTick] = useState(0);
   const photoButton = (mode, style, label) => photoRoute() && (claudeConf().n || 0) > 0 ? React.createElement(PhotoPick, {
@@ -22348,7 +22365,85 @@ input, select { padding: 10px 14px; }
       onUnitChange: u => editDraft({
         rateUnit: u
       })
-    })), secHdr("photo", "📷", "写真で点数計算", photoRoute() ? "使えます" : "APIキーを入れると使えます"), setOpen === "photo" && React.createElement("div", {
+    })), secHdr("winby", "🀄", "アガリの入れ方", {
+      both: "どちらも使える",
+      photo: "写真でアガリだけ",
+      hand: "アガリ入力だけ"
+    }[winBy]), setOpen === "winby" && React.createElement("div", {
+      style: {
+        ...card,
+        padding: 16,
+        marginTop: 4
+      }
+    }, React.createElement("div", {
+      style: {
+        display: "grid",
+        gap: 8
+      }
+    }, [["both", "どちらも使える", "対局の画面に「写真でアガリ」と「アガリ入力」の両方を出します"], ["photo", "写真でアガリだけ", "「アガリ入力」は「📋 修正」の中に入れます。2人同時のロンや、写真を使えないときに使ってください"], ["hand", "アガリ入力だけ", "写真のボタンを出しません。つないだスマホからも、アガリの写真は送れなくなります"]].map(([v, l, d]) => React.createElement("button", {
+      key: v,
+      "data-winby": v,
+      "aria-pressed": winBy === v,
+      onClick: () => saveWinBy(v),
+      style: {
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
+        width: "100%",
+        textAlign: "left",
+        padding: "12px 12px",
+        borderRadius: 11,
+        cursor: "pointer",
+        border: `2px solid ${winBy === v ? t.ac : t.bd}`,
+        background: winBy === v ? t.acS : "transparent",
+        color: t.tx
+      }
+    }, React.createElement("span", {
+      "aria-hidden": "true",
+      style: {
+        flexShrink: 0,
+        width: 20,
+        height: 20,
+        borderRadius: 10,
+        border: `2px solid ${winBy === v ? t.ac : t.dm}`,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center"
+      }
+    }, winBy === v && React.createElement("span", {
+      style: {
+        width: 10,
+        height: 10,
+        borderRadius: 5,
+        background: t.ac
+      }
+    })), React.createElement("span", {
+      style: {
+        minWidth: 0
+      }
+    }, React.createElement("span", {
+      style: {
+        display: "block",
+        fontSize: 15,
+        fontWeight: 800,
+        lineHeight: 1.5
+      }
+    }, l), React.createElement("span", {
+      style: {
+        display: "block",
+        fontSize: 12,
+        color: t.dm,
+        lineHeight: 1.6,
+        textWrap: "pretty"
+      }
+    }, d))))), winBy === "photo" && !photoRoute() && React.createElement("div", {
+      style: {
+        fontSize: 13,
+        color: t.gd,
+        lineHeight: 1.7,
+        marginTop: 10
+      }
+    }, "写真を使うには、下の「写真で点数計算」でAPIキーを入れてください")), secHdr("photo", "📷", "写真で点数計算", photoRoute() ? "使えます" : "APIキーを入れると使えます"), setOpen === "photo" && React.createElement("div", {
       style: {
         ...card,
         padding: 16,
@@ -28029,6 +28124,7 @@ input, select { padding: 10px 14px; }
     style: actionBtn(),
     onClick: () => setSetupStep(activeLeagueId ? 1 : 3)
   }, activeLeagueId ? "席決めをやり直す" : "設定を修正する")));
+  const openHandWinRef = React.useRef(() => {});
   const TableMenuModal = () => {
     if (!tmMenu) return null;
     const flip = tmMenu === "flip";
@@ -28130,7 +28226,17 @@ input, select { padding: 10px 14px; }
         padding: "0 6px"
       },
       onClick: close
-    }, "✕")), item("✏️", "局の修正", canFix ? "終わった局を選んで入力し直します" : "まだ終わった局がありません", () => {
+    }, "✕")), !byHand && !reviewing && fixIdx === null && item("🀄", "アガリ入力", "2人同時のロンや、写真を使えないときに、手で入れます", () => {
+      setTmMenu(false);
+      setTmDrawMode(false);
+      openHandWinRef.current(!!flip);
+    }), !byPhoto && !reviewing && fixIdx === null && item("🔍", "リーチの待ちを調べる", "手牌の写真か、並べた牌から、待ち牌と点数を出します", () => {
+      setTmMenu(false);
+      setPhotoUI({
+        mode: "wait",
+        file: null
+      });
+    }), item("✏️", "局の修正", canFix ? "終わった局を選んで入力し直します" : "まだ終わった局がありません", () => {
       setTmMenu(false);
       setEditingRoundIdx(null);
       setShowRoundEdit(flip ? "flip" : true);
@@ -28836,6 +28942,17 @@ input, select { padding: 10px 14px; }
     }, withLabel(React.createElement(RotateIcon, {
       size: 18
     }), "向き"));
+    const openHandWin = flip => {
+      resetGW();
+      setGRiichi(fixSeedRiichi());
+      setRonPick([]);
+      setMultiRon(null);
+      setRonLoserPick(null);
+      setTmCorrectBackup(null);
+      setGwFlip(!!flip && PC === 4);
+      setTmWinStep("winner");
+    };
+    openHandWinRef.current = openHandWin;
     const actionRow = flip => flip && (reviewing || correctingDrawIdx !== null) ? null : React.createElement("div", {
       style: {
         transform: flip ? "rotate(180deg)" : "none",
@@ -28991,18 +29108,9 @@ input, select { padding: 10px 14px; }
       "aria-label": "メニュー",
       style: barIcon(),
       onClick: () => setTmMenu(flip ? "flip" : true)
-    }, withLabel("📋", "修正")), rankBtn(flip), React.createElement("button", {
+    }, withLabel("📋", "修正")), rankBtn(flip), (byHand || fixIdx !== null) && React.createElement("button", {
       style: barMain("p"),
-      onClick: () => {
-        resetGW();
-        setGRiichi(fixSeedRiichi());
-        setRonPick([]);
-        setMultiRon(null);
-        setRonLoserPick(null);
-        setTmCorrectBackup(null);
-        setGwFlip(!!flip && PC === 4);
-        setTmWinStep("winner");
-      }
+      onClick: () => openHandWin(flip)
     }, "アガリ入力"), React.createElement("button", {
       style: barMain(),
       onClick: () => {
@@ -29503,7 +29611,7 @@ input, select { padding: 10px 14px; }
         gap: 8,
         marginTop: 10
       }
-    }, photoButton("win", {
+    }, byPhoto && photoButton("win", {
       display: "flex",
       alignItems: "center",
       justifyContent: "center",
@@ -29526,7 +29634,7 @@ input, select { padding: 10px 14px; }
       "aria-label": "スマホをつなぐ",
       onClick: () => setRoomOpen(true),
       style: {
-        flex: "0 0 auto",
+        flex: byPhoto ? "0 0 auto" : "1 1 0",
         minHeight: 46,
         padding: "8px 12px",
         borderRadius: 12,
@@ -29539,7 +29647,7 @@ input, select { padding: 10px 14px; }
         fontWeight: 800,
         lineHeight: 1.4
       }
-    }, "📱 ", !roomId ? "つなぐ" : `${roomSeats.length}台`)), actionRow(false), reviewing && React.createElement("button", {
+    }, "📱 ", !roomId ? byPhoto ? "つなぐ" : "スマホをつなぐ" : `${roomSeats.length}台${byPhoto ? "" : " つながっています"}`)), actionRow(false), reviewing && React.createElement("button", {
       onClick: () => {
         if (!window.confirm("修正をやめて、修正前の結果に戻しますか？")) return;
         cancelReviewing();
@@ -29758,7 +29866,7 @@ input, select { padding: 10px 14px; }
       setEditingRoundIdx(null);
       setShowRoundEdit(true);
     }
-  }, "✏️ 局を選んで修正") : React.createElement(React.Fragment, null, fixIdx === null && photoButton("win", {
+  }, "✏️ 局を選んで修正") : React.createElement(React.Fragment, null, byPhoto && fixIdx === null && photoButton("win", {
     ...actionBtn("p"),
     display: "flex",
     alignItems: "center",
@@ -29780,7 +29888,13 @@ input, select { padding: 10px 14px; }
       ...actionBtn("p"),
       flex: 1,
       padding: "15px 6px",
-      whiteSpace: "nowrap"
+      whiteSpace: "nowrap",
+      ...(byHand || fixIdx !== null ? null : {
+        background: "transparent",
+        color: t.dm,
+        border: `1px solid ${t.bd}`,
+        fontSize: 13
+      })
     },
     onClick: () => {
       resetGW();
@@ -30146,7 +30260,7 @@ input, select { padding: 10px 14px; }
       setGKnownNaki(null);
       setYakuPickerOpen(true);
     }
-  }, "📖 役を選んで計算する"), React.createElement("button", {
+  }, "📖 役を選んで計算する"), byPhoto && React.createElement("button", {
     style: {
       ...actionBtn(),
       marginBottom: 12,
@@ -35700,6 +35814,7 @@ input, select { padding: 10px 14px; }
     unit: HU(),
     wind: roundWind,
     key: !!photoRoute(),
+    win: byPhoto,
     last: roomId ? roomLast() : "",
     delta: roomDelta,
     rules: {
@@ -35801,6 +35916,8 @@ input, select { padding: 10px 14px; }
   const roomRef = React.useRef({});
   const roomFree = roomPlaying && view === "game" && !(tmWinStep || showGW || tmDrawMode || showDrawWiz || chomboStep || fixIdx !== null || reviewing || photoUI || photoApply || roomOpen);
   roomRef.current = {
+    byPhoto,
+    handAt: HAND_AT,
     members: roomMembers,
     names: roomNames,
     n: rounds.length,
@@ -35901,6 +36018,13 @@ input, select { padding: 10px 14px; }
             const m = roomRef.current.members[uid] || (await Net.get(`rooms/${roomId}/members/${uid}`).catch(() => null));
             const seat = seatOfMember(m, roomRef.current.names);
             if (dead) return;
+            if (!roomRef.current.byPhoto) {
+              roomReply(uid, id, {
+                s: "ng",
+                text: "メインの設定で、写真は使わないことになっています。メインの「アガリ入力」から入れてください"
+              });
+              continue;
+            }
             if (!file || !roomRef.current.playing || seat < 0) {
               roomReply(uid, id, {
                 s: "ng",
@@ -35924,7 +36048,7 @@ input, select { padding: 10px 14px; }
               });
             } else if (cur) roomReply(uid, id, {
               s: "ng",
-              text: "ほかの人のアガリを計算しています。2人同時のロンは、メインの「アガリ入力」から入れてください"
+              text: `ほかの人のアガリを計算しています。2人同時のロンは、メインの${roomRef.current.handAt}から入れてください`
             });else {
               setWaitShot(shot);
               roomReply(uid, id, {
@@ -36414,7 +36538,7 @@ input, select { padding: 10px 14px; }
         return `${r.fromChild.toLocaleString()} / ${r.fromParent.toLocaleString()}点`;
       },
       confirmLabel: mode === "win" ? "スコアに反映" : mode === "calc" ? "点数を大きく表示" : "この内容で確定",
-      footNote: mode === "win" && ["double", "triple"].includes(rl.multiRon) ? "2人以上が同時にロンしたときは、「アガリ入力」から1人ずつ写真を使えます" : null,
+      footNote: mode === "win" && ["double", "triple"].includes(rl.multiRon) ? `2人以上が同時にロンしたときは、${HAND_AT}から1人ずつ写真を使えます` : null,
       onCancel: () => setPhotoUI(null),
       onConfirm: r => {
         if (rem) closeRemote({

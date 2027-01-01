@@ -2593,9 +2593,9 @@ function SubApp({ room }) {
           <div data-last style={{ fontSize: 13, color: t.dm, lineHeight: 1.6, minHeight: 21, textAlign: "center" }}>{st.last ? phrase("前の局：|" + st.last) : ""}</div>
           <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
             {act("wait", "🀄", "リーチの待ち", st.key === false ? "待ち牌と点数" : "写真で待ちと点数", t.ac, openWait, waitSeen())}
-            {act("win", "📷", "アガった！", "手牌を撮る", t.gd, openShoot, shotSeen())}
+            {st.win !== false && act("win", "📷", "アガった！", "手牌を撮る", t.gd, openShoot, shotSeen())}
           </div>
-          {st.key !== false && <button onClick={() => openShoot(null)} style={{ ...link, fontSize: 13, marginTop: 4 }}>牌の並べ方を見る</button>}
+          {st.key !== false && st.win !== false && <button onClick={() => openShoot(null)} style={{ ...link, fontSize: 13, marginTop: 4 }}>牌の並べ方を見る</button>}
         </>)}
         {!err && names && !hasScore && seat >= 0 && (<>
           <div style={{ ...box, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
@@ -3674,6 +3674,12 @@ function MahjongApp() {
   //  "calchand": 一局計算の途中（翻数のところ）から
   //  "wait"    : リーチの待ちを調べる（「写真でアガリ」の画面から切り替える）
   const [photoUI, setPhotoUI] = useState(null);
+  // アガリの入れ方: "both"=どちらも使える / "photo"=写真でアガリだけ / "hand"=アガリ入力だけ
+  const [winBy, setWinBy] = useState(() => { try { const v = localStorage.getItem("mj_win_by"); return v === "photo" || v === "hand" ? v : "both"; } catch { return "both"; } });
+  const saveWinBy = (v) => { setWinBy(v); try { localStorage.setItem("mj_win_by", v); } catch {} };
+  const byPhoto = winBy !== "hand", byHand = winBy !== "photo";
+  // 写真だけにしていても、2人同時のロンや圏外のときのために、手で入れる道は「📋 修正」の中に残す
+  const HAND_AT = byHand ? "「アガリ入力」" : "「📋 修正」の中の「アガリ入力」";
   const [photoApply, setPhotoApply] = useState(false);   // 写真の結果をスコアに反映する合図
   const [, setPhotoConfTick] = useState(0);              // APIキーを入れた・消したときに、設定の見出しを描き直す
   // 1回でも使ったことがあれば、押してすぐカメラを開く（初めてのときは撮り方の図を先に見せる）
@@ -11144,6 +11150,29 @@ input, select { padding: 10px 14px; }
               </div>
             )}
 
+            {secHdr("winby", "🀄", "アガリの入れ方", { both: "どちらも使える", photo: "写真でアガリだけ", hand: "アガリ入力だけ" }[winBy])}
+            {setOpen === "winby" && (
+              <div style={{ ...card, padding: 16, marginTop: 4 }}>
+                <div style={{ display: "grid", gap: 8 }}>
+                  {[["both", "どちらも使える", "対局の画面に「写真でアガリ」と「アガリ入力」の両方を出します"],
+                    ["photo", "写真でアガリだけ", "「アガリ入力」は「📋 修正」の中に入れます。2人同時のロンや、写真を使えないときに使ってください"],
+                    ["hand", "アガリ入力だけ", "写真のボタンを出しません。つないだスマホからも、アガリの写真は送れなくなります"]].map(([v, l, d]) => (
+                    <button key={v} data-winby={v} aria-pressed={winBy === v} onClick={() => saveWinBy(v)} style={{
+                      display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "12px 12px", borderRadius: 11, cursor: "pointer",
+                      border: `2px solid ${winBy === v ? t.ac : t.bd}`, background: winBy === v ? t.acS : "transparent", color: t.tx,
+                    }}>
+                      <span aria-hidden="true" style={{ flexShrink: 0, width: 20, height: 20, borderRadius: 10, border: `2px solid ${winBy === v ? t.ac : t.dm}`, display: "flex", alignItems: "center", justifyContent: "center" }}>{winBy === v && <span style={{ width: 10, height: 10, borderRadius: 5, background: t.ac }} />}</span>
+                      <span style={{ minWidth: 0 }}>
+                        <span style={{ display: "block", fontSize: 15, fontWeight: 800, lineHeight: 1.5 }}>{l}</span>
+                        <span style={{ display: "block", fontSize: 12, color: t.dm, lineHeight: 1.6, textWrap: "pretty" }}>{d}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                {winBy === "photo" && !photoRoute() && <div style={{ fontSize: 13, color: t.gd, lineHeight: 1.7, marginTop: 10 }}>写真を使うには、下の「写真で点数計算」でAPIキーを入れてください</div>}
+              </div>
+            )}
+
             {secHdr("photo", "📷", "写真で点数計算", photoRoute() ? "使えます" : "APIキーを入れると使えます")}
             {setOpen === "photo" && (
               <div style={{ ...card, padding: 16, marginTop: 4 }}>
@@ -14216,6 +14245,7 @@ input, select { padding: 10px 14px; }
   // 卓の中央にスマホを置き、各プレイヤーが自分の点数を正面から読める向きに回転
   // ══════════════════════════════════
   // 卓上の📋メニュー。「局の修正」と「ルールの確認・変更」を選ばせる
+  const openHandWinRef = React.useRef(() => {});   // 卓の「アガリ入力」と同じ動き
   const TableMenuModal = () => {
     if (!tmMenu) return null;
     const flip = tmMenu === "flip";
@@ -14255,6 +14285,12 @@ input, select { padding: 10px 14px; }
             <button aria-label="閉じる" style={{ background: "none", border: "none", color: t.dm, fontSize: 20, cursor: "pointer", lineHeight: 1, minWidth: 34, minHeight: 34, padding: "0 6px" }}
               onClick={close}>✕</button>
           </div>
+          {!byHand && !reviewing && fixIdx === null && item("🀄", "アガリ入力",
+            "2人同時のロンや、写真を使えないときに、手で入れます",
+            () => { setTmMenu(false); setTmDrawMode(false); openHandWinRef.current(!!flip); })}
+          {!byPhoto && !reviewing && fixIdx === null && item("🔍", "リーチの待ちを調べる",
+            "手牌の写真か、並べた牌から、待ち牌と点数を出します",
+            () => { setTmMenu(false); setPhotoUI({ mode: "wait", file: null }); })}
           {item("✏️", "局の修正",
             canFix ? "終わった局を選んで入力し直します" : "まだ終わった局がありません",
             () => { setTmMenu(false); setEditingRoundIdx(null); setShowRoundEdit(flip ? "flip" : true); },
@@ -14661,6 +14697,8 @@ input, select { padding: 10px 14px; }
         {withLabel(<RotateIcon size={18} />, "向き")}
       </button>
     );
+    const openHandWin = (flip) => { resetGW(); setGRiichi(fixSeedRiichi()); setRonPick([]); setMultiRon(null); setRonLoserPick(null); setTmCorrectBackup(null); setGwFlip(!!flip && PC === 4); setTmWinStep("winner"); };
+    openHandWinRef.current = openHandWin;
     const actionRow = (flip) => (flip && (reviewing || correctingDrawIdx !== null)) ? null : (
       <div style={{
         transform: flip ? "rotate(180deg)" : "none",
@@ -14757,7 +14795,7 @@ input, select { padding: 10px 14px; }
             <button aria-label="メニュー" style={barIcon()}
               onClick={() => setTmMenu(flip ? "flip" : true)}>{withLabel("📋", "修正")}</button>
             {rankBtn(flip)}
-            <button style={barMain("p")} onClick={() => { resetGW(); setGRiichi(fixSeedRiichi()); setRonPick([]); setMultiRon(null); setRonLoserPick(null); setTmCorrectBackup(null); setGwFlip(!!flip && PC === 4); setTmWinStep("winner"); }}>アガリ入力</button>
+            {(byHand || fixIdx !== null) && <button style={barMain("p")} onClick={() => openHandWin(flip)}>アガリ入力</button>}
             <button style={barMain()} onClick={() => { setDrawTenpai(fixSeedTenpai()); setTmDrawMode(true); }}>流局</button>
             {/* 対局を保留はめったに押さないので、「アガリ入力」から離して外側に置く */}
             <button aria-label="対局を保留" style={barIcon()}
@@ -15073,16 +15111,16 @@ input, select { padding: 10px 14px; }
         {/* 写真でアガリ。撮るときは端末を手に取るので、向かい側のバーには置かず手前だけに出す */}
         {!reviewing && fixIdx === null && !tmWinStep && !tmDrawMode && correctingDrawIdx === null && (
           <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-            {photoButton("win", {
+            {byPhoto && photoButton("win", {
               display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box", flex: "1 1 0", minWidth: 0,
               minHeight: 46, padding: "10px 8px", borderRadius: 12, border: "none", cursor: "pointer", whiteSpace: "nowrap",
               background: t.gd, color: "#1a1a1a", fontSize: "clamp(15px, 4.4vw, 17px)", fontWeight: 900, lineHeight: 1.4,
             }, "📷 写真でアガリ")}
             {/* みんなのスマホをつなぐ（あがった人が自分のスマホで撮れるようになる） */}
             {Net.enabled() && <button data-roombtn aria-label="スマホをつなぐ" onClick={() => setRoomOpen(true)} style={{
-              flex: "0 0 auto", minHeight: 46, padding: "8px 12px", borderRadius: 12, cursor: "pointer", whiteSpace: "nowrap",
+              flex: byPhoto ? "0 0 auto" : "1 1 0", minHeight: 46, padding: "8px 12px", borderRadius: 12, cursor: "pointer", whiteSpace: "nowrap",
               border: `1.5px solid ${roomId ? (roomErr ? t.rd : t.gn) : t.bd}`, background: t.sf, color: roomId ? (roomErr ? t.rd : t.gn) : t.tx, fontSize: 14, fontWeight: 800, lineHeight: 1.4,
-            }}>📱 {!roomId ? "つなぐ" : `${roomSeats.length}台`}</button>}
+            }}>📱 {!roomId ? (byPhoto ? "つなぐ" : "スマホをつなぐ") : `${roomSeats.length}台${byPhoto ? "" : " つながっています"}`}</button>}
           </div>
         )}
         {actionRow(false)}
@@ -15210,13 +15248,13 @@ input, select { padding: 10px 14px; }
           onClick={() => { setEditingRoundIdx(null); setShowRoundEdit(true); }}>✏️ 局を選んで修正</button>
       ) : (
         <>
-          {fixIdx === null && photoButton("win", {
+          {byPhoto && fixIdx === null && photoButton("win", {
             ...actionBtn("p"), display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 8,
             background: t.gd, color: "#1a1a1a", fontSize: 16, fontWeight: 900, whiteSpace: "nowrap",
           }, "📷 写真でアガリ")}
           <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
             {/* 左右の余白を詰めて「アガリ入/力」と途中で折り返さないようにする */}
-            <button style={{ ...actionBtn("p"), flex: 1, padding: "15px 6px", whiteSpace: "nowrap" }} onClick={() => { resetGW(); setGRiichi(fixSeedRiichi()); setShowGW(true); setGStep(1); }}>アガリ入力</button>
+            <button style={{ ...actionBtn("p"), flex: 1, padding: "15px 6px", whiteSpace: "nowrap", ...(byHand || fixIdx !== null ? null : { background: "transparent", color: t.dm, border: `1px solid ${t.bd}`, fontSize: 13 }) }} onClick={() => { resetGW(); setGRiichi(fixSeedRiichi()); setShowGW(true); setGStep(1); }}>アガリ入力</button>
             <button style={{ ...actionBtn(), flex: 1, padding: "15px 6px", whiteSpace: "nowrap" }} onClick={() => { setDrawTenpai(fixSeedTenpai()); setShowDrawWiz(true); }}>流局</button>
             {/* 左右の余白を詰めて「ルー/ル」と途中で折り返さないようにする */}
             <button style={{ ...actionBtn(), flex: "0 0 92px", padding: "15px 4px", whiteSpace: "nowrap" }}
@@ -15406,10 +15444,10 @@ input, select { padding: 10px 14px; }
                       }}>
                       📖 役を選んで計算する
                     </button>
-                    <button style={{ ...actionBtn(), marginBottom: 12, padding: "15px 4px", whiteSpace: "nowrap", fontSize: "clamp(13px, 4vw, 15px)", color: t.gd, border: `1px solid ${t.gd}88`, fontWeight: 800 }}
+                    {byPhoto && <button style={{ ...actionBtn(), marginBottom: 12, padding: "15px 4px", whiteSpace: "nowrap", fontSize: "clamp(13px, 4vw, 15px)", color: t.gd, border: `1px solid ${t.gd}88`, fontWeight: 800 }}
                       onClick={() => setPhotoUI({ mode: "hand", file: null })}>
                       📷 写真・牌から計算する
-                    </button>
+                    </button>}
                     <div style={{ fontSize: 12, color: t.dm, textAlign: "center", marginBottom: 10 }}>または直接選択</div>
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 9 }}>
                       {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(h => (
@@ -18331,7 +18369,7 @@ input, select { padding: 10px 14px; }
   const roomState = JSON.stringify(roomPlaying ? {
     names: roomNames, dealer: dealerIdx, riichi: roomNames.map((_, i) => !!declaredRiichi[i]), n: rounds.length,
     label: `${roundWind}${dealerIdx + 1}局${honba ? ` ${honba}本場` : ""}`, self: (room && room.self) || "",
-    scores: scores.slice(0, PC), sticks: riichiBets, honba, unit: HU(), wind: roundWind, key: !!photoRoute(), last: roomId ? roomLast() : "", delta: roomDelta,
+    scores: scores.slice(0, PC), sticks: riichiBets, honba, unit: HU(), wind: roundWind, key: !!photoRoute(), win: byPhoto, last: roomId ? roomLast() : "", delta: roomDelta,
     rules: { kiriage: !!roomRules.kiriage, kuitan: roomRules.kuitan !== false, kazoeYakuman: roomRules.kazoeYakuman !== false, doubleYakuman: roomRules.doubleYakuman === true },
   } : { idle: true, ...(roomId && gameStarted && gameConfig && gameFinished ? { fin: roomFin() } : {}) });
   const [roomLink, setRoomLink] = useState(0);         // サーバとつながった回数（つながり直したら、ようすを送り直す）
@@ -18366,7 +18404,7 @@ input, select { padding: 10px 14px; }
   const roomRef = React.useRef({});
   // いま、サブの写真を開いてよいか（ほかの入力のじゃまをしない）
   const roomFree = roomPlaying && view === "game" && !(tmWinStep || showGW || tmDrawMode || showDrawWiz || chomboStep || fixIdx !== null || reviewing || photoUI || photoApply || roomOpen);
-  roomRef.current = { members: roomMembers, names: roomNames, n: rounds.length, playing: roomPlaying, shot: remoteShot, readWait: readWaitFor };
+  roomRef.current = { byPhoto, handAt: HAND_AT, members: roomMembers, names: roomNames, n: rounds.length, playing: roomPlaying, shot: remoteShot, readWait: readWaitFor };
   const startRoom = async () => {
     setRoomBusy(true); setRoomErr("");
     try {
@@ -18411,11 +18449,12 @@ input, select { padding: 10px 14px; }
             const m = roomRef.current.members[uid] || await Net.get(`rooms/${roomId}/members/${uid}`).catch(() => null);
             const seat = seatOfMember(m, roomRef.current.names);
             if (dead) return;
+            if (!roomRef.current.byPhoto) { roomReply(uid, id, { s: "ng", text: "メインの設定で、写真は使わないことになっています。メインの「アガリ入力」から入れてください" }); continue; }
             if (!file || !roomRef.current.playing || seat < 0) { roomReply(uid, id, { s: "ng", text: "いまは計算できません。メインの画面を確かめてください" }); continue; }
             const shot = { uid, id, seat, file, n: roomRef.current.n };
             const cur = roomRef.current.shot;
             if (cur && cur.uid === uid) { setRemoteShot(shot); roomRef.current.shot = shot; roomReply(uid, id, { s: "reading" }); }   // 撮り直し
-            else if (cur) roomReply(uid, id, { s: "ng", text: "ほかの人のアガリを計算しています。2人同時のロンは、メインの「アガリ入力」から入れてください" });
+            else if (cur) roomReply(uid, id, { s: "ng", text: `ほかの人のアガリを計算しています。2人同時のロンは、メインの${roomRef.current.handAt}から入れてください` });
             else { setWaitShot(shot); roomReply(uid, id, { s: "reading" }); }
           }
         }, bad));
@@ -18565,7 +18604,7 @@ input, select { padding: 10px 14px; }
           return `${r.fromChild.toLocaleString()} / ${r.fromParent.toLocaleString()}点`;
         }}
         confirmLabel={mode === "win" ? "スコアに反映" : mode === "calc" ? "点数を大きく表示" : "この内容で確定"}
-        footNote={mode === "win" && ["double", "triple"].includes(rl.multiRon) ? "2人以上が同時にロンしたときは、「アガリ入力」から1人ずつ写真を使えます" : null}
+        footNote={mode === "win" && ["double", "triple"].includes(rl.multiRon) ? `2人以上が同時にロンしたときは、${HAND_AT}から1人ずつ写真を使えます` : null}
         onCancel={() => setPhotoUI(null)}
         onConfirm={(r) => {
           if (rem) closeRemote({ s: "done", text: r.text });
