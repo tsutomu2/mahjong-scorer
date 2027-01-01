@@ -3093,6 +3093,20 @@ function HandInput({
     color: t.dm,
     marginBottom: 5
   };
+  const room = side ? 0 : vh >= 740 ? 2 : vh >= 640 ? 1 : 0;
+  const Z = {
+    chip: [52, 48, 60][room],
+    chipF: [14, 14, 17][room],
+    lab: [13, 15, 18][room],
+    sub: [12, 12, 13][room],
+    step: [44, 52, 64][room],
+    stepF: [19, 24, 32][room],
+    num: [22, 30, 44][room],
+    numW: [34, 44, 62][room],
+    key: [44, 50, 66][room],
+    keyF: [17, 21, 28][room],
+    cols: room || colW - 50 < 310 ? 4 : 8
+  };
   const chip = (on, label, onClick, dis, st2) => React.createElement("button", {
     key: String(label),
     disabled: dis,
@@ -3719,20 +3733,26 @@ function HandInput({
     setIppatsu(v => !v);
     if (spec === "rinshan") setSpec(null);
   }, false, {
-    minHeight: 52
+    minHeight: Z.chip,
+    fontSize: Z.chipF
   }), riichiA && chip(dbl, "ダブルリーチ", () => setDbl(v => !v), false, {
-    minHeight: 52
+    minHeight: Z.chip,
+    fontSize: tight ? 14 : Z.chipF
   }), chip(spec === "haitei", tsumo ? ["ハイテイ", "海底"] : ["ホウテイ", "河底"], () => setSpec(v => v === "haitei" ? null : "haitei"), false, {
-    minHeight: 52
+    minHeight: Z.chip,
+    fontSize: Z.chipF
   }), tsumo ? chip(spec === "rinshan", ["リンシャン", "嶺上開花"], () => {
     setSpec(v => v === "rinshan" ? null : "rinshan");
     setIppatsu(false);
   }, !kanOK, {
-    minHeight: 52
+    minHeight: Z.chip,
+    fontSize: Z.chipF
   }) : chip(spec === "chankan", ["チャンカン", "搶槓"], () => setSpec(v => v === "chankan" ? null : "chankan"), false, {
-    minHeight: 52
+    minHeight: Z.chip,
+    fontSize: Z.chipF
   }), canTenho && chip(spec === "tenho", parent ? ["テンホウ", "天和"] : ["チーホウ", "地和"], () => setSpec(v => v === "tenho" ? null : "tenho"), false, {
-    minHeight: 52
+    minHeight: Z.chip,
+    fontSize: Z.chipF
   })), React.createElement("div", {
     "data-dorabox": true,
     style: {
@@ -3745,7 +3765,7 @@ function HandInput({
       alignItems: "center",
       justifyContent: "space-between",
       gap: 8,
-      marginBottom: 10
+      marginBottom: room ? 12 : 10
     }
   }, React.createElement("div", {
     style: {
@@ -3753,17 +3773,16 @@ function HandInput({
     }
   }, React.createElement("div", {
     style: {
-      fontSize: 13,
-      fontWeight: 800
+      fontSize: Z.lab,
+      fontWeight: 900
     }
   }, "ドラの数"), React.createElement("div", {
     style: {
-      fontSize: 12,
+      fontSize: Z.sub,
       color: t.dm,
-      lineHeight: 1.5,
-      textWrap: "balance"
+      lineHeight: 1.5
     }
-  }, "裏ドラ・赤ドラ", pc === 3 ? "・抜きドラ" : "", "も入れた合計")), React.createElement("div", {
+  }, phrase(`裏ドラ・|赤ドラ${pc === 3 ? "・|抜きドラ" : ""}も|入れた合計`))), React.createElement("div", {
     style: {
       display: "flex",
       alignItems: "center",
@@ -3777,14 +3796,14 @@ function HandInput({
     onClick: () => setDoraSet(Math.max(0, dora + d)),
     style: {
       order: d,
-      width: 44,
-      height: 44,
+      width: tight ? Math.min(52, Z.step) : Z.step,
+      height: Z.step,
       padding: 0,
-      borderRadius: 9,
-      border: `1.5px solid ${d < 0 && !dora ? t.bd : t.gd}`,
+      borderRadius: 12,
+      border: `2px solid ${d < 0 && !dora ? t.bd : t.gd}`,
       background: d < 0 && !dora ? "transparent" : t.gdS,
       color: d < 0 && !dora ? t.dm : t.gd,
-      fontSize: 19,
+      fontSize: Z.stepF,
       fontWeight: 800,
       cursor: "pointer"
     }
@@ -3793,9 +3812,10 @@ function HandInput({
     role: "status",
     style: {
       order: 0,
-      minWidth: 34,
+      minWidth: tight ? Math.min(44, Z.numW) : Z.numW,
       textAlign: "center",
-      fontSize: 22,
+      fontSize: Z.num,
+      lineHeight: 1.1,
       fontWeight: 900,
       fontVariantNumeric: "tabular-nums",
       color: dora ? t.gd : t.dm
@@ -3803,8 +3823,8 @@ function HandInput({
   }, dora))), React.createElement("div", {
     style: {
       display: "grid",
-      gridTemplateColumns: `repeat(${colW - 50 >= 310 ? 8 : 4}, minmax(0, 1fr))`,
-      gap: 5
+      gridTemplateColumns: `repeat(${Z.cols}, minmax(0, 1fr))`,
+      gap: room ? 8 : 5
     }
   }, [1, 2, 3, 4, 5, 6, 7, 8].map(n => React.createElement("button", {
     key: n,
@@ -3813,14 +3833,14 @@ function HandInput({
     "aria-pressed": dora === n,
     onClick: () => setDoraSet(dora === n ? 0 : n),
     style: {
-      height: 44,
+      height: Z.key,
       padding: 0,
-      borderRadius: 9,
-      border: `1.5px solid ${dora === n ? t.gd : t.bd}`,
-      background: dora === n ? t.gdS : "transparent",
+      borderRadius: room ? 12 : 9,
+      border: `2px solid ${dora === n ? t.gd : t.bd}`,
+      background: dora === n ? t.gdS : t.sf,
       color: dora === n ? t.gd : t.tx,
-      fontSize: 17,
-      fontWeight: 800,
+      fontSize: Z.keyF,
+      fontWeight: 900,
       cursor: "pointer"
     }
   }, n))), aka > 0 && (doraSet === null || doraSet < aka) && React.createElement("div", {

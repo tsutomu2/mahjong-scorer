@@ -1716,6 +1716,9 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
   const padW = Math.min(33, Math.floor(((side ? sideW : Math.min(vw, 520)) - (tight ? 16 : 48)) / 9));   // 牌の一覧は1段9枚
   const box = { background: t.card, border: `1px solid ${t.bd}`, borderRadius: 12, padding: 12, marginBottom: 10 };
   const lab = { fontSize: 12, fontWeight: 700, color: t.dm, marginBottom: 5 };
+  // 役とドラの質問の大きさ。縦に余裕があるほど大きくする（画面のあまりを残さない）。スクロールが要る画面では小さいまま
+  const room = side ? 0 : vh >= 740 ? 2 : vh >= 640 ? 1 : 0;
+  const Z = { chip: [52, 48, 60][room], chipF: [14, 14, 17][room], lab: [13, 15, 18][room], sub: [12, 12, 13][room], step: [44, 52, 64][room], stepF: [19, 24, 32][room], num: [22, 30, 44][room], numW: [34, 44, 62][room], key: [44, 50, 66][room], keyF: [17, 21, 28][room], cols: room || colW - 50 < 310 ? 4 : 8 };
   // label を [小さい字, 大きい字] にすると2段になる
   const chip = (on, label, onClick, dis, st2) => (
     <button key={String(label)} disabled={dis} aria-pressed={on} onClick={onClick} style={{
@@ -1873,29 +1876,29 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
             </>)}
             {q === "yaku" && (<>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8, marginBottom: 14 }}>
-                {riichiA && chip(ippatsu, "一発", () => { setIppatsu(v => !v); if (spec === "rinshan") setSpec(null); }, false, { minHeight: 52 })}
-                {riichiA && chip(dbl, "ダブルリーチ", () => setDbl(v => !v), false, { minHeight: 52 })}
-                {chip(spec === "haitei", tsumo ? ["ハイテイ", "海底"] : ["ホウテイ", "河底"], () => setSpec(v => (v === "haitei" ? null : "haitei")), false, { minHeight: 52 })}
-                {tsumo ? chip(spec === "rinshan", ["リンシャン", "嶺上開花"], () => { setSpec(v => (v === "rinshan" ? null : "rinshan")); setIppatsu(false); }, !kanOK, { minHeight: 52 })
-                  : chip(spec === "chankan", ["チャンカン", "搶槓"], () => setSpec(v => (v === "chankan" ? null : "chankan")), false, { minHeight: 52 })}
-                {canTenho && chip(spec === "tenho", parent ? ["テンホウ", "天和"] : ["チーホウ", "地和"], () => setSpec(v => (v === "tenho" ? null : "tenho")), false, { minHeight: 52 })}
+                {riichiA && chip(ippatsu, "一発", () => { setIppatsu(v => !v); if (spec === "rinshan") setSpec(null); }, false, { minHeight: Z.chip, fontSize: Z.chipF })}
+                {riichiA && chip(dbl, "ダブルリーチ", () => setDbl(v => !v), false, { minHeight: Z.chip, fontSize: tight ? 14 : Z.chipF })}
+                {chip(spec === "haitei", tsumo ? ["ハイテイ", "海底"] : ["ホウテイ", "河底"], () => setSpec(v => (v === "haitei" ? null : "haitei")), false, { minHeight: Z.chip, fontSize: Z.chipF })}
+                {tsumo ? chip(spec === "rinshan", ["リンシャン", "嶺上開花"], () => { setSpec(v => (v === "rinshan" ? null : "rinshan")); setIppatsu(false); }, !kanOK, { minHeight: Z.chip, fontSize: Z.chipF })
+                  : chip(spec === "chankan", ["チャンカン", "搶槓"], () => setSpec(v => (v === "chankan" ? null : "chankan")), false, { minHeight: Z.chip, fontSize: Z.chipF })}
+                {canTenho && chip(spec === "tenho", parent ? ["テンホウ", "天和"] : ["チーホウ", "地和"], () => setSpec(v => (v === "tenho" ? null : "tenho")), false, { minHeight: Z.chip, fontSize: Z.chipF })}
               </div>
               <div data-dorabox style={{ borderTop: `1px solid ${t.bd}`, paddingTop: 14 }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: room ? 12 : 10 }}>
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 13, fontWeight: 800 }}>ドラの数</div>
-              <div style={{ fontSize: 12, color: t.dm, lineHeight: 1.5, textWrap: "balance" }}>裏ドラ・赤ドラ{pc === 3 ? "・抜きドラ" : ""}も入れた合計</div>
+              <div style={{ fontSize: Z.lab, fontWeight: 900 }}>ドラの数</div>
+              <div style={{ fontSize: Z.sub, color: t.dm, lineHeight: 1.5 }}>{phrase(`裏ドラ・|赤ドラ${pc === 3 ? "・|抜きドラ" : ""}も|入れた合計`)}</div>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
               {[["−", "減らす", -1], ["＋", "増やす", 1]].map(([l, a, d]) => (
-                <button key={l} aria-label={`ドラを${a}`} disabled={d < 0 && dora === 0} onClick={() => setDoraSet(Math.max(0, dora + d))} style={{ order: d, width: 44, height: 44, padding: 0, borderRadius: 9, border: `1.5px solid ${d < 0 && !dora ? t.bd : t.gd}`, background: d < 0 && !dora ? "transparent" : t.gdS, color: d < 0 && !dora ? t.dm : t.gd, fontSize: 19, fontWeight: 800, cursor: "pointer" }}>{l}</button>
+                <button key={l} aria-label={`ドラを${a}`} disabled={d < 0 && dora === 0} onClick={() => setDoraSet(Math.max(0, dora + d))} style={{ order: d, width: tight ? Math.min(52, Z.step) : Z.step, height: Z.step, padding: 0, borderRadius: 12, border: `2px solid ${d < 0 && !dora ? t.bd : t.gd}`, background: d < 0 && !dora ? "transparent" : t.gdS, color: d < 0 && !dora ? t.dm : t.gd, fontSize: Z.stepF, fontWeight: 800, cursor: "pointer" }}>{l}</button>
               ))}
-              <span data-dora role="status" style={{ order: 0, minWidth: 34, textAlign: "center", fontSize: 22, fontWeight: 900, fontVariantNumeric: "tabular-nums", color: dora ? t.gd : t.dm }}>{dora}</span>
+              <span data-dora role="status" style={{ order: 0, minWidth: tight ? Math.min(44, Z.numW) : Z.numW, textAlign: "center", fontSize: Z.num, lineHeight: 1.1, fontWeight: 900, fontVariantNumeric: "tabular-nums", color: dora ? t.gd : t.dm }}>{dora}</span>
             </div>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: `repeat(${colW - 50 >= 310 ? 8 : 4}, minmax(0, 1fr))`, gap: 5 }}>
+          <div style={{ display: "grid", gridTemplateColumns: `repeat(${Z.cols}, minmax(0, 1fr))`, gap: room ? 8 : 5 }}>
             {[1, 2, 3, 4, 5, 6, 7, 8].map(n => (
-              <button key={n} data-doran={n} aria-label={`ドラ${n}`} aria-pressed={dora === n} onClick={() => setDoraSet(dora === n ? 0 : n)} style={{ height: 44, padding: 0, borderRadius: 9, border: `1.5px solid ${dora === n ? t.gd : t.bd}`, background: dora === n ? t.gdS : "transparent", color: dora === n ? t.gd : t.tx, fontSize: 17, fontWeight: 800, cursor: "pointer" }}>{n}</button>
+              <button key={n} data-doran={n} aria-label={`ドラ${n}`} aria-pressed={dora === n} onClick={() => setDoraSet(dora === n ? 0 : n)} style={{ height: Z.key, padding: 0, borderRadius: room ? 12 : 9, border: `2px solid ${dora === n ? t.gd : t.bd}`, background: dora === n ? t.gdS : t.sf, color: dora === n ? t.gd : t.tx, fontSize: Z.keyF, fontWeight: 900, cursor: "pointer" }}>{n}</button>
             ))}
           </div>
           {aka > 0 && (doraSet === null || doraSet < aka) && <div data-aka style={{ fontSize: 12, color: t.gd, lineHeight: 1.6, marginTop: 8 }}>{doraSet === null ? `写っている赤ドラ${aka}枚は、もう入れてあります` : `赤ドラが${aka}枚写っています。合計に入っているか確かめてください`}</div>}
