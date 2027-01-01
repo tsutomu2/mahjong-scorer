@@ -2038,6 +2038,7 @@ const OutLink = ({
   style: {
     display: "inline-block",
     fontWeight: 800,
+    whiteSpace: "nowrap",
     ...style
   }
 }, children, " ↗");
@@ -3668,7 +3669,7 @@ function HandInput({
     who: game ? "あがった人は、|だれですか？" : "あがった人の席は、|どこですか？",
     naki: `${subj}は、|鳴きましたか？`,
     riichi: `${subj}は、|リーチしましたか？`,
-    how: `${subj}は、|どうやってあがりましたか？`,
+    how: `${subj}は、|どうやって|あがりましたか？`,
     yaku: "写真ではわからない|役とドラ"
   }[q])), React.createElement("div", {
     style: {
@@ -3815,7 +3816,7 @@ function HandInput({
       minWidth: tight ? Math.min(44, Z.numW) : Z.numW,
       textAlign: "center",
       fontSize: Z.num,
-      lineHeight: 1.1,
+      lineHeight: 1.2,
       fontWeight: 900,
       fontVariantNumeric: "tabular-nums",
       color: dora ? t.gd : t.dm
@@ -8828,7 +8829,7 @@ function MahjongApp() {
   const bigSub = s => React.createElement("span", {
     style: {
       display: "block",
-      fontSize: 12,
+      fontSize: "clamp(10px, 3.5vw, 12px)",
       fontWeight: 700,
       lineHeight: 1.5,
       marginTop: 3,
@@ -18125,9 +18126,11 @@ input, select { padding: 10px 14px; }
       setUndoInfo({
         snap: stableSnapRef.current,
         text: describeRound(rounds[rounds.length - 1]),
-        at: Date.now()
+        rules: gameConfig && gameConfig.rules
       });
     } else if (undoInfo && inputting) {
+      setUndoInfo(null);
+    } else if (undoInfo && gameConfig && undoInfo.rules !== gameConfig.rules) {
       setUndoInfo(null);
     }
     const rk = declaredRiichi.join(",");
@@ -18135,11 +18138,6 @@ input, select { padding: 10px 14px; }
     riichiSeenRef.current = rk;
     if (!inputting) stableSnapRef.current = snapshotGame();
   });
-  React.useEffect(() => {
-    if (!undoInfo) return;
-    const id = setTimeout(() => setUndoInfo(u => u && u.at === undoInfo.at ? null : u), 20000);
-    return () => clearTimeout(id);
-  }, [undoInfo && undoInfo.at]);
   const undoLast = () => {
     if (!undoInfo) return;
     const sg = undoInfo.snap;
@@ -26354,7 +26352,7 @@ input, select { padding: 10px 14px; }
     }
   }, "または順に選ぶ"), React.createElement("div", {
     style: question
-  }, "どうやってあがりましたか？"), React.createElement("div", {
+  }, phrase("どうやって|あがりましたか？")), React.createElement("div", {
     style: {
       display: "flex",
       gap: 10,
@@ -28474,7 +28472,42 @@ input, select { padding: 10px 14px; }
       setShowRoundEdit(false);
       setEditingRoundIdx(null);
     }
-  }, "✕")), React.createElement("div", {
+  }, "✕")), undoInfo && React.createElement("button", {
+    "data-undolast": true,
+    onClick: () => {
+      if (!window.confirm("直前の入力を取り消して、入力前の状態に戻しますか？\n" + undoInfo.text)) return;
+      setShowRoundEdit(false);
+      setEditingRoundIdx(null);
+      undoLast();
+    },
+    style: {
+      width: "100%",
+      minHeight: 56,
+      padding: "10px 12px",
+      marginBottom: 14,
+      borderRadius: 11,
+      cursor: "pointer",
+      textAlign: "left",
+      border: `1.5px solid ${t.rd}88`,
+      background: "transparent",
+      color: t.rd,
+      lineHeight: 1.5
+    }
+  }, React.createElement("span", {
+    style: {
+      display: "block",
+      fontSize: 14,
+      fontWeight: 800
+    }
+  }, "直前の入力を取り消す"), React.createElement("span", {
+    style: {
+      display: "block",
+      fontSize: 12,
+      fontWeight: 700,
+      color: t.tx,
+      overflowWrap: "anywhere"
+    }
+  }, undoInfo.text)), React.createElement("div", {
     style: {
       fontSize: 11,
       color: t.dm,
@@ -29721,53 +29754,7 @@ input, select { padding: 10px 14px; }
           color: t.ac
         }
       }, "供託", riichiBets, "本")));
-    })())))), undoInfo && !reviewing && fixIdx === null && !tmWinStep && !tmDrawMode && React.createElement("div", {
-      style: {
-        display: "flex",
-        alignItems: "center",
-        gap: 8,
-        margin: "6px 0 8px",
-        padding: "8px 10px",
-        borderRadius: 10,
-        background: t.card,
-        border: `1px solid ${t.bd}`
-      }
-    }, React.createElement("span", {
-      style: {
-        flex: 1,
-        minWidth: 0,
-        fontSize: 13,
-        lineHeight: 1.5,
-        color: t.tx
-      }
-    }, React.createElement("span", {
-      style: {
-        color: t.dm,
-        fontSize: 12
-      }
-    }, "直前の入力 "), React.createElement("span", {
-      style: {
-        fontWeight: 700
-      }
-    }, undoInfo.text)), React.createElement("button", {
-      onClick: () => {
-        if (!window.confirm("直前の入力を取り消して、入力前の状態に戻しますか？\n" + undoInfo.text)) return;
-        undoLast();
-      },
-      style: {
-        flexShrink: 0,
-        minHeight: 38,
-        padding: "8px 12px",
-        borderRadius: 9,
-        cursor: "pointer",
-        border: `1px solid ${t.rd}88`,
-        background: "transparent",
-        color: t.rd,
-        fontSize: 13,
-        fontWeight: 800,
-        whiteSpace: "nowrap"
-      }
-    }, "取り消す")), !reviewing && fixIdx === null && !tmWinStep && !tmDrawMode && correctingDrawIdx === null && React.createElement("div", {
+    })())))), !reviewing && fixIdx === null && !tmWinStep && !tmDrawMode && correctingDrawIdx === null && React.createElement("div", {
       style: {
         display: "flex",
         gap: 8,
@@ -30203,7 +30190,7 @@ input, select { padding: 10px 14px; }
     }
   }, "STEP 2"), React.createElement("div", {
     style: question
-  }, phrase(`${players[gWinner] || "あがった人"}は、|どうやってあがりましたか？`)), React.createElement("div", {
+  }, phrase(`${players[gWinner] || "あがった人"}は、|どうやって|あがりましたか？`)), React.createElement("div", {
     style: {
       display: "flex",
       gap: 10,

@@ -1291,7 +1291,7 @@ function PhotoPick({ label, style, camera, onFile, children }) {
 // Claude の管理画面（キーを作る・前払いする）。置き場所が変わったら、ここを直す
 const CLAUDE_KEY_URL = "https://platform.claude.com/keys/api-keys";
 const CLAUDE_PAY_URL = "https://platform.claude.com/spending/billing";
-const OutLink = ({ href, style, children }) => <a href={href} target="_blank" rel="noopener noreferrer" style={{ display: "inline-block", fontWeight: 800, ...style }}>{children} ↗</a>;
+const OutLink = ({ href, style, children }) => <a href={href} target="_blank" rel="noopener noreferrer" style={{ display: "inline-block", fontWeight: 800, whiteSpace: "nowrap", ...style }}>{children} ↗</a>;
 // 残高が足りないという案内には、前払いのページを開くリンクを添える
 const PayLink = ({ t, text }) => (text || "").includes(CLAUDE_ERROR.billing) ? <div><OutLink href={CLAUDE_PAY_URL} style={{ padding: "7px 0", color: t.ac }}>前払いのページを開く</OutLink></div> : null;
 
@@ -1852,7 +1852,7 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
             <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 12 }}>
               {asks.map((k, n) => <span key={k} style={{ flex: 1, height: 4, borderRadius: 2, background: n <= asks.indexOf(q) ? t.ac : t.bd }} />)}
             </div>
-            <div style={{ fontSize: tight ? 17 : 19, fontWeight: 900, lineHeight: 1.4, marginBottom: 4, textWrap: "balance" }}>{phrase({ who: game ? "あがった人は、|だれですか？" : "あがった人の席は、|どこですか？", naki: `${subj}は、|鳴きましたか？`, riichi: `${subj}は、|リーチしましたか？`, how: `${subj}は、|どうやってあがりましたか？`, yaku: "写真ではわからない|役とドラ" }[q])}</div>
+            <div style={{ fontSize: tight ? 17 : 19, fontWeight: 900, lineHeight: 1.4, marginBottom: 4, textWrap: "balance" }}>{phrase({ who: game ? "あがった人は、|だれですか？" : "あがった人の席は、|どこですか？", naki: `${subj}は、|鳴きましたか？`, riichi: `${subj}は、|リーチしましたか？`, how: `${subj}は、|どうやって|あがりましたか？`, yaku: "写真ではわからない|役とドラ" }[q])}</div>
             <div style={{ fontSize: 13, color: t.dm, lineHeight: 1.6, marginBottom: 12, minHeight: 21 }}>{phrase({ who: game ? "" : "東の席の人が親です", naki: "ポン・チー・カンのこと。|暗カンだけなら「鳴いていない」", riichi: "", how: "", yaku: `${subj}に|あてはまるものだけ押す` }[q])}</div>
             {q === "who" && (game
               ? (<>
@@ -1893,7 +1893,7 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
               {[["−", "減らす", -1], ["＋", "増やす", 1]].map(([l, a, d]) => (
                 <button key={l} aria-label={`ドラを${a}`} disabled={d < 0 && dora === 0} onClick={() => setDoraSet(Math.max(0, dora + d))} style={{ order: d, width: tight ? Math.min(52, Z.step) : Z.step, height: Z.step, padding: 0, borderRadius: 12, border: `2px solid ${d < 0 && !dora ? t.bd : t.gd}`, background: d < 0 && !dora ? "transparent" : t.gdS, color: d < 0 && !dora ? t.dm : t.gd, fontSize: Z.stepF, fontWeight: 800, cursor: "pointer" }}>{l}</button>
               ))}
-              <span data-dora role="status" style={{ order: 0, minWidth: tight ? Math.min(44, Z.numW) : Z.numW, textAlign: "center", fontSize: Z.num, lineHeight: 1.1, fontWeight: 900, fontVariantNumeric: "tabular-nums", color: dora ? t.gd : t.dm }}>{dora}</span>
+              <span data-dora role="status" style={{ order: 0, minWidth: tight ? Math.min(44, Z.numW) : Z.numW, textAlign: "center", fontSize: Z.num, lineHeight: 1.2, fontWeight: 900, fontVariantNumeric: "tabular-nums", color: dora ? t.gd : t.dm }}>{dora}</span>
             </div>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: `repeat(${Z.cols}, minmax(0, 1fr))`, gap: room ? 8 : 5 }}>
@@ -4427,7 +4427,7 @@ function MahjongApp() {
   const question = { fontSize: 16, fontWeight: 700, margin: "4px 0 20px", textAlign: "center", lineHeight: 1.6, letterSpacing: "0.02em" };
   const bigBtn = (c, s) => ({ flex: "1 1 140px", maxWidth: 200, padding: "20px 8px", border: `2px solid ${c}`, borderRadius: 14, background: s, color: c, fontSize: 20, fontWeight: 800, cursor: "pointer", textAlign: "center", transition: "all 0.12s" });
   // 大きいボタンの下に添える、ひとことの説明
-  const bigSub = (s) => <span style={{ display: "block", fontSize: 12, fontWeight: 700, lineHeight: 1.5, marginTop: 3, whiteSpace: "nowrap" }}>{s}</span>;
+  const bigSub = (s) => <span style={{ display: "block", fontSize: "clamp(10px, 3.5vw, 12px)", fontWeight: 700, lineHeight: 1.5, marginTop: 3, whiteSpace: "nowrap" }}>{s}</span>;
   // 文字を画面幅に追従させる。19pxのままだと狭い端末（280〜320px）で
   // 4列のマス目が枠や画面の外へはみ出る。365px以上では19pxのまま変わらない。
   const numBtn = (on) => ({ height: 62, padding: "0 2px", border: `2px solid ${on ? t.ac : t.bd}`, borderRadius: 12, background: on ? t.acS : "transparent", color: on ? t.ac : t.tx, fontSize: "clamp(14px, 5.2vw, 19px)", fontWeight: 800, cursor: "pointer", textAlign: "center", transition: "all 0.1s", display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box", whiteSpace: "nowrap", letterSpacing: "-0.03em" });
@@ -8723,13 +8723,13 @@ input, select { padding: 10px 14px; }
   }, []);
 
   // ── 直前の入力を取り消す ──
-  // アガリ・流局・チョンボを反映すると、卓の下に「直前の入力」と「取り消す」を出す。
+  // アガリ・流局・チョンボを反映したあと、「修正」を開くと「直前の入力を取り消す」が出る（卓の画面には出さない）。
   // 取り消すと、入力を始める前の局面（点数・局・本場・リーチ・供託）へまるごと戻す。
   // 入力の途中でない間は「いまの局面」を控え続け、局が増えた瞬間にその控えを取り消し用にする
   const stableSnapRef = React.useRef(null);
   const roundsSeenRef = React.useRef({ len: 0, started: false });
   const riichiSeenRef = React.useRef("");
-  const [undoInfo, setUndoInfo] = useState(null);       // { snap, text, at }
+  const [undoInfo, setUndoInfo] = useState(null);       // { snap, text, rules }
   const describeRound = (r) => {
     if (!r) return "";
     const nm = (i) => players[i] || "";
@@ -8747,9 +8747,11 @@ input, select { padding: 10px 14px; }
     const inputting = !!tmWinStep || showGW || tmDrawMode || showDrawWiz || !!chomboStep || fixIdx !== null || reviewing || !!photoUI || photoApply;
     // 局が1〜3件（ダブロン・トリプルロン）増えた → 入力前の控えを取り消し用にする
     if (prev.started && rounds.length > prev.len && rounds.length <= prev.len + 3 && stableSnapRef.current && !reviewing) {
-      setUndoInfo({ snap: stableSnapRef.current, text: describeRound(rounds[rounds.length - 1]), at: Date.now() });
+      setUndoInfo({ snap: stableSnapRef.current, text: describeRound(rounds[rounds.length - 1]), rules: gameConfig && gameConfig.rules });
     } else if (undoInfo && inputting) {
       setUndoInfo(null);   // 次の入力を始めたら、前の取り消しは出さない
+    } else if (undoInfo && gameConfig && undoInfo.rules !== gameConfig.rules) {
+      setUndoInfo(null);   // ルールを変えたあとに戻すと、変えたルールまで戻ってしまう
     }
     // リーチを宣言・取り消したら、取り消しは出さない（戻すとリーチまで消えてしまう）
     const rk = declaredRiichi.join(",");
@@ -8757,19 +8759,13 @@ input, select { padding: 10px 14px; }
     riichiSeenRef.current = rk;
     if (!inputting) stableSnapRef.current = snapshotGame();
   });
-  // しばらくしたら帯を消す
-  React.useEffect(() => {
-    if (!undoInfo) return;
-    const id = setTimeout(() => setUndoInfo(u => (u && u.at === undoInfo.at ? null : u)), 20000);
-    return () => clearTimeout(id);
-  }, [undoInfo && undoInfo.at]);
   const undoLast = () => {
     if (!undoInfo) return;
     const sg = undoInfo.snap;
     setUndoInfo(null);
     restoreGame(sg);
     setShowExtendConfirm(false); setExtendNext(null);
-    // 戻したぶん局が減るので、取り消しの帯がまた出ないよう見張りを合わせる
+    // 戻したぶん局が減るので、取り消しがまた出ないよう見張りを合わせる
     roundsSeenRef.current = { len: sg.rounds.length, started: true };
   };
 
@@ -13203,7 +13199,7 @@ input, select { padding: 10px 14px; }
             background: t.gd, color: "#1a1a1a", fontWeight: 900, whiteSpace: "nowrap",
           }, "📷 手牌を撮って計算する")}
           <div style={{ fontSize: 12, color: t.dm, textAlign: "center", marginBottom: 10 }}>または順に選ぶ</div>
-          <div style={question}>どうやってあがりましたか？</div>
+          <div style={question}>{phrase("どうやって|あがりましたか？")}</div>
           <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
             <button style={bigBtn(t.gn, t.gnS)} onClick={() => { setCTsumo(true); setCalcStep(1); }}>ツモ{bigSub("自分で引いた牌")}</button>
             <button style={bigBtn(t.rd, t.rdS)} onClick={() => { setCTsumo(false); setCalcStep(1); }}>ロン{bigSub("人が捨てた牌")}</button>
@@ -14363,6 +14359,19 @@ input, select { padding: 10px 14px; }
                   <button style={{ background: "none", border: "none", color: t.dm, fontSize: 20, cursor: "pointer" }}
                     onClick={() => { setShowRoundEdit(false); setEditingRoundIdx(null); }}>✕</button>
                 </div>
+                {/* 直前の入力だけは、入力する前の局面（局・本場・リーチ棒も）へまるごと戻せる */}
+                {undoInfo && (
+                  <button data-undolast onClick={() => {
+                    if (!window.confirm("直前の入力を取り消して、入力前の状態に戻しますか？\n" + undoInfo.text)) return;
+                    setShowRoundEdit(false); setEditingRoundIdx(null); undoLast();
+                  }} style={{
+                    width: "100%", minHeight: 56, padding: "10px 12px", marginBottom: 14, borderRadius: 11, cursor: "pointer", textAlign: "left",
+                    border: `1.5px solid ${t.rd}88`, background: "transparent", color: t.rd, lineHeight: 1.5,
+                  }}>
+                    <span style={{ display: "block", fontSize: 14, fontWeight: 800 }}>直前の入力を取り消す</span>
+                    <span style={{ display: "block", fontSize: 12, fontWeight: 700, color: t.tx, overflowWrap: "anywhere" }}>{undoInfo.text}</span>
+                  </button>
+                )}
                 <div style={{ fontSize: 11, color: t.dm, marginBottom: 10, lineHeight: 1.8 }}>
                   修正したい局をタップしてください。
                   {/* 意味の切れ目で区切って途中折り返しを防ぐ */}
@@ -15124,26 +15133,6 @@ input, select { padding: 10px 14px; }
         </div>
         </div>
 
-        {/* 直前の入力の取り消し */}
-        {undoInfo && !reviewing && fixIdx === null && !tmWinStep && !tmDrawMode && (
-          <div style={{
-            display: "flex", alignItems: "center", gap: 8, margin: "6px 0 8px",
-            padding: "8px 10px", borderRadius: 10, background: t.card, border: `1px solid ${t.bd}`,
-          }}>
-            <span style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: 1.5, color: t.tx }}>
-              <span style={{ color: t.dm, fontSize: 12 }}>直前の入力 </span>
-              <span style={{ fontWeight: 700 }}>{undoInfo.text}</span>
-            </span>
-            <button onClick={() => {
-              if (!window.confirm("直前の入力を取り消して、入力前の状態に戻しますか？\n" + undoInfo.text)) return;
-              undoLast();
-            }} style={{
-              flexShrink: 0, minHeight: 38, padding: "8px 12px", borderRadius: 9, cursor: "pointer",
-              border: `1px solid ${t.rd}88`, background: "transparent", color: t.rd,
-              fontSize: 13, fontWeight: 800, whiteSpace: "nowrap",
-            }}>取り消す</button>
-          </div>
-        )}
         {/* 写真でアガリ。撮るときは端末を手に取るので、向かい側のバーには置かず手前だけに出す */}
         {!reviewing && fixIdx === null && !tmWinStep && !tmDrawMode && correctingDrawIdx === null && (
           <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
@@ -15356,7 +15345,7 @@ input, select { padding: 10px 14px; }
               <div style={card}>
                 {gwBack(() => { setGStep(1); setGWinner(null); })}
                 <div style={{ fontSize: 12, color: t.dm, marginBottom: 4 }}>STEP 2</div>
-                <div style={question}>{phrase(`${players[gWinner] || "あがった人"}は、|どうやってあがりましたか？`)}</div>
+                <div style={question}>{phrase(`${players[gWinner] || "あがった人"}は、|どうやって|あがりましたか？`)}</div>
                 <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
                   <button style={bigBtn(t.gn, t.gnS)} onClick={() => playVoice("ツモ", () => { setGTsumo(true); setGLoser(null); setGStep(4); })}>ツモ{bigSub("自分で引いた牌")}</button>
                   <button style={bigBtn(t.rd, t.rdS)} onClick={() => playVoice("ロン", () => { setGTsumo(false); setGStep(3); })}>ロン{bigSub("人が捨てた牌")}</button>
