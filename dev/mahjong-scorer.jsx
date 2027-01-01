@@ -1358,7 +1358,7 @@ function TableArea({ pc, list, hold, children }) {
 // ── 枠つきのカメラ ──
 // 撮る場所を枠で見せて、枠の中だけを切り取って渡す（ほかの牌や手が入らず、牌も大きく写る）。
 // カメラを開けない・許可されないときは、いつものカメラ（ファイル選択）でも撮れるようにする
-const CAM = { close: null, subs: new Set(), set(f) { CAM.close = f; CAM.subs.forEach(g => g(!!f)); } };
+const CAM = { close: null, tilt: null, asking: false, subs: new Set(), set(f) { CAM.close = f; CAM.subs.forEach(g => g(!!f)); } };
 const useCamOpen = () => {
   const [v, setV] = useState(!!CAM.close);
   React.useEffect(() => { CAM.subs.add(setV); return () => { CAM.subs.delete(setV); }; }, []);
@@ -1366,34 +1366,119 @@ const useCamOpen = () => {
 };
 const camReady = () => photoRoute() !== "page" && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
 const PICK_TYPES = "image/jpeg,image/png,image/webp";
-// 枠の中を切り取る。縦長の枠（スマホを横に持って撮る）は、左へ90度回して横長にそろえる
-const cutFrame = (v, box, max) => {
+const camSave = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch {} };
+const camLoad = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+// ── スマホの持ち方 ──
+// 画面の向きを固定していると、横に持っても画面は回らない。傾きのセンサーで、どちらを上にして持っているかを知る。
+// iPhoneは、ボタンを押したときにだけ許可を聞ける（アプリを開き直すたびに1回。getUserMedia より先に済ませる）。
+// mj_cam_tilt: "no"=断られた / "free"=画面のほうが回る端末（聞かなくてよい）。どちらも、「枠を回す」を押したときだけ聞き直す
+const askTilt = (force) => {
+  const D = window.DeviceOrientationEvent;
+  if (!D || typeof D.requestPermission !== "function" || (!force && camLoad("mj_cam_tilt"))) return Promise.resolve();
+  CAM.asking = true;
+  let p; try { p = D.requestPermission(); } catch { p = null; }
+  return Promise.race([Promise.resolve(p).then(r => { if (r) camSave("mj_cam_tilt", r === "granted" ? "" : "no"); }, () => {}), new Promise(ok => setTimeout(ok, 15000))]).then(() => { CAM.asking = false; });
+};
+// 傾き（beta・gamma）と画面の回り具合から、持ち方を出す。0=縦 / 1=左へ倒して横 / -1=右へ倒して横 / null=ほぼ水平で、どちらとも言えない
+const holdOf = (beta, gamma, angle) => {
+  const r = Math.PI / 180, x = -Math.cos(beta * r) * Math.sin(gamma * r), y = Math.sin(beta * r), a = angle * r;   // 端末から見た「上」の向き
+  const sx = x * Math.cos(a) - y * Math.sin(a), sy = x * Math.sin(a) + y * Math.cos(a), d = Math.atan2(sx, sy) / r, D = Math.abs(d);
+  if (Math.hypot(sx, sy) < 0.42) return null;
+  return D <= 35 ? 0 : D >= 55 && D <= 125 ? (d > 0 ? 1 : -1) : null;
+};
+const screenAngle = () => { const o = window.screen && window.screen.orientation; return (o && typeof o.angle === "number" ? o.angle : +window.orientation) || 0; };
+// ── レンズ ──
+// 近くから14枚を入れるには、0.5倍（超広角）まで引けるカメラを使う。iPhoneの「トリプル」「デュアル広角」は
+// 0.5倍から使えて、近づくとピントの合うレンズへ自動で替わる。いま開いているカメラで引けなければ、そちらの番号を返す
+const camCaps = (x) => { try { return (x.getCapabilities && x.getCapabilities()) || {}; } catch { return {}; } };
+const widerCamera = async (track) => {
+  const z = camCaps(track).zoom, md = navigator.mediaDevices;
+  if (!z || z.min < 1 || !md.enumerateDevices) return null;
+  const rate = (d) => {
+    const c = camCaps(d), L = d.label || "", face = c.facingMode || [];
+    if (d.kind !== "videoinput" || !d.deviceId || (face.length && !face.includes("environment")) || /front|前面|インカメラ/i.test(L)) return 0;
+    if (c.zoom) return c.zoom.min < 1 ? 4 - Math.min(1, (c.focusDistance && c.focusDistance.min) || 0.5) : 0;   // より近くにピントが合うほうを選ぶ
+    return /triple|トリプル/i.test(L) ? 2 : /dual\s*wide|デュアル\s*広角/i.test(L) ? 1 : 0;
+  };
+  const best = (await md.enumerateDevices()).map(d => [rate(d), d.deviceId]).sort((a, b) => b[0] - a[0])[0];
+  return best && best[0] > 0 && best[1] !== track.getSettings().deviceId ? best[1] : null;
+};
+// 枠の中を切り取る。turn: 0=そのまま / 1=左へ90度回す（左へ倒して横に持った） / -1=右へ90度回す
+const cutFrame = (v, box, max, turn) => {
   const b = v.getBoundingClientRect(), vw = v.videoWidth, vh = v.videoHeight;
   const k = Math.max(b.width / vw, b.height / vh), ox = (b.width - vw * k) / 2, oy = (b.height - vh * k) / 2;   // object-fit: cover の拡大率とずれ
   const m = Math.max(box.width, box.height) * 0.02, lim = (x, n) => Math.max(0, Math.min(n, x));                  // ふちの牌が欠けないよう、少しだけ広く取る
   const x0 = lim((box.left - b.left - m - ox) / k, vw), x1 = lim((box.right - b.left + m - ox) / k, vw), y0 = lim((box.top - b.top - m - oy) / k, vh), y1 = lim((box.bottom - b.top + m - oy) / k, vh);
-  const sw = x1 - x0, sh = y1 - y0, up = sh > sw, z = Math.min(1, max / Math.max(sw, sh)), W = Math.max(1, Math.round(sw * z)), H = Math.max(1, Math.round(sh * z));
-  const c = document.createElement("canvas"); c.width = up ? H : W; c.height = up ? W : H;
+  const sw = x1 - x0, sh = y1 - y0, z = Math.min(1, max / Math.max(sw, sh)), W = Math.max(1, Math.round(sw * z)), H = Math.max(1, Math.round(sh * z));
+  const c = document.createElement("canvas"); c.width = turn ? H : W; c.height = turn ? W : H;
   const g = c.getContext("2d");
-  if (up) { g.translate(0, W); g.rotate(-Math.PI / 2); }
+  if (turn) { g.translate(turn > 0 ? 0 : H, turn > 0 ? W : 0); g.rotate(-turn * Math.PI / 2); }
   g.drawImage(v, x0, y0, sw, sh, 0, 0, W, H);
   return c;
 };
+// 牌が写っているところを探す（模様や境目が多いところ＝牌）。見つからない・ほかの物も写っているときは、広めに返るだけ
+const tileArea = (c) => {
+  const w = 320, h = Math.max(8, Math.round(c.height * w / c.width)), s = document.createElement("canvas"); s.width = w; s.height = h;
+  const g = s.getContext("2d", { willReadFrequently: true }); g.imageSmoothingQuality = "high"; g.drawImage(c, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h).data, Y = new Float32Array(w * h), E = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) Y[i] = 0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2];
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; E[i] = Math.abs(Y[i + 1] - Y[i - 1]) + Math.abs(Y[i + w] - Y[i - w]); }
+  const top = Array.from(E).sort((a, b) => b - a)[Math.floor(w * h * 0.02)], T = Math.max(24, top * 0.2), col = new Array(w).fill(0), row = new Array(h).fill(0);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (E[y * w + x] > T) { col[x]++; row[y]++; }
+  const ends = (a, n) => {                       // 小さなごみは拾わない（続く4本のうち3本以上に模様があるところから）
+    const hit = (i, k) => a[i] >= n && [1, 2, 3].filter(j => a[i + j * k] >= n).length >= 2;
+    let p = 0, q = a.length - 1; while (p < q && !hit(p, 1)) p++; while (q > p && !hit(q, -1)) q--;
+    return q - p < 6 ? null : [p, q];
+  };
+  const X = ends(col, 2), R = ends(row, 4); if (!X || !R) return null;
+  const px = (X[1] - X[0]) * 0.14, py = (R[1] - R[0]) * 0.4, lim = (v, n) => Math.max(0, Math.min(n, v)), k = c.width / w;   // 左右は、牌2枚ぶんの余裕を残す
+  const x0 = lim(X[0] - px, w), x1 = lim(X[1] + 1 + px, w), y0 = lim(R[0] - py, h), y1 = lim(R[1] + 1 + py, h);
+  return { x: x0 * k, y: y0 * k, w: (x1 - x0) * k, h: (y1 - y0) * k };
+};
+// まわりの無地を落としてから、長い辺を max までにする（離れて撮っても、牌が小さくならない）
+const trimTiles = (c, max) => {
+  let a = null; try { a = tileArea(c); } catch {}
+  if (!a) a = { x: 0, y: 0, w: c.width, h: c.height };
+  const z = Math.min(1, max / Math.max(a.w, a.h)), o = document.createElement("canvas"); o.width = Math.max(1, Math.round(a.w * z)); o.height = Math.max(1, Math.round(a.h * z));
+  o.getContext("2d").drawImage(c, a.x, a.y, a.w, a.h, 0, 0, o.width, o.height); c.width = c.height = 0;              // 大きいほうは、すぐ手放す
+  return o;
+};
 function CameraShot({ wait, onShot, onClose }) {
-  const vid = React.useRef(null), frame = React.useRef(null), nat = React.useRef(null), live = React.useRef({ s: null, n: 0, busy: false, dead: false });
+  const root = React.useRef(null), vid = React.useRef(null), frame = React.useRef(null), nat = React.useRef(null);
+  const live = React.useRef({ s: null, n: 0, busy: false, dead: false, tilt: false, side: null, cand: null, wait: 0, turns: false, hand: false });
   const [st, setSt] = useState("open");          // open=開いている途中 / on=映っている / shot=撮った / denied=許可されていない / none=開けない
   const [slow, setSlow] = useState(false);       // なかなか映らないとき（許可を聞かれている）
-  // スマホの持ち方。縦に持つ=横長の枠 / 横に持つ=縦長の枠（画面の向きを固定していても、牌が長い辺いっぱいに写る）
-  const [wide, setWide] = useState(() => { try { return localStorage.getItem("mj_cam_wide") !== "0"; } catch { return true; } });
-  const hold = (v) => { setWide(v); try { localStorage.setItem("mj_cam_wide", v ? "1" : "0"); } catch {} };
+  // 持ち方。0=縦（横長の枠） / 1=左へ倒して横 / -1=右へ倒して横（画面が回らない端末では、縦長の枠と横向きの字にする）。
+  // センサーが使えれば自動。使えなければ「枠を回す」で替えたほうを覚える（mj_cam_wide。"0"=横）
+  const [side, setSide] = useState(() => (camLoad("mj_cam_wide") === "0" ? 1 : 0)), [auto, setAuto] = useState(() => camLoad("mj_cam_tilt") === "free");
+  // レンズ。0.5=近くから広く / 1=離れて / null=切り替えられない端末
+  const [lens, setLens] = useState(null);
   const [, redraw] = useState(0);
-  const stop = () => { const L = live.current; L.n++; L.busy = false; if (L.s) { L.s.getTracks().forEach(x => x.stop()); L.s = null; } if (vid.current) vid.current.srcObject = null; };
+  const stopAll = (s) => s.getTracks().forEach(x => x.stop());
+  const stop = () => { const L = live.current; L.n++; L.busy = false; if (L.s) { stopAll(L.s); L.s = null; } if (vid.current) vid.current.srcObject = null; };
+  const zoomTo = async (track, v) => {
+    const z = camCaps(track).zoom; if (!z || !(z.min < 1)) { setLens(null); return; }
+    setLens(v);
+    try { await Promise.race([track.applyConstraints({ advanced: [{ zoom: Math.min(z.max, Math.max(z.min, v)) }] }), new Promise(ok => setTimeout(ok, 800))]); } catch {}
+  };
   const start = async () => {
     stop(); setSt("open");
-    const L = live.current, my = L.n; L.busy = true;
+    const L = live.current, my = L.n, gone = () => L.dead || my !== L.n || !vid.current; L.busy = true;
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
-      if (L.dead || my !== L.n || !vid.current) { s.getTracks().forEach(x => x.stop()); return; }
+      await CAM.tilt; if (gone()) return;
+      redraw(n => n + 1);
+      // 4:3 で受け取る（16:9 より上下が広く、縦に持っても左右がせまくならない）
+      const size = { facingMode: { ideal: "environment" }, width: { ideal: 4032 }, height: { ideal: 3024 } }, md = navigator.mediaDevices, id = camLoad("mj_cam_id");
+      let s = await md.getUserMedia({ audio: false, video: id ? { ...size, deviceId: { ideal: id } } : size });
+      if (gone()) { stopAll(s); return; }
+      const wider = await widerCamera(s.getVideoTracks()[0]).catch(() => null);
+      if (wider && !gone()) {
+        let late = false;                          // 返ってこなければ、最初のカメラのまま進む（遅れて届いたほうは止める）
+        const t = await Promise.race([md.getUserMedia({ audio: false, video: { ...size, deviceId: { exact: wider } } }).then(x => { if (late) { stopAll(x); return null; } return x; }, () => null), new Promise(ok => setTimeout(() => { late = true; ok(null); }, 5000))]);
+        if (t) { stopAll(s); s = t; camSave("mj_cam_id", wider); }
+      }
+      if (!gone()) await zoomTo(s.getVideoTracks()[0], camLoad("mj_cam_lens") === "1" ? 1 : 0.5);
+      if (gone()) { stopAll(s); return; }
       L.s = s; L.busy = false; const v = vid.current;
       v.muted = true; v.setAttribute("muted", ""); v.setAttribute("playsinline", "");   // iPhoneで全画面にせず、音なしですぐ映す
       v.srcObject = s;
@@ -1403,77 +1488,102 @@ function CameraShot({ wait, onShot, onClose }) {
       L.busy = false; setSt(/NotAllowed|Security|Permission/.test((e && e.name) || "") ? "denied" : "none");
     }
   };
+  const pickLens = (v) => { camSave("mj_cam_lens", v === 1 ? "1" : ""); const s = live.current.s; if (s) zoomTo(s.getVideoTracks()[0], v); };
   const closeRef = React.useRef(onClose); closeRef.current = onClose;
   React.useEffect(() => {
-    const L = live.current, size = () => redraw(n => n + 1), seen = () => { if (document.hidden) { stop(); setSt("open"); } else start(); };
+    const L = live.current, isLand = () => window.innerWidth > window.innerHeight, began = isLand();
+    const size = () => { if (isLand() !== began && !L.turns) { L.turns = true; camSave("mj_cam_tilt", "free"); } redraw(n => n + 1); };
+    const seen = () => { if (document.hidden) { stop(); setSt("open"); } else start(); };
+    // 同じ持ち方が少し続いたら切り替える。画面のほうが回る端末では、そちらに任せる（長めに待つ）
+    const tilt = (e) => {
+      if (typeof e.beta !== "number" || typeof e.gamma !== "number") return;
+      if (!L.tilt) { L.tilt = true; setAuto(true); if (!L.hand) setSide(0); }
+      const v = holdOf(e.beta, e.gamma, screenAngle());
+      if (v === L.cand) return;
+      clearTimeout(L.wait); L.cand = v;
+      if (v !== null && v !== L.side) L.wait = setTimeout(() => { L.side = v; setSide(v); }, L.turns ? 1000 : 250);
+    };
     CAM.set(() => closeRef.current()); start();
     const id = setTimeout(() => setSlow(true), 1500);
-    window.addEventListener("resize", size); document.addEventListener("visibilitychange", seen);
-    return () => { L.dead = true; clearTimeout(id); stop(); CAM.set(null); window.removeEventListener("resize", size); document.removeEventListener("visibilitychange", seen); };
+    window.addEventListener("resize", size); window.addEventListener("deviceorientation", tilt); document.addEventListener("visibilitychange", seen);
+    return () => { L.dead = true; clearTimeout(id); clearTimeout(L.wait); stop(); CAM.set(null); window.removeEventListener("resize", size); window.removeEventListener("deviceorientation", tilt); document.removeEventListener("visibilitychange", seen); };
   }, []);
+  const turn = () => { const L = live.current, v = side ? 0 : L.side || 1; L.hand = true; setSide(v); if (!L.tilt) { camSave("mj_cam_wide", v ? "0" : ""); askTilt(true); } };
   // いつものカメラ。開いているあいだはこちらの映像を止め（同時には使えない）、撮らずに戻ったらまた映す
   const resume = React.useRef(null); resume.current = () => { const L = live.current; if (!L.dead && !L.s && !L.busy && !document.hidden) start(); };
   const onCancel = React.useRef(() => resume.current()).current;      // 撮らずに閉じた合図（新しいブラウザだけ。無いときは focus で気づく）
   const natRef = React.useCallback((el) => { if (nat.current) nat.current.removeEventListener("cancel", onCancel); nat.current = el; if (el) el.addEventListener("cancel", onCancel); }, []);
   const native = (style, body) => (
     <label data-camnative aria-label="いつものカメラで撮る" style={{ ...style, boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", cursor: "pointer" }}>
-      <span>{body}</span>
+      {body}
       <input ref={natRef} type="file" accept={PICK_TYPES} capture="environment" style={{ display: "none" }} onClick={() => { stop(); if (st === "on") setSt("open"); window.addEventListener("focus", () => setTimeout(() => resume.current(), 600), { once: true }); }}
         onChange={(e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) onShot(f); else resume.current(); }} />
     </label>
   );
+  const land = window.innerWidth > window.innerHeight, tall = !land && side !== 0, dir = side < 0 ? -1 : 1;       // tall=縦長の枠。スマホを横に持って撮るので、字も横向きにする
   const shoot = () => {
     const v = vid.current;
     if (st !== "on" || !v || !v.videoWidth || !frame.current) return;
     setSt("shot"); try { if (navigator.vibrate) navigator.vibrate(20); } catch {}
-    cutFrame(v, frame.current.getBoundingClientRect(), 2200).toBlob((b) => { if (live.current.dead) return; if (b) onShot(new File([b], "shot.jpg", { type: "image/jpeg" })); else setSt("on"); }, "image/jpeg", 0.92);
+    trimTiles(cutFrame(v, frame.current.getBoundingClientRect(), 4096, tall ? dir : 0), 2200).toBlob((b) => { if (live.current.dead) return; if (b) onShot(new File([b], "shot.jpg", { type: "image/jpeg" })); else setSt("on"); }, "image/jpeg", 0.92);
   };
-  const land = window.innerWidth > window.innerHeight, tall = !land && !wide;       // tall=縦長の枠。スマホを横に持って撮るので、字も横向きにする
-  const rot = tall ? { writingMode: "vertical-rl", textOrientation: "sideways", WebkitTextOrientation: "sideways" } : null;
-  // 枠の影より手前に出す
-  const note = { position: "relative", zIndex: 1, color: "#fff", fontSize: 15, fontWeight: 800, lineHeight: 1.5, textAlign: "center", textShadow: "0 1px 4px rgba(0,0,0,0.9)", flexShrink: 0, ...rot };
+  // 映像の置き方。枠の長い辺が、映像のほぼ端から端までになる大きさにする（画面いっぱいに映すと左右が切れて、そのぶん離れないと14枚が入らない）
+  const place = () => {
+    const v = vid.current, f = frame.current, r = root.current; if (!v || !f || !r) return;
+    const vw = v.videoWidth || (land ? 4 : 3), vh = v.videoHeight || (land ? 3 : 4), b = f.getBoundingClientRect(), o = r.getBoundingClientRect(), k = Math.max(b.width / vw, b.height / vh) / 0.96;
+    Object.assign(v.style, { width: `${vw * k}px`, height: `${vh * k}px`, left: `${b.left - o.left + (b.width - vw * k) / 2}px`, top: `${b.top - o.top + (b.height - vh * k) / 2}px` });
+  };
+  const placeRef = React.useRef(place); placeRef.current = place;
+  React.useLayoutEffect(() => { placeRef.current(); });
+  const bad = st === "denied" || st === "none", hush = (e) => e.stopPropagation(), narrow = Math.min(window.innerWidth, window.innerHeight) < 340;
+  const note = { position: "relative", zIndex: 1, color: "#fff", fontSize: 15, fontWeight: 800, lineHeight: 1.5, textAlign: "center", textShadow: "0 1px 4px rgba(0,0,0,0.9)", flexShrink: 0, ...(tall ? { writingMode: "vertical-rl", textOrientation: "sideways", WebkitTextOrientation: "sideways", transform: dir < 0 ? "rotate(180deg)" : "none" } : null) };
   const btn = { minWidth: 76, minHeight: 48, padding: "8px 10px", borderRadius: 12, border: "1px solid rgba(255,255,255,0.35)", background: "rgba(0,0,0,0.55)", color: "#fff", fontSize: 14, fontWeight: 800, lineHeight: 1.3, cursor: "pointer", whiteSpace: "nowrap", fontFamily: "inherit" };
-  const bar = tall ? { ...btn, ...rot, minWidth: 48, minHeight: 76, padding: "10px 8px" } : btn;   // 横に持ったときに読める向き
+  // ボタンは正方形にして、中の字だけをその場で回す（横に持ったときに読める向き）
+  const q = narrow ? 52 : 60, sq = { ...btn, width: q, height: q, minWidth: 0, minHeight: 0, flexShrink: 0, padding: 0, boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13 };
+  const spin = (x) => <span style={{ display: "block", textAlign: "center", lineHeight: 1.3, transform: `rotate(${tall ? dir * 90 : 0}deg)`, transition: "transform 0.25s" }}>{x}</span>;
   const corner = (v, h) => <span key={v + h} style={{ position: "absolute", [v]: -3, [h]: -3, width: 30, height: 30, [`border${v === "top" ? "Top" : "Bottom"}`]: "5px solid #eab308", [`border${h === "left" ? "Left" : "Right"}`]: "5px solid #eab308", borderRadius: 3 }} />;
-  const bad = st === "denied" || st === "none", hush = (e) => e.stopPropagation();
+  const lensBar = lens !== null && (
+    <div data-camlens={lens} role="group" aria-label="レンズ" style={{ display: "flex", flexDirection: land ? "column" : "row", gap: 6, padding: 5, borderRadius: 999, background: "rgba(0,0,0,0.55)", border: "1px solid rgba(255,255,255,0.35)" }}>
+      {[[0.5, "0.5×", "近く"], [1, "1×", "離れて"]].map(([v, a, b]) => (
+        <button key={v} data-camzoom={v} aria-pressed={lens === v} aria-label={v === 1 ? "離れて撮る（1倍）" : "近くで撮る（0.5倍）"} onClick={() => pickLens(v)} style={{ width: 50, height: 50, padding: 0, borderRadius: "50%", border: "none", background: lens === v ? "#eab308" : "transparent", color: lens === v ? "#1a1a1a" : "#fff", fontFamily: "inherit", fontWeight: 900, fontSize: 14, cursor: "pointer" }}>{spin(<>{a}<br /><span style={{ fontSize: 11, fontWeight: 800 }}>{b}</span></>)}</button>
+      ))}
+    </div>
+  );
   return (
-    <div data-camera={st} data-camframe={tall ? "tall" : "wide"} onClick={hush} onPointerDown={hush} onTouchStart={hush} onTouchEnd={hush} onMouseDown={hush} style={{
+    <div ref={root} data-camera={st} data-camframe={tall ? "tall" : "wide"} data-camside={tall ? dir : 0} onClick={hush} onPointerDown={hush} onTouchStart={hush} onTouchEnd={hush} onMouseDown={hush} style={{
       position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 500, background: "#000", overflow: "hidden", display: "flex", flexDirection: land ? "row" : "column", touchAction: "manipulation", userSelect: "none", WebkitUserSelect: "none",
       fontFamily: "'Noto Sans JP','Hiragino Kaku Gothic ProN',system-ui,sans-serif", padding: "env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)", boxSizing: "border-box",
     }}>
-      <video ref={vid} playsInline muted autoPlay onPlaying={() => setSt(s => (s === "open" ? "on" : s))} style={{ position: "absolute", top: 0, left: 0, width: "100%", height: "100%", objectFit: "cover", visibility: bad ? "hidden" : "visible" }} />
+      <video ref={vid} playsInline muted autoPlay onPlaying={() => setSt(s => (s === "open" ? "on" : s))} onLoadedMetadata={() => placeRef.current()} onResize={() => placeRef.current()} style={{ position: "absolute", maxWidth: "none", objectFit: "cover", visibility: bad ? "hidden" : "visible" }} />
       {bad ? (
         <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, padding: 24, color: "#fff", textAlign: "center" }}>
           <div style={{ fontSize: 18, fontWeight: 900, lineHeight: 1.6 }}>{phrase(st === "denied" ? "カメラの使用が|許可されていません" : "枠つきのカメラを|開けませんでした")}</div>
           <div style={{ fontSize: 14, lineHeight: 1.8 }}>{phrase(st === "denied" ? "アプリを開き直して|「許可」を選ぶか、|いつものカメラで|撮ってください" : "いつものカメラなら、|このまま撮れます")}</div>
-          {native({ ...btn, minWidth: 240, minHeight: 56, background: "#eab308", color: "#1a1a1a", border: "none", fontSize: 16, fontWeight: 900 }, "📷 いつものカメラで撮る")}
+          {native({ ...btn, minWidth: 240, minHeight: 56, background: "#eab308", color: "#1a1a1a", border: "none", fontSize: 16, fontWeight: 900 }, <span>📷 いつものカメラで撮る</span>)}
           <button onClick={onClose} style={{ ...btn, minWidth: 240 }}>やめる</button>
         </div>
       ) : (<>
-        {/* 画面ごと回したとき（横向きの画面）は、持ち方が分かっているので聞かない */}
-        {!land && (
-          <div style={{ position: "relative", zIndex: 1, flexShrink: 0, display: "flex", justifyContent: "center", gap: 8, padding: "12px 12px 2px" }}>
-            {[["縦に持つ", true], ["横に持つ", false]].map(([l, v]) => (
-              <button key={l} data-camhold={v ? "up" : "side"} aria-pressed={wide === v} onClick={() => hold(v)} style={{ ...btn, flex: "0 1 150px", minWidth: 0, minHeight: 44, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, ...(wide === v ? { background: "#eab308", color: "#1a1a1a", border: "1px solid #eab308" } : null) }}>
-                <span style={{ width: v ? 11 : 18, height: v ? 18 : 11, flexShrink: 0, boxSizing: "border-box", border: "2px solid currentColor", borderRadius: 3 }} />{l}
-              </button>
-            ))}
-          </div>
-        )}
         {/* 枠。外側を暗くして、読み取る場所を見せる */}
-        <div style={{ position: "relative", flex: "1 1 0", minWidth: 0, minHeight: 0, display: "flex", flexDirection: tall ? "row-reverse" : "column", alignItems: "center", justifyContent: "center", gap: 12, padding: tall ? "16px 8px" : land ? "8px 18px" : "16px 12px" }}>
-          <div style={note}>{phrase("枠の中だけを|読み取ります")}</div>
+        <div style={{ position: "relative", flex: "1 1 0", minWidth: 0, minHeight: 0, display: "flex", flexDirection: tall ? (dir > 0 ? "row-reverse" : "row") : "column", alignItems: "center", justifyContent: "center", gap: 12, padding: tall ? "16px 8px" : land ? "8px 14px" : "16px 8px" }}>
+          <div style={note}>{phrase("枠いっぱいに写るまで|近づけてください")}</div>
           <div ref={frame} data-frame style={{ position: "relative", flexShrink: 1, boxSizing: "border-box", ...(tall ? { height: "100%", aspectRatio: "1 / 3.3", minWidth: 0, maxWidth: "62%" } : { width: "100%", aspectRatio: land ? "3.3 / 1" : "2.5 / 1", minHeight: 0, maxHeight: land ? "70%" : "none" }), border: "2px solid rgba(255,255,255,0.95)", borderRadius: 4, boxShadow: "0 0 0 2000px rgba(0,0,0,0.55)" }}>
             {["top", "bottom"].flatMap(v => ["left", "right"].map(h => corner(v, h)))}
             {st === "shot" && <span style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(255,255,255,0.75)" }} />}
-            {st === "open" && <span role="status" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 15, fontWeight: 800, lineHeight: 1.5, textAlign: "center", ...rot }}>{phrase(slow ? "許可を聞かれたら|「許可」を押してください" : "カメラを開いています…")}</span>}
+            {st === "open" && <span role="status" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 15, fontWeight: 800, lineHeight: 1.5, textAlign: "center", ...(tall ? { writingMode: note.writingMode, textOrientation: "sideways", WebkitTextOrientation: "sideways", transform: note.transform } : null) }}><span>{phrase(CAM.asking ? "持ち方に合わせて|枠を回すため、|「許可」を押してください" : slow ? "許可を聞かれたら|「許可」を押してください" : "カメラを開いています…")}</span></span>}
           </div>
           <div style={{ ...note, color: "#ffd84d" }}>{phrase(wait ? "手牌を|横1列に並べる" : "手牌を横1列・|アガリ牌は|右はしに横向き")}</div>
+          {!land && !tall && !CAM.asking && <div data-camhint style={{ ...note, fontSize: 12, opacity: 0.9 }}>{phrase(auto ? "スマホを横にすると、|枠も横向きになります" : "横に持つときは|「枠を回す」を押してください")}</div>}
+        </div>
+        {/* レンズと、枠の向き（センサーで分からないときに手で替える）。画面ごと横になっているときは、向きが分かっているので出さない */}
+        <div style={{ position: "relative", zIndex: 1, flexShrink: 0, display: "flex", flexDirection: land ? "column" : "row", alignItems: "center", justifyContent: land ? "center" : "space-between", gap: 10, padding: land ? "14px 4px" : "0 18px 6px" }}>
+          {!land && <span style={{ width: q, flexShrink: 0 }} />}
+          {lensBar || <span />}
+          {!land && <button data-camturn aria-label="枠の向きを替える" onClick={turn} style={sq}>{spin(<>枠を<br />回す</>)}</button>}
         </div>
         <div style={{ position: "relative", zIndex: 1, flexShrink: 0, display: "flex", flexDirection: land ? "column-reverse" : "row", alignItems: "center", justifyContent: "space-between", gap: 10, padding: land ? "14px 16px 14px 6px" : "8px 18px 18px" }}>
-          <button onClick={onClose} style={bar}>やめる</button>
+          <button onClick={onClose} style={sq}>{spin("やめる")}</button>
           <button data-shutter aria-label="撮る" disabled={st !== "on"} onClick={shoot} style={{ width: 76, height: 76, flexShrink: 0, padding: 0, borderRadius: "50%", border: "5px solid rgba(255,255,255,0.55)", background: "#fff", backgroundClip: "padding-box", cursor: "pointer", opacity: st === "on" ? 1 : 0.35 }} />
-          {native({ ...bar, fontSize: 12 }, <>いつもの<br />カメラ</>)}
+          {native({ ...sq, fontSize: 12 }, spin(<>いつもの<br />カメラ</>))}
         </div>
       </>)}
     </div>
@@ -1487,7 +1597,7 @@ function PhotoPick({ label, style, camera, wait, onFile, children }) {
   // button は label と違い、幅が中身に縮み、字も引き継がない。label のときと同じ見た目にそろえる
   const s = style || {}, full = s.width === undefined && !/auto/.test(s.flex || "") && /^(flex|block)$/.test(s.display || "");
   if (camera && camReady()) return (<>
-    <button type="button" aria-label={label} onClick={() => setOpen(true)} style={{ margin: 0, border: "none", background: "none", color: "inherit", font: "inherit", boxSizing: "border-box", cursor: "pointer", ...(full ? { width: "100%" } : {}), ...s }}>{children || label}</button>
+    <button type="button" aria-label={label} onClick={() => { CAM.tilt = askTilt(); setOpen(true); }} style={{ margin: 0, border: "none", background: "none", color: "inherit", font: "inherit", boxSizing: "border-box", cursor: "pointer", ...(full ? { width: "100%" } : {}), ...s }}>{children || label}</button>
     {open && ReactDOM.createPortal(<CameraShot wait={wait} onShot={(f) => { onFile(f); setOpen(false); }} onClose={() => setOpen(false)} />, document.body)}
   </>);
   return (
