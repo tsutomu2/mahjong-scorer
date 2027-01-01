@@ -29470,7 +29470,8 @@ input, select { padding: 10px 14px; }
       const scale = n <= 4 ? 1 : n <= 6 ? 0.88 : n <= 8 ? 0.76 : n <= 11 ? 0.66 : 0.58;
       return `max(10px, ${(base * scale).toFixed(2)}cqmin)`;
     };
-    const ranks = rankRows(scores, players.slice(0, PC));
+    const ranks = rankRows(scores, players.slice(0, PC)),
+      rankOfSeat = i => (ranks.find(r => r.i === i) || {}).rank;
     const panelInner = i => {
       const isDealer = i === dealerIdx;
       const seatWind = SEAT_WINDS[(i - dealerIdx + PC) % PC];
@@ -29751,18 +29752,31 @@ input, select { padding: 10px 14px; }
         }
       }, React.createElement("div", {
         style: {
+          display: "flex",
+          alignItems: "baseline",
+          justifyContent: "center",
+          gap: "1.2cqmin",
+          lineHeight: 1.15
+        }
+      }, rankOfSeat(i) > 0 && React.createElement("span", {
+        "data-seatrank": i,
+        style: {
+          flexShrink: 0,
+          fontSize: "max(10px, 3.1cqmin)",
+          lineHeight: 1,
+          fontWeight: 900,
+          whiteSpace: "nowrap",
+          color: rankOfSeat(i) === 1 ? t.gd : t.tx,
+          opacity: rankOfSeat(i) === 1 ? 1 : 0.75
+        }
+      }, rankOfSeat(i), "位"), React.createElement(FitLine, {
+        style: {
+          flex: "0 1 auto",
           fontSize: nameFont(players[i], 4.6),
           fontWeight: 700,
-          color: t.tx,
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap",
-          lineHeight: 1.15,
-          textAlign: "center",
-          width: "100%",
-          flexShrink: 0
+          color: t.tx
         }
-      }, players[i]), React.createElement("div", {
+      }, players[i])), React.createElement("div", {
         style: {
           display: "flex",
           alignItems: "center",
@@ -29784,7 +29798,7 @@ input, select { padding: 10px 14px; }
         }
       }, seatWind), React.createElement("span", {
         style: {
-          fontSize: "6cqmin",
+          fontSize: score.toLocaleString().length >= 7 ? "5.4cqmin" : "6cqmin",
           fontWeight: 900,
           lineHeight: 1.15,
           flexShrink: 0,

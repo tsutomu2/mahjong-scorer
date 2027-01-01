@@ -14682,7 +14682,7 @@ input, select { padding: 10px 14px; }
       return `max(10px, ${(base * scale).toFixed(2)}cqmin)`;
     };
 
-    const ranks = rankRows(scores, players.slice(0, PC));
+    const ranks = rankRows(scores, players.slice(0, PC)), rankOfSeat = (i) => (ranks.find(r => r.i === i) || {}).rank;
     const panelInner = (i) => {
       const isDealer = i === dealerIdx;
       const seatWind = SEAT_WINDS[(i - dealerIdx + PC) % PC];
@@ -14831,12 +14831,11 @@ input, select { padding: 10px 14px; }
           ) : (
             <>
               <div style={{ padding: "0 2px" }}>
-                {/* 名前は横幅いっぱいを使う（長い名前でも切れないように） */}
-                <div style={{
-                  fontSize: nameFont(players[i], 4.6), fontWeight: 700, color: t.tx,
-                  overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-                  lineHeight: 1.15, textAlign: "center", width: "100%", flexShrink: 0,
-                }}>{players[i]}</div>
+                {/* いまの順位（小さく）と名前。長い名前は、切らずに横へ縮めて収める */}
+                <div style={{ display: "flex", alignItems: "baseline", justifyContent: "center", gap: "1.2cqmin", lineHeight: 1.15 }}>
+                  {rankOfSeat(i) > 0 && <span data-seatrank={i} style={{ flexShrink: 0, fontSize: "max(10px, 3.1cqmin)", lineHeight: 1, fontWeight: 900, whiteSpace: "nowrap", color: rankOfSeat(i) === 1 ? t.gd : t.tx, opacity: rankOfSeat(i) === 1 ? 1 : 0.75 }}>{rankOfSeat(i)}位</span>}
+                  <FitLine style={{ flex: "0 1 auto", fontSize: nameFont(players[i], 4.6), fontWeight: 700, color: t.tx }}>{players[i]}</FitLine>
+                </div>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "0.8cqmin", marginTop: "0.8cqmin" }}>
                   <span style={{
                     fontSize: "4cqmin", fontWeight: 900, lineHeight: 1,
@@ -14846,7 +14845,8 @@ input, select { padding: 10px 14px; }
                     borderRadius: "1.6cqmin", padding: "0.5cqmin 1cqmin", flexShrink: 0,
                   }}>{seatWind}</span>
                   <span style={{
-                    fontSize: "6cqmin", fontWeight: 900, lineHeight: 1.15, flexShrink: 0, letterSpacing: "-0.02em",
+                    // 10万点台・マイナス1万点台は1文字長いので、枠の内側に収まる大きさにする
+                    fontSize: score.toLocaleString().length >= 7 ? "5.4cqmin" : "6cqmin", fontWeight: 900, lineHeight: 1.15, flexShrink: 0, letterSpacing: "-0.02em",
                     color: score < 0 ? t.rd : t.tx, fontVariantNumeric: "tabular-nums",
                   }}>{score.toLocaleString()}</span>
                 </div>
