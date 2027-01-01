@@ -1280,14 +1280,15 @@ const phrase = (s) => String(s || "").split("|").map((x, i) => <span key={i} sty
 // 撮影・写真選びのボタン（iPhoneでは、押すとすぐカメラが開く）
 // ── 枠つきのカメラ ──
 // 撮る場所を枠で見せて、枠の中だけを切り取って渡す（ほかの牌や手が入らず、牌も大きく写る）。
-// カメラを開けない・許可されないときは、いつものカメラ（ファイル選択）に替える
-const CAM = { close: null, off: false, subs: new Set(), set(f) { CAM.close = f; CAM.subs.forEach(g => g(!!f)); } };
+// カメラを開けない・許可されないときは、いつものカメラ（ファイル選択）でも撮れるようにする
+const CAM = { close: null, subs: new Set(), set(f) { CAM.close = f; CAM.subs.forEach(g => g(!!f)); } };
 const useCamOpen = () => {
   const [v, setV] = useState(!!CAM.close);
   React.useEffect(() => { CAM.subs.add(setV); return () => { CAM.subs.delete(setV); }; }, []);
   return v;
 };
-const camReady = () => !CAM.off && photoRoute() !== "page" && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+const camReady = () => photoRoute() !== "page" && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+const PICK_TYPES = "image/jpeg,image/png,image/webp";
 // 枠の中を切り取る。縦長の枠（スマホを横に持って撮る）は、左へ90度回して横長にそろえる
 const cutFrame = (v, box, max) => {
   const b = v.getBoundingClientRect(), vw = v.videoWidth, vh = v.videoHeight;
@@ -1301,29 +1302,28 @@ const cutFrame = (v, box, max) => {
   g.drawImage(v, x0, y0, sw, sh, 0, 0, W, H);
   return c;
 };
-function CameraShot({ wait, onShot, onNative, onClose }) {
-  const vid = React.useRef(null), frame = React.useRef(null), live = React.useRef({ s: null, n: 0, dead: false });
+function CameraShot({ wait, onShot, onClose }) {
+  const vid = React.useRef(null), frame = React.useRef(null), nat = React.useRef(null), live = React.useRef({ s: null, n: 0, busy: false, dead: false });
   const [st, setSt] = useState("open");          // open=開いている途中 / on=映っている / shot=撮った / denied=許可されていない / none=開けない
   const [slow, setSlow] = useState(false);       // なかなか映らないとき（許可を聞かれている）
   // スマホの持ち方。縦に持つ=横長の枠 / 横に持つ=縦長の枠（画面の向きを固定していても、牌が長い辺いっぱいに写る）
   const [wide, setWide] = useState(() => { try { return localStorage.getItem("mj_cam_wide") !== "0"; } catch { return true; } });
   const hold = (v) => { setWide(v); try { localStorage.setItem("mj_cam_wide", v ? "1" : "0"); } catch {} };
   const [, redraw] = useState(0);
-  const stop = () => { const L = live.current; L.n++; if (L.s) { L.s.getTracks().forEach(x => x.stop()); L.s = null; } if (vid.current) vid.current.srcObject = null; };
+  const stop = () => { const L = live.current; L.n++; L.busy = false; if (L.s) { L.s.getTracks().forEach(x => x.stop()); L.s = null; } if (vid.current) vid.current.srcObject = null; };
   const start = async () => {
     stop(); setSt("open");
-    const L = live.current, my = L.n;
+    const L = live.current, my = L.n; L.busy = true;
     try {
       const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
       if (L.dead || my !== L.n || !vid.current) { s.getTracks().forEach(x => x.stop()); return; }
-      L.s = s; const v = vid.current;
+      L.s = s; L.busy = false; const v = vid.current;
       v.muted = true; v.setAttribute("muted", ""); v.setAttribute("playsinline", "");   // iPhoneで全画面にせず、音なしですぐ映す
       v.srcObject = s;
       const p = v.play(); if (p && p.catch) p.catch(() => {});
     } catch (e) {
       if (L.dead || my !== L.n) return;
-      CAM.off = true;                            // このあとは、押すとすぐ、いつものカメラを開く
-      setSt(/NotAllowed|Security|Permission/.test((e && e.name) || "") ? "denied" : "none");
+      L.busy = false; setSt(/NotAllowed|Security|Permission/.test((e && e.name) || "") ? "denied" : "none");
     }
   };
   const closeRef = React.useRef(onClose); closeRef.current = onClose;
@@ -1334,6 +1334,17 @@ function CameraShot({ wait, onShot, onNative, onClose }) {
     window.addEventListener("resize", size); document.addEventListener("visibilitychange", seen);
     return () => { L.dead = true; clearTimeout(id); stop(); CAM.set(null); window.removeEventListener("resize", size); document.removeEventListener("visibilitychange", seen); };
   }, []);
+  // いつものカメラ。開いているあいだはこちらの映像を止め（同時には使えない）、撮らずに戻ったらまた映す
+  const resume = React.useRef(null); resume.current = () => { const L = live.current; if (!L.dead && !L.s && !L.busy && !document.hidden) start(); };
+  const onCancel = React.useRef(() => resume.current()).current;      // 撮らずに閉じた合図（新しいブラウザだけ。無いときは focus で気づく）
+  const natRef = React.useCallback((el) => { if (nat.current) nat.current.removeEventListener("cancel", onCancel); nat.current = el; if (el) el.addEventListener("cancel", onCancel); }, []);
+  const native = (style, body) => (
+    <label data-camnative aria-label="いつものカメラで撮る" style={{ ...style, boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", cursor: "pointer" }}>
+      <span>{body}</span>
+      <input ref={natRef} type="file" accept={PICK_TYPES} capture="environment" style={{ display: "none" }} onClick={() => { stop(); if (st === "on") setSt("open"); window.addEventListener("focus", () => setTimeout(() => resume.current(), 600), { once: true }); }}
+        onChange={(e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) onShot(f); else resume.current(); }} />
+    </label>
+  );
   const shoot = () => {
     const v = vid.current;
     if (st !== "on" || !v || !v.videoWidth || !frame.current) return;
@@ -1357,8 +1368,8 @@ function CameraShot({ wait, onShot, onNative, onClose }) {
       {bad ? (
         <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, padding: 24, color: "#fff", textAlign: "center" }}>
           <div style={{ fontSize: 18, fontWeight: 900, lineHeight: 1.6 }}>{phrase(st === "denied" ? "カメラの使用が|許可されていません" : "枠つきのカメラを|開けませんでした")}</div>
-          <div style={{ fontSize: 14, lineHeight: 1.8 }}>{phrase("いつものカメラなら、|このまま撮れます")}</div>
-          <button data-camnative onClick={onNative} style={{ ...btn, minWidth: 240, minHeight: 56, background: "#eab308", color: "#1a1a1a", border: "none", fontSize: 16, fontWeight: 900 }}>📷 いつものカメラで撮る</button>
+          <div style={{ fontSize: 14, lineHeight: 1.8 }}>{phrase(st === "denied" ? "アプリを開き直して|「許可」を選ぶか、|いつものカメラで|撮ってください" : "いつものカメラなら、|このまま撮れます")}</div>
+          {native({ ...btn, minWidth: 240, minHeight: 56, background: "#eab308", color: "#1a1a1a", border: "none", fontSize: 16, fontWeight: 900 }, "📷 いつものカメラで撮る")}
           <button onClick={onClose} style={{ ...btn, minWidth: 240 }}>やめる</button>
         </div>
       ) : (<>
@@ -1385,23 +1396,30 @@ function CameraShot({ wait, onShot, onNative, onClose }) {
         <div style={{ position: "relative", zIndex: 1, flexShrink: 0, display: "flex", flexDirection: land ? "column-reverse" : "row", alignItems: "center", justifyContent: "space-between", gap: 10, padding: land ? "14px 16px 14px 6px" : "8px 18px 18px" }}>
           <button onClick={onClose} style={bar}>やめる</button>
           <button data-shutter aria-label="撮る" disabled={st !== "on"} onClick={shoot} style={{ width: 76, height: 76, flexShrink: 0, padding: 0, borderRadius: "50%", border: "5px solid rgba(255,255,255,0.55)", background: "#fff", backgroundClip: "padding-box", cursor: "pointer", opacity: st === "on" ? 1 : 0.35 }} />
-          <button data-camnative aria-label="いつものカメラで撮る" onClick={onNative} style={{ ...bar, fontSize: 12 }}>{"いつもの"}<br />{"カメラ"}</button>
+          {native({ ...bar, fontSize: 12 }, <>いつもの<br />カメラ</>)}
         </div>
       </>)}
     </div>
   );
 }
 // 写真を選ぶ・撮る。camera=押したら枠つきのカメラを開く / wait=リーチの待ちを調べる写真
+// 枠つきのカメラを開くボタンには、ファイル欄（input）を入れない。label の中に入れて押下を打ち消す作りでは、
+// iPhoneで、いつものカメラまで一緒に開いてしまった
 function PhotoPick({ label, style, camera, wait, onFile, children }) {
-  const inp = React.useRef(null), [open, setOpen] = useState(false);
-  return (<>
-    <label aria-label={label} style={{ cursor: "pointer", ...style }} onClick={(e) => { if (!camera || e.target === inp.current || !camReady()) return; e.preventDefault(); setOpen(true); }}>
+  const [open, setOpen] = useState(false);
+  // button は label と違い、幅が中身に縮み、字も引き継がない。label のときと同じ見た目にそろえる
+  const s = style || {}, full = s.width === undefined && !/auto/.test(s.flex || "") && /^(flex|block)$/.test(s.display || "");
+  if (camera && camReady()) return (<>
+    <button type="button" aria-label={label} onClick={() => setOpen(true)} style={{ margin: 0, border: "none", background: "none", color: "inherit", font: "inherit", boxSizing: "border-box", cursor: "pointer", ...(full ? { width: "100%" } : {}), ...s }}>{children || label}</button>
+    {open && ReactDOM.createPortal(<CameraShot wait={wait} onShot={(f) => { onFile(f); setOpen(false); }} onClose={() => setOpen(false)} />, document.body)}
+  </>);
+  return (
+    <label aria-label={label} style={{ cursor: "pointer", ...s }}>
       {children || label}
-      <input ref={inp} type="file" accept="image/jpeg,image/png,image/webp" {...(camera && photoRoute() !== "page" ? { capture: "environment" } : {})} style={{ display: "none" }}
+      <input type="file" accept={PICK_TYPES} {...(camera && photoRoute() !== "page" ? { capture: "environment" } : {})} style={{ display: "none" }}
         onChange={(e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) onFile(f); }} />
     </label>
-    {open && ReactDOM.createPortal(<CameraShot wait={wait} onShot={(f) => { onFile(f); setOpen(false); }} onClose={() => setOpen(false)} onNative={() => { if (inp.current) inp.current.click(); setOpen(false); }} />, document.body)}
-  </>);
+  );
 }
 
 // Claude の管理画面（キーを作る・前払いする）。置き場所が変わったら、ここを直す

@@ -1998,7 +1998,6 @@ const phrase = s => String(s || "").split("|").map((x, i) => React.createElement
 }, x));
 const CAM = {
   close: null,
-  off: false,
   subs: new Set(),
   set(f) {
     CAM.close = f;
@@ -2015,7 +2014,8 @@ const useCamOpen = () => {
   }, []);
   return v;
 };
-const camReady = () => !CAM.off && photoRoute() !== "page" && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+const camReady = () => photoRoute() !== "page" && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+const PICK_TYPES = "image/jpeg,image/png,image/webp";
 const cutFrame = (v, box, max) => {
   const b = v.getBoundingClientRect(),
     vw = v.videoWidth,
@@ -2049,14 +2049,15 @@ const cutFrame = (v, box, max) => {
 function CameraShot({
   wait,
   onShot,
-  onNative,
   onClose
 }) {
   const vid = React.useRef(null),
     frame = React.useRef(null),
+    nat = React.useRef(null),
     live = React.useRef({
       s: null,
       n: 0,
+      busy: false,
       dead: false
     });
   const [st, setSt] = useState("open");
@@ -2078,6 +2079,7 @@ function CameraShot({
   const stop = () => {
     const L = live.current;
     L.n++;
+    L.busy = false;
     if (L.s) {
       L.s.getTracks().forEach(x => x.stop());
       L.s = null;
@@ -2089,6 +2091,7 @@ function CameraShot({
     setSt("open");
     const L = live.current,
       my = L.n;
+    L.busy = true;
     try {
       const s = await navigator.mediaDevices.getUserMedia({
         audio: false,
@@ -2109,6 +2112,7 @@ function CameraShot({
         return;
       }
       L.s = s;
+      L.busy = false;
       const v = vid.current;
       v.muted = true;
       v.setAttribute("muted", "");
@@ -2118,7 +2122,7 @@ function CameraShot({
       if (p && p.catch) p.catch(() => {});
     } catch (e) {
       if (L.dead || my !== L.n) return;
-      CAM.off = true;
+      L.busy = false;
       setSt(/NotAllowed|Security|Permission/.test(e && e.name || "") ? "denied" : "none");
     }
   };
@@ -2147,6 +2151,50 @@ function CameraShot({
       document.removeEventListener("visibilitychange", seen);
     };
   }, []);
+  const resume = React.useRef(null);
+  resume.current = () => {
+    const L = live.current;
+    if (!L.dead && !L.s && !L.busy && !document.hidden) start();
+  };
+  const onCancel = React.useRef(() => resume.current()).current;
+  const natRef = React.useCallback(el => {
+    if (nat.current) nat.current.removeEventListener("cancel", onCancel);
+    nat.current = el;
+    if (el) el.addEventListener("cancel", onCancel);
+  }, []);
+  const native = (style, body) => React.createElement("label", {
+    "data-camnative": true,
+    "aria-label": "いつものカメラで撮る",
+    style: {
+      ...style,
+      boxSizing: "border-box",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      textAlign: "center",
+      cursor: "pointer"
+    }
+  }, React.createElement("span", null, body), React.createElement("input", {
+    ref: natRef,
+    type: "file",
+    accept: PICK_TYPES,
+    capture: "environment",
+    style: {
+      display: "none"
+    },
+    onClick: () => {
+      stop();
+      if (st === "on") setSt("open");
+      window.addEventListener("focus", () => setTimeout(() => resume.current(), 600), {
+        once: true
+      });
+    },
+    onChange: e => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (f) onShot(f);else resume.current();
+    }
+  }));
   const shoot = () => {
     const v = vid.current;
     if (st !== "on" || !v || !v.videoWidth || !frame.current) return;
@@ -2281,19 +2329,15 @@ function CameraShot({
       fontSize: 14,
       lineHeight: 1.8
     }
-  }, phrase("いつものカメラなら、|このまま撮れます")), React.createElement("button", {
-    "data-camnative": true,
-    onClick: onNative,
-    style: {
-      ...btn,
-      minWidth: 240,
-      minHeight: 56,
-      background: "#eab308",
-      color: "#1a1a1a",
-      border: "none",
-      fontSize: 16,
-      fontWeight: 900
-    }
+  }, phrase(st === "denied" ? "アプリを開き直して|「許可」を選ぶか、|いつものカメラで|撮ってください" : "いつものカメラなら、|このまま撮れます")), native({
+    ...btn,
+    minWidth: 240,
+    minHeight: 56,
+    background: "#eab308",
+    color: "#1a1a1a",
+    border: "none",
+    fontSize: 16,
+    fontWeight: 900
   }, "📷 いつものカメラで撮る"), React.createElement("button", {
     onClick: onClose,
     style: {
@@ -2440,15 +2484,10 @@ function CameraShot({
       cursor: "pointer",
       opacity: st === "on" ? 1 : 0.35
     }
-  }), React.createElement("button", {
-    "data-camnative": true,
-    "aria-label": "いつものカメラで撮る",
-    onClick: onNative,
-    style: {
-      ...bar,
-      fontSize: 12
-    }
-  }, "いつもの", React.createElement("br", null), "カメラ"))));
+  }), native({
+    ...bar,
+    fontSize: 12
+  }, React.createElement(React.Fragment, null, "いつもの", React.createElement("br", null), "カメラ")))));
 }
 function PhotoPick({
   label,
@@ -2458,23 +2497,43 @@ function PhotoPick({
   onFile,
   children
 }) {
-  const inp = React.useRef(null),
-    [open, setOpen] = useState(false);
-  return React.createElement(React.Fragment, null, React.createElement("label", {
+  const [open, setOpen] = useState(false);
+  const s = style || {},
+    full = s.width === undefined && !/auto/.test(s.flex || "") && /^(flex|block)$/.test(s.display || "");
+  if (camera && camReady()) return React.createElement(React.Fragment, null, React.createElement("button", {
+    type: "button",
+    "aria-label": label,
+    onClick: () => setOpen(true),
+    style: {
+      margin: 0,
+      border: "none",
+      background: "none",
+      color: "inherit",
+      font: "inherit",
+      boxSizing: "border-box",
+      cursor: "pointer",
+      ...(full ? {
+        width: "100%"
+      } : {}),
+      ...s
+    }
+  }, children || label), open && ReactDOM.createPortal(React.createElement(CameraShot, {
+    wait: wait,
+    onShot: f => {
+      onFile(f);
+      setOpen(false);
+    },
+    onClose: () => setOpen(false)
+  }), document.body));
+  return React.createElement("label", {
     "aria-label": label,
     style: {
       cursor: "pointer",
-      ...style
-    },
-    onClick: e => {
-      if (!camera || e.target === inp.current || !camReady()) return;
-      e.preventDefault();
-      setOpen(true);
+      ...s
     }
   }, children || label, React.createElement("input", {
-    ref: inp,
     type: "file",
-    accept: "image/jpeg,image/png,image/webp",
+    accept: PICK_TYPES,
     ...(camera && photoRoute() !== "page" ? {
       capture: "environment"
     } : {}),
@@ -2486,18 +2545,7 @@ function PhotoPick({
       e.target.value = "";
       if (f) onFile(f);
     }
-  })), open && ReactDOM.createPortal(React.createElement(CameraShot, {
-    wait: wait,
-    onShot: f => {
-      onFile(f);
-      setOpen(false);
-    },
-    onClose: () => setOpen(false),
-    onNative: () => {
-      if (inp.current) inp.current.click();
-      setOpen(false);
-    }
-  }), document.body));
+  }));
 }
 const CLAUDE_KEY_URL = "https://platform.claude.com/keys/api-keys";
 const CLAUDE_PAY_URL = "https://platform.claude.com/spending/billing";
