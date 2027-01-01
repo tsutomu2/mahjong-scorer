@@ -2552,6 +2552,8 @@ function HandInput({
   fixed,
   pc: calcN,
   onPc,
+  calcRound,
+  onRound,
   start,
   confirmLabel,
   footNote,
@@ -2566,7 +2568,6 @@ function HandInput({
   const pc = game ? game.pc : calcN === 3 ? 3 : 4;
   const [who, setWho] = useState(game && fixed ? fixed.who : sub ? sub.who : remote ? remote.who : game && Number.isInteger(whoAuto) ? whoAuto : null);
   const [how, setHow] = useState(!fixed ? null : fixed.tsumo ? "tsumo" : game ? fixed.loser : "ron");
-  const [par, setPar] = useState(!game && fixed ? fixed.parent : null);
   const [tiles, setTiles] = useState([]);
   const [melds, setMelds] = useState([]);
   const [win, setWin] = useState(null);
@@ -2579,8 +2580,13 @@ function HandInput({
   const [dbl, setDbl] = useState(false);
   const [ippatsu, setIppatsu] = useState(false);
   const [spec, setSpec] = useState(null);
-  const [rnd, setRnd] = useState(27);
-  const [st, setSt] = useState(28);
+  const [rnd, setRnd] = useState(fixed && fixed.round || calcRound || 27);
+  const [st, setSt] = useState(fixed && fixed.seat || null);
+  const par = st !== null ? st === 27 : !game && fixed ? fixed.parent : null;
+  const pickRound = w => {
+    setRnd(w);
+    if (onRound) onRound(w);
+  };
   const [photo, setPhoto] = useState(null);
   const [reading, setReading] = useState(0);
   const [note, setNote] = useState(null);
@@ -2602,7 +2608,7 @@ function HandInput({
   const loser = game && typeof how === "number" ? how : null;
   const parent = game ? who === null ? null : who === game.dealer : par;
   const round = game ? game.round : rnd;
-  const seat = game ? who === null ? 28 : 27 + (who - game.dealer + pc) % pc : par ? 27 : st;
+  const seat = game ? who === null ? 28 : 27 + (who - game.dealer + pc) % pc : st !== null ? st : par ? 27 : 28;
   const declared = !!(game && who !== null && game.riichi[who]);
   const answered = tsumo !== null && parent !== null;
   const nakiA = declared ? false : naki;
@@ -2703,7 +2709,7 @@ function HandInput({
         setDbl(false);
         setIppatsu(false);
       }
-    } else setPar(i);
+    } else setSt(i);
     if (spec === "tenho") setSpec(null);
   });
   const answerNaki = v => answer(() => {
@@ -3175,7 +3181,8 @@ function HandInput({
   const cur = pad && pad.mode === "edit" ? tiles[pad.i] : null;
   const windOf = i => "東南西北"[(i - game.dealer + pc) % pc];
   const subj = sub ? "あなた" : game && who !== null ? game.names[who] : "あがった人";
-  const answerText = !answered ? "" : game ? `あがった人 ${game.names[who]}${tsumo ? "（ツモ）" : `・ロンされた人 ${game.names[loser]}`}` : `${parent ? "親" : "子"}の${tsumo ? "ツモ" : "ロン"}${pc === 3 ? "（三人麻雀）" : ""}`;
+  const windName = w => TILE_PARTS(w)[0];
+  const answerText = !answered ? "" : game ? `あがった人 ${game.names[who]}${tsumo ? "（ツモ）" : `・ロンされた人 ${game.names[loser]}`}` : `${windName(round)}場・${windName(seat)}の席（${parent ? "親" : "子"}）の${tsumo ? "ツモ" : "ロン"}${pc === 3 ? "・三人麻雀" : ""}`;
   const readOK = !!(photo && !reading && note && note.ok);
   const canTenho = tsumo === true && parent !== null && nakiA === false && riichiA === false,
     tenhoName = parent ? "天和" : "地和";
@@ -3193,13 +3200,13 @@ function HandInput({
     tenho: tenhoName
   }[spec], dora > 0 && `ドラ${dora}`].filter(Boolean);
   const answerOf = {
-    who: game ? who === null ? "" : `${windOf(who)} ${game.names[who]} があがった` : par === null ? "" : `${par ? "親" : "子"}があがった${pc === 3 ? "・三人麻雀" : ""}`,
+    who: game ? who === null ? "" : `${windOf(who)} ${game.names[who]} があがった` : st === null ? "" : `${windName(st)}の席（${par ? "親" : "子"}）があがった`,
     naki: nakiA ? "鳴いた" : "鳴いていない",
     riichi: riichiA ? "リーチした" : "リーチしていない",
     how: how === null ? "" : tsumo ? "ツモ" : game ? `${game.names[loser]} がロンされた` : "ロン",
     yaku: picked.join("・") || "ほかの役・ドラなし"
   };
-  const showWinds = !game && all.some(id => id >= 27 && id <= 30);
+  const yakuName = n => n === "立直" ? "リーチ" : n === "門前清自摸和" ? "ツモ" : n === "場風牌" ? `場風 ${windName(round)}` : n === "自風牌" ? `自風 ${windName(seat)}` : n;
   const qGrid = {
     display: "grid",
     gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
@@ -3579,7 +3586,42 @@ function HandInput({
       flex: "0 0 auto",
       whiteSpace: "nowrap"
     }
-  })), React.createElement("div", {
+  })), q === "who" && !game && React.createElement("div", {
+    "data-calcset": true,
+    style: {
+      ...box,
+      padding: tight ? 10 : "12px 16px"
+    }
+  }, [["場", [27, 28, 29, 30].slice(0, pc).map(w => chip(rnd === w, windName(w) + "場", () => pickRound(w), false, {
+    flex: "1 1 0",
+    padding: "8px 2px"
+  }))], ["人数", [[4, tight ? "四人" : "四人麻雀"], [3, tight ? "三人" : "三人麻雀"]].map(([n, l]) => chip(pc === n, l, () => {
+    if (n === 3) {
+      if (st === 30) setSt(null);
+      if (rnd === 30) pickRound(27);
+    }
+    if (onPc) onPc(n);
+  }, false, {
+    flex: "1 1 0",
+    padding: "8px 2px"
+  }))]].map(([l, cs], k) => React.createElement("div", {
+    key: l,
+    style: {
+      display: "flex",
+      alignItems: "center",
+      gap: 6,
+      marginTop: k ? 8 : 0
+    }
+  }, React.createElement("span", {
+    style: {
+      width: 30,
+      flexShrink: 0,
+      fontSize: 13,
+      fontWeight: 700,
+      color: t.dm,
+      whiteSpace: "nowrap"
+    }
+  }, l), cs))), React.createElement("div", {
     "data-ask": q,
     style: {
       ...box,
@@ -3609,7 +3651,7 @@ function HandInput({
       textWrap: "balance"
     }
   }, phrase({
-    who: game ? "あがった人は、|だれですか？" : "あがった人は、|親ですか？ 子ですか？",
+    who: game ? "あがった人は、|だれですか？" : "あがった人の席は、|どこですか？",
     naki: `${subj}は、|鳴きましたか？`,
     riichi: `${subj}は、|リーチしましたか？`,
     how: `${subj}は、|どうやってあがりましたか？`,
@@ -3623,7 +3665,7 @@ function HandInput({
       minHeight: 21
     }
   }, phrase({
-    who: game ? "" : "東の席の人が親、|ほかの人は子です",
+    who: game ? "" : "東の席の人が親です",
     naki: "ポン・チー・カンのこと。|暗カンだけなら「鳴いていない」",
     riichi: "",
     how: "",
@@ -3643,22 +3685,7 @@ function HandInput({
     }
   }, "アガリではなく、リーチの待ちを調べる")) : React.createElement(React.Fragment, null, React.createElement("div", {
     style: qGrid
-  }, [["親があがった", true], ["子があがった", false]].map(([l, v]) => qBtn(par === v, l, () => answerWho(v), v ? "東の席" : pc === 3 ? "南・西の席" : "南・西・北の席"))), React.createElement("div", {
-    style: {
-      ...lab,
-      marginTop: 16
-    }
-  }, "人数"), React.createElement("div", {
-    style: {
-      display: "flex",
-      gap: 8
-    }
-  }, [[4, "四人麻雀"], [3, "三人麻雀"]].map(([n, l]) => chip(pc === n, l, () => {
-    if (n === 3 && st === 30) setSt(28);
-    if (onPc) onPc(n);
-  }, false, {
-    flex: "1 1 0"
-  }))))), q === "naki" && React.createElement("div", {
+  }, [27, 28, 29, 30].slice(0, pc).map(w => qBtn(st === w, windName(w) + "の席", () => answerWho(w), w === 27 ? "親" : "子"))))), q === "naki" && React.createElement("div", {
     style: qGrid
   }, [["鳴いていない", false], ["鳴いた", true]].map(([l, v]) => qBtn(naki === v, l, () => answerNaki(v)))), q === "riichi" && React.createElement("div", {
     style: qGrid
@@ -4067,7 +4094,26 @@ function HandInput({
       fontWeight: 700,
       padding: "7px 6px 7px 2px"
     }
-  }, "リーチ（宣言ずみ）"), asks.map(k => React.createElement("button", {
+  }, "リーチ（宣言ずみ）"), asks.includes("who") && !game && React.createElement("button", {
+    "data-fix": "round",
+    onClick: () => {
+      setPad(null);
+      setAsk("who");
+    },
+    style: {
+      minHeight: 40,
+      padding: "7px 12px",
+      borderRadius: 9,
+      border: `1.5px solid ${t.ac}66`,
+      background: t.acS,
+      color: t.tx,
+      fontSize: 13,
+      fontWeight: 700,
+      lineHeight: 1.4,
+      whiteSpace: "nowrap",
+      cursor: "pointer"
+    }
+  }, windName(rnd), "場", pc === 3 ? "・三人麻雀" : ""), asks.map(k => React.createElement("button", {
     key: k,
     "data-fix": k,
     onClick: () => {
@@ -4090,28 +4136,7 @@ function HandInput({
       whiteSpace: "nowrap",
       cursor: "pointer"
     }
-  }, answerOf[k]))), showWinds && React.createElement("div", {
-    style: {
-      marginTop: 12
-    }
-  }, React.createElement("div", {
-    style: lab
-  }, "場の風"), React.createElement("div", {
-    style: {
-      display: "flex",
-      gap: 6
-    }
-  }, [27, 28].map(w => chip(rnd === w, TILE_PARTS(w)[0] + "場", () => setRnd(w)))), par === false && React.createElement(React.Fragment, null, React.createElement("div", {
-    style: {
-      ...lab,
-      marginTop: 10
-    }
-  }, "あがった人の風"), React.createElement("div", {
-    style: {
-      display: "flex",
-      gap: 6
-    }
-  }, (pc === 3 ? [28, 29] : [28, 29, 30]).map(w => chip(st === w, TILE_PARTS(w)[0] + "家", () => setSt(w)))))), aka > 0 && (doraSet === null || doraSet < aka) && React.createElement("div", {
+  }, answerOf[k]))), aka > 0 && (doraSet === null || doraSet < aka) && React.createElement("div", {
     style: {
       fontSize: 12,
       color: t.gd,
@@ -4303,7 +4328,7 @@ function HandInput({
       border: `1px solid ${best.yakuman || n === "ドラ" ? t.gd : t.ac}55`,
       whiteSpace: "nowrap"
     }
-  }, n === "立直" ? "リーチ" : n, best.yakuman ? "" : React.createElement("span", {
+  }, yakuName(n), best.yakuman ? "" : React.createElement("span", {
     style: {
       color: n === "ドラ" ? t.gd : t.ac,
       marginLeft: 3
@@ -4408,6 +4433,8 @@ function HandInput({
       loser,
       tsumo,
       parent,
+      seat,
+      round,
       yaku: best.yakuman || best.yaku
     }),
     style: {
@@ -4769,7 +4796,7 @@ function WaitInput({
         }
       }, "役なし（あがれません）"));
     };
-    const yakuOf = b => b ? (b.yakuman || [...b.yaku, ...(b.doraHan ? [["ドラ", b.doraHan]] : [])]).map(([n, h]) => n === "立直" ? "リーチ" : n === "ドラ" ? "ドラ" + h : n).join("・") : "";
+    const yakuOf = b => b ? (b.yakuman || [...b.yaku, ...(b.doraHan ? [["ドラ", b.doraHan]] : [])]).map(([n, h]) => n === "立直" ? "リーチ" : n === "ドラ" ? "ドラ" + h : n === "門前清自摸和" ? "ツモ" : n === "場風牌" ? `場風 ${TILE_PARTS(game.round)[0]}` : n === "自風牌" ? `自風 ${TILE_PARTS(seat)[0]}` : n).join("・") : "";
     return React.createElement("div", {
       "data-waits": true
     }, plan.cut !== null && React.createElement("div", {
@@ -7718,8 +7745,14 @@ function MahjongApp() {
       return 4;
     }
   });
+  const [cRound, setCRound] = useState(27);
+  const [cSeat, setCSeat] = useState(null);
   const saveCalcPC = n => {
     setCalcPC(n);
+    if (n === 3) {
+      setCRound(w => w === 30 ? 27 : w);
+      setCSeat(s => s === 30 ? 29 : s);
+    }
     try {
       localStorage.setItem("mj_calc_pc", String(n));
     } catch {}
@@ -7732,6 +7765,7 @@ function MahjongApp() {
     setCalcStep(0);
     setCTsumo(null);
     setCParent(null);
+    setCSeat(null);
     setCHan(null);
     setCFu(null);
     setGKnownNaki(null);
@@ -11416,8 +11450,10 @@ function MahjongApp() {
     onCancel,
     isTsumo,
     isParent,
-    lockedRiichi
+    lockedRiichi,
+    winds
   }) => {
+    const windTile = n => !winds ? null : n.startsWith("場風牌") ? TILE_PARTS(winds.round)[0] : n.startsWith("自風牌") ? TILE_PARTS(winds.seat)[0] : null;
     const total = pickerTotalHan();
     const TOITOI = "対々和（トイトイ）",
       MENTSUMO = "門前清自摸和（メンゼンツモ）";
@@ -12057,7 +12093,12 @@ function MahjongApp() {
             fontSize: 16,
             fontWeight: on ? 900 : 700
           }
-        }, main), React.createElement("div", {
+        }, main, windTile(y.name) && React.createElement("span", {
+          "data-windtile": true,
+          style: {
+            color: t.gd
+          }
+        }, " ", windTile(y.name))), React.createElement("div", {
           style: {
             fontSize: 10,
             opacity: 0.8,
@@ -12127,7 +12168,8 @@ function MahjongApp() {
     winnerName,
     loserName,
     honbaAdd,
-    sticks
+    sticks,
+    place
   }) => {
     const nPC = pc || PC;
     const inGame = !!winnerName;
@@ -12142,7 +12184,7 @@ function MahjongApp() {
         color: t.dm,
         marginBottom: 10
       }
-    }, parent ? "親" : "子", "の", tsumo ? "ツモ" : "ロン", "・", han >= 13 ? getLimitName(han) : han >= 5 ? `${han}翻` : `${han}翻 ${fu}符`);
+    }, phrase(`${place ? `${place}（${parent ? "親" : "子"}）の|` : `${parent ? "親" : "子"}の`}${tsumo ? "ツモ" : "ロン"}・${han >= 13 ? getLimitName(han) : han >= 5 ? `${han}翻` : `${han}翻 ${fu}符`}`));
     const limitBadge = limit && React.createElement("div", {
       style: {
         display: "inline-block",
@@ -12285,7 +12327,7 @@ function MahjongApp() {
           textAlign: "left",
           marginBottom: 1
         }
-      }, g.lb), line("和了点", amount(g.each, g.n), {
+      }, g.lb), line("アガリの点", amount(g.each, g.n), {
         indent: true
       }), line("本場", amount(hbEach, g.n), {
         indent: true,
@@ -19515,7 +19557,7 @@ input, select { padding: 10px 14px; }
     const base = total - pool - honbaTotal;
     if (honbaTotal <= 0 && pool <= 0) return null;
     const parts = [{
-      lb: "和了点",
+      lb: "アガリの点",
       amt: base,
       c: t.tx
     }, ...(honbaTotal > 0 ? [{
@@ -19666,10 +19708,10 @@ input, select { padding: 10px 14px; }
       const sticks = pool / 1000;
       const rows = [];
       if (isWin) rows.push({
-        lb: "和了点",
+        lb: "もらう点",
         v: total - pool - hbGet
       });else if (f) rows.push({
-        lb: "和了点",
+        lb: "払う点",
         v: -(f.amt - hbPay)
       });
       if (isWin ? hbGet > 0 : f && hbPay > 0) rows.push({
@@ -19740,7 +19782,7 @@ input, select { padding: 10px 14px; }
           flexShrink: 0
         }
       }, "親")), (rows.length ? rows : [{
-        lb: "和了点",
+        lb: "増減なし",
         v: 0
       }]).map((r2, k2, arr) => {
         const lines = arr.length + (arr.some(r => r.own) ? 1 : 0);
@@ -26214,130 +26256,49 @@ input, select { padding: 10px 14px; }
   };
   const renderCalc = () => React.createElement("div", {
     style: body
-  }, calcStep === 0 && React.createElement("div", {
+  }, !(calcStep === 2 && yakuPickerOpen) && React.createElement("div", {
     style: {
       ...card,
       padding: 14,
       marginBottom: 14
     }
-  }, React.createElement("div", {
-    style: {
-      fontSize: 14,
-      fontWeight: 800,
-      color: t.tx,
-      lineHeight: 1.6,
-      marginBottom: 5
-    }
-  }, ["翻と符から、", "1局分の点数を出します"].map((x, k) => React.createElement("span", {
-    key: k,
-    style: {
-      display: "inline-block"
-    }
-  }, x))), React.createElement("div", {
-    style: {
-      fontSize: 11,
-      color: t.dm,
-      lineHeight: 1.9,
-      marginBottom: 11
-    }
-  }, ["対局の記録には残りません。", "点数だけ知りたいときに", "使ってください。"].map((x, k) => React.createElement("span", {
-    key: k,
-    style: {
-      display: "inline-block"
-    }
-  }, x))), React.createElement("div", {
-    style: {
-      fontSize: 10,
-      fontWeight: 800,
-      color: t.ac,
-      marginBottom: 6
-    }
-  }, "こんなときに"), [["打っている最中に", "「この手は何点？」を", "確かめたいとき"], ["点数の数え方を", "自分で確かめながら", "覚えたいとき"], ["アプリで記録していない", "対局の点数を、", "その場で出したいとき"]].map((parts, i) => React.createElement("div", {
-    key: i,
+  }, [calcStep < 4 && ["場", [27, 28, 29, 30].slice(0, calcPC).map(w => [w, TILE_PARTS(w)[0] + "場", cRound === w, () => setCRound(w)])], ["人数", [[4, "四人麻雀"], [3, "三人麻雀"]].map(([n, lb]) => [n, lb, calcPC === n, () => saveCalcPC(n)])]].filter(Boolean).map(([l, list], k) => React.createElement("div", {
+    key: l,
+    "data-calcrow": l,
     style: {
       display: "flex",
-      gap: 7,
-      alignItems: "flex-start",
-      marginBottom: i === 2 ? 0 : 5
+      alignItems: "center",
+      gap: 6,
+      marginTop: k ? 8 : 0
     }
   }, React.createElement("span", {
     style: {
+      width: 30,
       flexShrink: 0,
-      color: t.ac,
-      fontSize: 10,
-      lineHeight: 1.9
+      fontSize: 13,
+      fontWeight: 700,
+      color: t.dm,
+      whiteSpace: "nowrap"
     }
-  }, "●"), React.createElement("span", {
+  }, l), list.map(([id, lb, on, pick]) => React.createElement("button", {
+    key: id,
+    "aria-pressed": on,
+    onClick: pick,
     style: {
-      flex: 1,
+      flex: "1 1 0",
       minWidth: 0,
-      fontSize: 11,
-      color: t.dm,
-      lineHeight: 1.9
-    }
-  }, parts.map((x, k) => React.createElement("span", {
-    key: k,
-    style: {
-      display: "inline-block"
-    }
-  }, x))))), React.createElement("div", {
-    style: {
-      fontSize: 10,
-      color: t.dm,
-      lineHeight: 1.9,
-      marginTop: 10,
-      paddingTop: 9,
-      borderTop: `1px solid ${t.bd}33`
-    }
-  }, ["問題を解いて練習したいときは、", "メニューの「練習問題」へ。"].map((x, k) => React.createElement("span", {
-    key: k,
-    style: {
-      display: "inline-block"
-    }
-  }, x)))), !(calcStep === 2 && yakuPickerOpen) && React.createElement("div", {
-    style: {
-      ...card,
-      padding: 14,
-      marginBottom: 14
-    }
-  }, React.createElement("div", {
-    style: {
-      fontSize: 12,
-      color: t.dm,
-      marginBottom: 8
-    }
-  }, "人数"), React.createElement("div", {
-    style: {
-      display: "flex",
-      gap: 8
-    }
-  }, [[4, "四人麻雀", "東南西北"], [3, "三人麻雀", "東南西"]].map(([n, lb, sub]) => React.createElement("button", {
-    key: n,
-    onClick: () => saveCalcPC(n),
-    style: {
-      flex: 1,
-      minWidth: 0,
-      padding: "12px 4px",
-      borderRadius: 11,
+      minHeight: 44,
+      padding: "8px 2px",
+      borderRadius: 10,
       cursor: "pointer",
-      border: `2px solid ${calcPC === n ? t.ac : t.bd}`,
-      background: calcPC === n ? t.acS : "transparent",
-      color: calcPC === n ? t.ac : t.dm
-    }
-  }, React.createElement("div", {
-    style: {
+      border: `2px solid ${on ? t.ac : t.bd}`,
+      background: on ? t.acS : "transparent",
+      color: on ? t.ac : t.tx,
       fontSize: 14,
       fontWeight: 800,
       whiteSpace: "nowrap"
     }
-  }, lb), React.createElement("div", {
-    style: {
-      fontSize: 10,
-      marginTop: 3,
-      opacity: 0.85,
-      whiteSpace: "nowrap"
-    }
-  }, sub)))), calcPC === 3 && React.createElement("div", {
+  }, lb)))), calcPC === 3 && React.createElement("div", {
     style: {
       fontSize: 10,
       color: t.dm,
@@ -26399,31 +26360,40 @@ input, select { padding: 10px 14px; }
     total: 4,
     cur: 1
   }), React.createElement("div", {
-    style: question
-  }, phrase("あがった人は、|親ですか？ 子ですか？")), React.createElement("div", {
     style: {
-      display: "flex",
-      gap: 10,
-      justifyContent: "center"
+      ...question,
+      marginBottom: 12
     }
-  }, React.createElement("button", {
-    style: bigBtn(t.gd, t.gdS),
+  }, phrase("あがった人の席は、|どこですか？")), React.createElement("div", {
+    style: {
+      display: "grid",
+      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+      gap: 10
+    }
+  }, [27, 28, 29, 30].slice(0, calcPC).map(w => React.createElement("button", {
+    key: w,
+    "data-cseat": w,
+    style: {
+      ...bigBtn(w === 27 ? t.gd : t.ac, w === 27 ? t.gdS : t.acS),
+      maxWidth: "none",
+      padding: "14px 4px",
+      fontSize: 18
+    },
     onClick: () => {
-      setCParent(true);
+      setCSeat(w);
+      setCParent(w === 27);
       setCalcStep(2);
     }
-  }, "親", bigSub("東の席")), React.createElement("button", {
-    style: bigBtn(t.ac, t.acS),
-    onClick: () => {
-      setCParent(false);
-      setCalcStep(2);
-    }
-  }, "子", bigSub(calcPC === 3 ? "南・西の席" : "南・西・北の席")))), calcStep === 2 && React.createElement("div", {
+  }, TILE_PARTS(w)[0], "の席", bigSub(w === 27 ? "親" : "子"))))), calcStep === 2 && React.createElement("div", {
     style: card
   }, yakuPickerOpen ? (YakuPicker({
     isTsumo: cTsumo,
     isParent: cParent,
     lockedRiichi: false,
+    winds: cSeat === null ? null : {
+      round: cRound,
+      seat: cSeat
+    },
     onConfirm: h => {
       const pinfu = pickedYaku.includes("平和（ピンフ）");
       const chiitoi = pickedYaku.includes("七対子（チートイツ）");
@@ -26610,14 +26580,95 @@ input, select { padding: 10px 14px; }
     result: calcResult,
     tsumo: cTsumo,
     parent: cParent,
-    pc: calcPC
+    pc: calcPC,
+    place: cSeat === null ? null : `${TILE_PARTS(cRound)[0]}場・${TILE_PARTS(cSeat)[0]}の席`
   }), React.createElement("button", {
     style: actionBtn("p"),
     onClick: resetCalc
   }, "もう一度計算する"), React.createElement("button", {
     style: actionBtn(),
     onClick: () => setView("home")
-  }, "メニューに戻る")));
+  }, "メニューに戻る")), calcStep === 0 && React.createElement("div", {
+    style: {
+      ...card,
+      padding: 14,
+      marginBottom: 14
+    }
+  }, React.createElement("div", {
+    style: {
+      fontSize: 14,
+      fontWeight: 800,
+      color: t.tx,
+      lineHeight: 1.6,
+      marginBottom: 5
+    }
+  }, ["翻と符から、", "1局分の点数を出します"].map((x, k) => React.createElement("span", {
+    key: k,
+    style: {
+      display: "inline-block"
+    }
+  }, x))), React.createElement("div", {
+    style: {
+      fontSize: 11,
+      color: t.dm,
+      lineHeight: 1.9,
+      marginBottom: 11
+    }
+  }, ["対局の記録には残りません。", "点数だけ知りたいときに", "使ってください。"].map((x, k) => React.createElement("span", {
+    key: k,
+    style: {
+      display: "inline-block"
+    }
+  }, x))), React.createElement("div", {
+    style: {
+      fontSize: 10,
+      fontWeight: 800,
+      color: t.ac,
+      marginBottom: 6
+    }
+  }, "こんなときに"), [["打っている最中に", "「この手は何点？」を", "確かめたいとき"], ["点数の数え方を", "自分で確かめながら", "覚えたいとき"], ["アプリで記録していない", "対局の点数を、", "その場で出したいとき"]].map((parts, i) => React.createElement("div", {
+    key: i,
+    style: {
+      display: "flex",
+      gap: 7,
+      alignItems: "flex-start",
+      marginBottom: i === 2 ? 0 : 5
+    }
+  }, React.createElement("span", {
+    style: {
+      flexShrink: 0,
+      color: t.ac,
+      fontSize: 10,
+      lineHeight: 1.9
+    }
+  }, "●"), React.createElement("span", {
+    style: {
+      flex: 1,
+      minWidth: 0,
+      fontSize: 11,
+      color: t.dm,
+      lineHeight: 1.9
+    }
+  }, parts.map((x, k) => React.createElement("span", {
+    key: k,
+    style: {
+      display: "inline-block"
+    }
+  }, x))))), React.createElement("div", {
+    style: {
+      fontSize: 10,
+      color: t.dm,
+      lineHeight: 1.9,
+      marginTop: 10,
+      paddingTop: 9,
+      borderTop: `1px solid ${t.bd}33`
+    }
+  }, ["問題を解いて練習したいときは、", "メニューの「練習問題」へ。"].map((x, k) => React.createElement("span", {
+    key: k,
+    style: {
+      display: "inline-block"
+    }
+  }, x)))));
   const renderSetup = () => React.createElement("div", {
     style: body
   }, setupStep === 1 && React.createElement("div", {
@@ -30269,6 +30320,10 @@ input, select { padding: 10px 14px; }
   }, yakuPickerOpen ? (YakuPicker({
     isTsumo: gTsumo,
     isParent: gParent,
+    winds: gWinner === null ? null : {
+      round: 27 + Math.max(0, WINDS.indexOf(fixIdx !== null && rounds[fixIdx] ? rounds[fixIdx].wind : roundWind)),
+      seat: 27 + (gWinner - gDealer + PC) % PC
+    },
     lockedRiichi: gWinner !== null && (declaredRiichi[gWinner] || gRiichi[gWinner]),
     onConfirm: h => {
       const pinfu = pickedYaku.includes("平和（ピンフ）");
@@ -36618,16 +36673,15 @@ input, select { padding: 10px 14px; }
         loser: gLoser
       } : mode === "calchand" ? {
         parent: cParent,
-        tsumo: cTsumo
+        tsumo: cTsumo,
+        seat: cSeat,
+        round: cRound
       } : null,
       pc: calcPC,
       onPc: saveCalcPC,
-      payText: (han, fu, parent, tsumo) => {
-        const r = calcScore(fu, han, parent, tsumo, rl.kiriage, n);
-        if (!tsumo) return `${r.total.toLocaleString()}点`;
-        if (parent || n === 3) return `${r.each.toLocaleString()}点オール`;
-        return `${r.fromChild.toLocaleString()} / ${r.fromParent.toLocaleString()}点`;
-      },
+      calcRound: cRound,
+      onRound: setCRound,
+      payText: payLine(n, rl.kiriage),
       confirmLabel: mode === "win" ? "スコアに反映" : mode === "calc" ? "点数を大きく表示" : "この内容で確定",
       footNote: mode === "win" && ["double", "triple"].includes(rl.multiRon) ? `2人以上が同時にロンしたときは、${HAND_AT}から1人ずつ写真を使えます` : null,
       onCancel: () => setPhotoUI(null),
@@ -36662,6 +36716,8 @@ input, select { padding: 10px 14px; }
             resetCalc();
             setCTsumo(r.tsumo);
             setCParent(r.parent);
+            setCSeat(r.seat);
+            setCRound(r.round);
             setView("calc");
           }
           setGKnownNaki(!r.menzen);
