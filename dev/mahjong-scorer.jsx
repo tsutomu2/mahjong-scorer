@@ -1305,7 +1305,9 @@ function CameraShot({ wait, onShot, onNative, onClose }) {
   const vid = React.useRef(null), frame = React.useRef(null), live = React.useRef({ s: null, n: 0, dead: false });
   const [st, setSt] = useState("open");          // open=開いている途中 / on=映っている / shot=撮った / denied=許可されていない / none=開けない
   const [slow, setSlow] = useState(false);       // なかなか映らないとき（許可を聞かれている）
-  const [wide, setWide] = useState(() => { try { return localStorage.getItem("mj_cam_wide") === "1"; } catch { return false; } });
+  // スマホの持ち方。縦に持つ=横長の枠 / 横に持つ=縦長の枠（画面の向きを固定していても、牌が長い辺いっぱいに写る）
+  const [wide, setWide] = useState(() => { try { return localStorage.getItem("mj_cam_wide") !== "0"; } catch { return true; } });
+  const hold = (v) => { setWide(v); try { localStorage.setItem("mj_cam_wide", v ? "1" : "0"); } catch {} };
   const [, redraw] = useState(0);
   const stop = () => { const L = live.current; L.n++; if (L.s) { L.s.getTracks().forEach(x => x.stop()); L.s = null; } if (vid.current) vid.current.srcObject = null; };
   const start = async () => {
@@ -1343,6 +1345,7 @@ function CameraShot({ wait, onShot, onNative, onClose }) {
   // 枠の影より手前に出す
   const note = { position: "relative", zIndex: 1, color: "#fff", fontSize: 15, fontWeight: 800, lineHeight: 1.5, textAlign: "center", textShadow: "0 1px 4px rgba(0,0,0,0.9)", flexShrink: 0, ...rot };
   const btn = { minWidth: 76, minHeight: 48, padding: "8px 10px", borderRadius: 12, border: "1px solid rgba(255,255,255,0.35)", background: "rgba(0,0,0,0.55)", color: "#fff", fontSize: 14, fontWeight: 800, lineHeight: 1.3, cursor: "pointer", whiteSpace: "nowrap", fontFamily: "inherit" };
+  const bar = tall ? { ...btn, ...rot, minWidth: 48, minHeight: 76, padding: "10px 8px" } : btn;   // 横に持ったときに読める向き
   const corner = (v, h) => <span key={v + h} style={{ position: "absolute", [v]: -3, [h]: -3, width: 30, height: 30, [`border${v === "top" ? "Top" : "Bottom"}`]: "5px solid #eab308", [`border${h === "left" ? "Left" : "Right"}`]: "5px solid #eab308", borderRadius: 3 }} />;
   const bad = st === "denied" || st === "none", hush = (e) => e.stopPropagation();
   return (
@@ -1359,6 +1362,16 @@ function CameraShot({ wait, onShot, onNative, onClose }) {
           <button onClick={onClose} style={{ ...btn, minWidth: 240 }}>やめる</button>
         </div>
       ) : (<>
+        {/* 画面ごと回したとき（横向きの画面）は、持ち方が分かっているので聞かない */}
+        {!land && (
+          <div style={{ position: "relative", zIndex: 1, flexShrink: 0, display: "flex", justifyContent: "center", gap: 8, padding: "12px 12px 2px" }}>
+            {[["縦に持つ", true], ["横に持つ", false]].map(([l, v]) => (
+              <button key={l} data-camhold={v ? "up" : "side"} aria-pressed={wide === v} onClick={() => hold(v)} style={{ ...btn, flex: "0 1 150px", minWidth: 0, minHeight: 44, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, ...(wide === v ? { background: "#eab308", color: "#1a1a1a", border: "1px solid #eab308" } : null) }}>
+                <span style={{ width: v ? 11 : 18, height: v ? 18 : 11, flexShrink: 0, boxSizing: "border-box", border: "2px solid currentColor", borderRadius: 3 }} />{l}
+              </button>
+            ))}
+          </div>
+        )}
         {/* 枠。外側を暗くして、読み取る場所を見せる */}
         <div style={{ position: "relative", flex: "1 1 0", minWidth: 0, minHeight: 0, display: "flex", flexDirection: tall ? "row-reverse" : "column", alignItems: "center", justifyContent: "center", gap: 12, padding: tall ? "16px 8px" : land ? "8px 18px" : "16px 12px" }}>
           <div style={note}>{phrase("枠の中だけを|読み取ります")}</div>
@@ -1369,13 +1382,11 @@ function CameraShot({ wait, onShot, onNative, onClose }) {
           </div>
           <div style={{ ...note, color: "#ffd84d" }}>{phrase(wait ? "手牌を|横1列に並べる" : "手牌を横1列・|アガリ牌は|右はしに横向き")}</div>
         </div>
-        <div style={{ position: "relative", zIndex: 1, flexShrink: 0, display: "flex", flexDirection: land ? "column-reverse" : "row", alignItems: "center", justifyContent: "space-between", gap: 10, padding: land ? "14px 16px 14px 6px" : "8px 18px 4px" }}>
-          <button onClick={onClose} style={btn}>やめる</button>
+        <div style={{ position: "relative", zIndex: 1, flexShrink: 0, display: "flex", flexDirection: land ? "column-reverse" : "row", alignItems: "center", justifyContent: "space-between", gap: 10, padding: land ? "14px 16px 14px 6px" : "8px 18px 18px" }}>
+          <button onClick={onClose} style={bar}>やめる</button>
           <button data-shutter aria-label="撮る" disabled={st !== "on"} onClick={shoot} style={{ width: 76, height: 76, flexShrink: 0, padding: 0, borderRadius: "50%", border: "5px solid rgba(255,255,255,0.55)", background: "#fff", backgroundClip: "padding-box", cursor: "pointer", opacity: st === "on" ? 1 : 0.35 }} />
-          {land ? <button data-camnative onClick={onNative} style={{ ...btn, fontSize: 12 }}>{"いつもの"}<br />{"カメラ"}</button>
-            : <button data-camdir onClick={() => setWide(v => { try { localStorage.setItem("mj_cam_wide", v ? "0" : "1"); } catch {} return !v; })} style={btn}>枠の向き</button>}
+          <button data-camnative aria-label="いつものカメラで撮る" onClick={onNative} style={{ ...bar, fontSize: 12 }}>{"いつもの"}<br />{"カメラ"}</button>
         </div>
-        {!land && <button data-camnative onClick={onNative} style={{ position: "relative", zIndex: 1, flexShrink: 0, minHeight: 40, padding: "6px 10px 10px", border: "none", background: "none", color: "#fff", fontSize: 13, fontWeight: 700, textShadow: "0 1px 4px rgba(0,0,0,0.9)", cursor: "pointer", fontFamily: "inherit" }}>いつものカメラで撮る</button>}
       </>)}
     </div>
   );

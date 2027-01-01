@@ -2063,11 +2063,17 @@ function CameraShot({
   const [slow, setSlow] = useState(false);
   const [wide, setWide] = useState(() => {
     try {
-      return localStorage.getItem("mj_cam_wide") === "1";
+      return localStorage.getItem("mj_cam_wide") !== "0";
     } catch {
-      return false;
+      return true;
     }
   });
+  const hold = v => {
+    setWide(v);
+    try {
+      localStorage.setItem("mj_cam_wide", v ? "1" : "0");
+    } catch {}
+  };
   const [, redraw] = useState(0);
   const stop = () => {
     const L = live.current;
@@ -2189,6 +2195,13 @@ function CameraShot({
     whiteSpace: "nowrap",
     fontFamily: "inherit"
   };
+  const bar = tall ? {
+    ...btn,
+    ...rot,
+    minWidth: 48,
+    minHeight: 76,
+    padding: "10px 8px"
+  } : btn;
   const corner = (v, h) => React.createElement("span", {
     key: v + h,
     style: {
@@ -2287,7 +2300,46 @@ function CameraShot({
       ...btn,
       minWidth: 240
     }
-  }, "やめる")) : React.createElement(React.Fragment, null, React.createElement("div", {
+  }, "やめる")) : React.createElement(React.Fragment, null, !land && React.createElement("div", {
+    style: {
+      position: "relative",
+      zIndex: 1,
+      flexShrink: 0,
+      display: "flex",
+      justifyContent: "center",
+      gap: 8,
+      padding: "12px 12px 2px"
+    }
+  }, [["縦に持つ", true], ["横に持つ", false]].map(([l, v]) => React.createElement("button", {
+    key: l,
+    "data-camhold": v ? "up" : "side",
+    "aria-pressed": wide === v,
+    onClick: () => hold(v),
+    style: {
+      ...btn,
+      flex: "0 1 150px",
+      minWidth: 0,
+      minHeight: 44,
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      ...(wide === v ? {
+        background: "#eab308",
+        color: "#1a1a1a",
+        border: "1px solid #eab308"
+      } : null)
+    }
+  }, React.createElement("span", {
+    style: {
+      width: v ? 11 : 18,
+      height: v ? 18 : 11,
+      flexShrink: 0,
+      boxSizing: "border-box",
+      border: "2px solid currentColor",
+      borderRadius: 3
+    }
+  }), l))), React.createElement("div", {
     style: {
       position: "relative",
       flex: "1 1 0",
@@ -2366,11 +2418,11 @@ function CameraShot({
       alignItems: "center",
       justifyContent: "space-between",
       gap: 10,
-      padding: land ? "14px 16px 14px 6px" : "8px 18px 4px"
+      padding: land ? "14px 16px 14px 6px" : "8px 18px 18px"
     }
   }, React.createElement("button", {
     onClick: onClose,
-    style: btn
+    style: bar
   }, "やめる"), React.createElement("button", {
     "data-shutter": true,
     "aria-label": "撮る",
@@ -2388,41 +2440,15 @@ function CameraShot({
       cursor: "pointer",
       opacity: st === "on" ? 1 : 0.35
     }
-  }), land ? React.createElement("button", {
+  }), React.createElement("button", {
     "data-camnative": true,
+    "aria-label": "いつものカメラで撮る",
     onClick: onNative,
     style: {
-      ...btn,
+      ...bar,
       fontSize: 12
     }
-  }, "いつもの", React.createElement("br", null), "カメラ") : React.createElement("button", {
-    "data-camdir": true,
-    onClick: () => setWide(v => {
-      try {
-        localStorage.setItem("mj_cam_wide", v ? "0" : "1");
-      } catch {}
-      return !v;
-    }),
-    style: btn
-  }, "枠の向き")), !land && React.createElement("button", {
-    "data-camnative": true,
-    onClick: onNative,
-    style: {
-      position: "relative",
-      zIndex: 1,
-      flexShrink: 0,
-      minHeight: 40,
-      padding: "6px 10px 10px",
-      border: "none",
-      background: "none",
-      color: "#fff",
-      fontSize: 13,
-      fontWeight: 700,
-      textShadow: "0 1px 4px rgba(0,0,0,0.9)",
-      cursor: "pointer",
-      fontFamily: "inherit"
-    }
-  }, "いつものカメラで撮る")));
+  }, "いつもの", React.createElement("br", null), "カメラ"))));
 }
 function PhotoPick({
   label,
