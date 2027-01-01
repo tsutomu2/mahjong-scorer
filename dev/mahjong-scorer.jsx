@@ -1278,14 +1278,119 @@ const payerLine = (pc, parent, tsumo, loserName) => (!tsumo ? `${loserName ? `${
 const phrase = (s) => String(s || "").split("|").map((x, i) => <span key={i} style={{ display: "inline-block" }}>{x}</span>);
 
 // 撮影・写真選びのボタン（iPhoneでは、押すとすぐカメラが開く）
-function PhotoPick({ label, style, camera, onFile, children }) {
+// ── 枠つきのカメラ ──
+// 撮る場所を枠で見せて、枠の中だけを切り取って渡す（ほかの牌や手が入らず、牌も大きく写る）。
+// カメラを開けない・許可されないときは、いつものカメラ（ファイル選択）に替える
+const CAM = { close: null, off: false, subs: new Set(), set(f) { CAM.close = f; CAM.subs.forEach(g => g(!!f)); } };
+const useCamOpen = () => {
+  const [v, setV] = useState(!!CAM.close);
+  React.useEffect(() => { CAM.subs.add(setV); return () => { CAM.subs.delete(setV); }; }, []);
+  return v;
+};
+const camReady = () => !CAM.off && photoRoute() !== "page" && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+// 枠の中を切り取る。縦長の枠（スマホを横に持って撮る）は、左へ90度回して横長にそろえる
+const cutFrame = (v, box, max) => {
+  const b = v.getBoundingClientRect(), vw = v.videoWidth, vh = v.videoHeight;
+  const k = Math.max(b.width / vw, b.height / vh), ox = (b.width - vw * k) / 2, oy = (b.height - vh * k) / 2;   // object-fit: cover の拡大率とずれ
+  const m = Math.max(box.width, box.height) * 0.02, lim = (x, n) => Math.max(0, Math.min(n, x));                  // ふちの牌が欠けないよう、少しだけ広く取る
+  const x0 = lim((box.left - b.left - m - ox) / k, vw), x1 = lim((box.right - b.left + m - ox) / k, vw), y0 = lim((box.top - b.top - m - oy) / k, vh), y1 = lim((box.bottom - b.top + m - oy) / k, vh);
+  const sw = x1 - x0, sh = y1 - y0, up = sh > sw, z = Math.min(1, max / Math.max(sw, sh)), W = Math.max(1, Math.round(sw * z)), H = Math.max(1, Math.round(sh * z));
+  const c = document.createElement("canvas"); c.width = up ? H : W; c.height = up ? W : H;
+  const g = c.getContext("2d");
+  if (up) { g.translate(0, W); g.rotate(-Math.PI / 2); }
+  g.drawImage(v, x0, y0, sw, sh, 0, 0, W, H);
+  return c;
+};
+function CameraShot({ wait, onShot, onNative, onClose }) {
+  const vid = React.useRef(null), frame = React.useRef(null), live = React.useRef({ s: null, n: 0, dead: false });
+  const [st, setSt] = useState("open");          // open=開いている途中 / on=映っている / shot=撮った / denied=許可されていない / none=開けない
+  const [slow, setSlow] = useState(false);       // なかなか映らないとき（許可を聞かれている）
+  const [wide, setWide] = useState(() => { try { return localStorage.getItem("mj_cam_wide") === "1"; } catch { return false; } });
+  const [, redraw] = useState(0);
+  const stop = () => { const L = live.current; L.n++; if (L.s) { L.s.getTracks().forEach(x => x.stop()); L.s = null; } if (vid.current) vid.current.srcObject = null; };
+  const start = async () => {
+    stop(); setSt("open");
+    const L = live.current, my = L.n;
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
+      if (L.dead || my !== L.n || !vid.current) { s.getTracks().forEach(x => x.stop()); return; }
+      L.s = s; const v = vid.current;
+      v.muted = true; v.setAttribute("muted", ""); v.setAttribute("playsinline", "");   // iPhoneで全画面にせず、音なしですぐ映す
+      v.srcObject = s;
+      const p = v.play(); if (p && p.catch) p.catch(() => {});
+    } catch (e) {
+      if (L.dead || my !== L.n) return;
+      CAM.off = true;                            // このあとは、押すとすぐ、いつものカメラを開く
+      setSt(/NotAllowed|Security|Permission/.test((e && e.name) || "") ? "denied" : "none");
+    }
+  };
+  const closeRef = React.useRef(onClose); closeRef.current = onClose;
+  React.useEffect(() => {
+    const L = live.current, size = () => redraw(n => n + 1), seen = () => { if (document.hidden) { stop(); setSt("open"); } else start(); };
+    CAM.set(() => closeRef.current()); start();
+    const id = setTimeout(() => setSlow(true), 1500);
+    window.addEventListener("resize", size); document.addEventListener("visibilitychange", seen);
+    return () => { L.dead = true; clearTimeout(id); stop(); CAM.set(null); window.removeEventListener("resize", size); document.removeEventListener("visibilitychange", seen); };
+  }, []);
+  const shoot = () => {
+    const v = vid.current;
+    if (st !== "on" || !v || !v.videoWidth || !frame.current) return;
+    setSt("shot"); try { if (navigator.vibrate) navigator.vibrate(20); } catch {}
+    cutFrame(v, frame.current.getBoundingClientRect(), 2200).toBlob((b) => { if (live.current.dead) return; if (b) onShot(new File([b], "shot.jpg", { type: "image/jpeg" })); else setSt("on"); }, "image/jpeg", 0.92);
+  };
+  const land = window.innerWidth > window.innerHeight, tall = !land && !wide;       // tall=縦長の枠。スマホを横に持って撮るので、字も横向きにする
+  const rot = tall ? { writingMode: "vertical-rl", textOrientation: "sideways", WebkitTextOrientation: "sideways" } : null;
+  // 枠の影より手前に出す
+  const note = { position: "relative", zIndex: 1, color: "#fff", fontSize: 15, fontWeight: 800, lineHeight: 1.5, textAlign: "center", textShadow: "0 1px 4px rgba(0,0,0,0.9)", flexShrink: 0, ...rot };
+  const btn = { minWidth: 76, minHeight: 48, padding: "8px 10px", borderRadius: 12, border: "1px solid rgba(255,255,255,0.35)", background: "rgba(0,0,0,0.55)", color: "#fff", fontSize: 14, fontWeight: 800, lineHeight: 1.3, cursor: "pointer", whiteSpace: "nowrap", fontFamily: "inherit" };
+  const corner = (v, h) => <span key={v + h} style={{ position: "absolute", [v]: -3, [h]: -3, width: 30, height: 30, [`border${v === "top" ? "Top" : "Bottom"}`]: "5px solid #eab308", [`border${h === "left" ? "Left" : "Right"}`]: "5px solid #eab308", borderRadius: 3 }} />;
+  const bad = st === "denied" || st === "none", hush = (e) => e.stopPropagation();
   return (
-    <label aria-label={label} style={{ cursor: "pointer", ...style }}>
+    <div data-camera={st} data-camframe={tall ? "tall" : "wide"} onClick={hush} onPointerDown={hush} onTouchStart={hush} onTouchEnd={hush} onMouseDown={hush} style={{
+      position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 500, background: "#000", overflow: "hidden", display: "flex", flexDirection: land ? "row" : "column", touchAction: "manipulation", userSelect: "none", WebkitUserSelect: "none",
+      fontFamily: "'Noto Sans JP','Hiragino Kaku Gothic ProN',system-ui,sans-serif", padding: "env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)", boxSizing: "border-box",
+    }}>
+      <video ref={vid} playsInline muted autoPlay onPlaying={() => setSt(s => (s === "open" ? "on" : s))} style={{ position: "absolute", top: 0, left: 0, width: "100%", height: "100%", objectFit: "cover", visibility: bad ? "hidden" : "visible" }} />
+      {bad ? (
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, padding: 24, color: "#fff", textAlign: "center" }}>
+          <div style={{ fontSize: 18, fontWeight: 900, lineHeight: 1.6 }}>{phrase(st === "denied" ? "カメラの使用が|許可されていません" : "枠つきのカメラを|開けませんでした")}</div>
+          <div style={{ fontSize: 14, lineHeight: 1.8 }}>{phrase("いつものカメラなら、|このまま撮れます")}</div>
+          <button data-camnative onClick={onNative} style={{ ...btn, minWidth: 240, minHeight: 56, background: "#eab308", color: "#1a1a1a", border: "none", fontSize: 16, fontWeight: 900 }}>📷 いつものカメラで撮る</button>
+          <button onClick={onClose} style={{ ...btn, minWidth: 240 }}>やめる</button>
+        </div>
+      ) : (<>
+        {/* 枠。外側を暗くして、読み取る場所を見せる */}
+        <div style={{ position: "relative", flex: "1 1 0", minWidth: 0, minHeight: 0, display: "flex", flexDirection: tall ? "row-reverse" : "column", alignItems: "center", justifyContent: "center", gap: 12, padding: tall ? "16px 8px" : land ? "8px 18px" : "16px 12px" }}>
+          <div style={note}>{phrase("枠の中だけを|読み取ります")}</div>
+          <div ref={frame} data-frame style={{ position: "relative", flexShrink: 1, boxSizing: "border-box", ...(tall ? { height: "100%", aspectRatio: "1 / 3.3", minWidth: 0, maxWidth: "62%" } : { width: "100%", aspectRatio: land ? "3.3 / 1" : "2.5 / 1", minHeight: 0, maxHeight: land ? "70%" : "none" }), border: "2px solid rgba(255,255,255,0.95)", borderRadius: 4, boxShadow: "0 0 0 2000px rgba(0,0,0,0.55)" }}>
+            {["top", "bottom"].flatMap(v => ["left", "right"].map(h => corner(v, h)))}
+            {st === "shot" && <span style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(255,255,255,0.75)" }} />}
+            {st === "open" && <span role="status" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 15, fontWeight: 800, lineHeight: 1.5, textAlign: "center", ...rot }}>{phrase(slow ? "許可を聞かれたら|「許可」を押してください" : "カメラを開いています…")}</span>}
+          </div>
+          <div style={{ ...note, color: "#ffd84d" }}>{phrase(wait ? "手牌を|横1列に並べる" : "手牌を|横1列に並べる")}</div>
+        </div>
+        <div style={{ position: "relative", zIndex: 1, flexShrink: 0, display: "flex", flexDirection: land ? "column-reverse" : "row", alignItems: "center", justifyContent: "space-between", gap: 10, padding: land ? "14px 16px 14px 6px" : "8px 18px 4px" }}>
+          <button onClick={onClose} style={btn}>やめる</button>
+          <button data-shutter aria-label="撮る" disabled={st !== "on"} onClick={shoot} style={{ width: 76, height: 76, flexShrink: 0, padding: 0, borderRadius: "50%", border: "5px solid rgba(255,255,255,0.55)", background: "#fff", backgroundClip: "padding-box", cursor: "pointer", opacity: st === "on" ? 1 : 0.35 }} />
+          {land ? <button data-camnative onClick={onNative} style={{ ...btn, fontSize: 12 }}>{"いつもの"}<br />{"カメラ"}</button>
+            : <button data-camdir onClick={() => setWide(v => { try { localStorage.setItem("mj_cam_wide", v ? "0" : "1"); } catch {} return !v; })} style={btn}>枠の向き</button>}
+        </div>
+        {!land && <button data-camnative onClick={onNative} style={{ position: "relative", zIndex: 1, flexShrink: 0, minHeight: 40, padding: "6px 10px 10px", border: "none", background: "none", color: "#fff", fontSize: 13, fontWeight: 700, textShadow: "0 1px 4px rgba(0,0,0,0.9)", cursor: "pointer", fontFamily: "inherit" }}>いつものカメラで撮る</button>}
+      </>)}
+    </div>
+  );
+}
+// 写真を選ぶ・撮る。camera=押したら枠つきのカメラを開く / wait=リーチの待ちを調べる写真
+function PhotoPick({ label, style, camera, wait, onFile, children }) {
+  const inp = React.useRef(null), [open, setOpen] = useState(false);
+  return (<>
+    <label aria-label={label} style={{ cursor: "pointer", ...style }} onClick={(e) => { if (!camera || e.target === inp.current || !camReady()) return; e.preventDefault(); setOpen(true); }}>
       {children || label}
-      <input type="file" accept="image/jpeg,image/png,image/webp" {...(camera && photoRoute() !== "page" ? { capture: "environment" } : {})} style={{ display: "none" }}
+      <input ref={inp} type="file" accept="image/jpeg,image/png,image/webp" {...(camera && photoRoute() !== "page" ? { capture: "environment" } : {})} style={{ display: "none" }}
         onChange={(e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) onFile(f); }} />
     </label>
-  );
+    {open && ReactDOM.createPortal(<CameraShot wait={wait} onShot={(f) => { onFile(f); setOpen(false); }} onClose={() => setOpen(false)} onNative={() => { if (inp.current) inp.current.click(); setOpen(false); }} />, document.body)}
+  </>);
 }
 
 // Claude の管理画面（キーを作る・前払いする）。置き場所が変わったら、ここを直す
@@ -2262,7 +2367,7 @@ function WaitInput({ t, renderTile, rules, game, who: whoFixed, start, reader, o
         )}
         {route && !photo && !manual && (
           <div style={box}>
-            <PhotoPick label="手牌を撮る" camera onFile={readPhoto} style={{ ...pickBtn, minHeight: 54, background: t.gd, color: "#1a1a1a", border: "none", fontSize: 17, fontWeight: 900 }}>📷 手牌を撮る</PhotoPick>
+            <PhotoPick label="手牌を撮る" camera wait onFile={readPhoto} style={{ ...pickBtn, minHeight: 54, background: t.gd, color: "#1a1a1a", border: "none", fontSize: 17, fontWeight: 900 }}>📷 手牌を撮る</PhotoPick>
             <div role="img" aria-label="手牌を横1列に並べて撮る" style={{ display: "flex", justifyContent: "center", gap: 1, padding: "22px 0 18px", margin: "12px 0 10px", borderRadius: 10, background: `#04543a url(${TABLE_IMG}) center / 220% auto` }}>
               {[1, 2, 3, 12, 13, 14, 15, 16, 20, 21, 22, 25, 25, 30].map((id, i) => <span key={i} style={{ marginLeft: i === 13 ? 5 : 0 }}>{renderTile(...TILE_PARTS(id), Math.min(24, Math.floor((colW - 74) / 14)))}</span>)}
             </div>
@@ -2282,7 +2387,7 @@ function WaitInput({ t, renderTile, rules, game, who: whoFixed, start, reader, o
             ) : (
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}>
                 {readOK && <div role="status" data-note style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: 1.5, color: t.gn }}>{phrase(note.text)}</div>}
-                <PhotoPick label="撮り直す" camera onFile={readPhoto} style={{ ...pickBtn, flex: readOK ? "0 0 auto" : 1, whiteSpace: "nowrap" }} />
+                <PhotoPick label="撮り直す" camera wait onFile={readPhoto} style={{ ...pickBtn, flex: readOK ? "0 0 auto" : 1, whiteSpace: "nowrap" }} />
                 {!readOK && <button onClick={() => { if (fileRef.current) readPhoto(fileRef.current); }} style={{ ...pickBtn, cursor: "pointer", padding: "6px 4px", whiteSpace: "nowrap" }}>もう一度読み取る</button>}
               </div>
             )}
@@ -2545,8 +2650,8 @@ function SubApp({ room }) {
   const openWait = (file) => { try { localStorage.setItem("mj_sub_wait", "1"); } catch {} setWait({ file: file || null, st, seat }); };
   // 戻る操作（Android）では、開いている画面だけを閉じる
   const closeRef = React.useRef(() => {});
-  closeRef.current = () => { if (wait) setWait(null); else if (shoot) close(); };
-  const sheet = !!wait || !!shoot;
+  closeRef.current = () => { if (CAM.close) CAM.close(); else if (wait) setWait(null); else if (shoot) close(); };
+  const camOpen = useCamOpen(), sheet = !!wait || !!shoot || camOpen;
   React.useEffect(() => { if (sheet) { try { if (!history.state || history.state.mj !== "sheet") history.pushState({ mj: "sheet" }, ""); } catch {} } else { try { if (history.state && history.state.mj === "sheet") history.back(); } catch {} } }, [sheet]);
   React.useEffect(() => { const f = () => closeRef.current(); window.addEventListener("popstate", f); return () => window.removeEventListener("popstate", f); }, []);
   const shotSeen = () => { try { return localStorage.getItem("mj_sub_shot") === "1"; } catch { return false; } };
@@ -2563,7 +2668,7 @@ function SubApp({ room }) {
     const style = { flex: "1 1 0", minWidth: 0, minHeight: 64, padding: "8px 4px", borderRadius: 14, border: "none", background: color, color: "#1a1a1a", fontFamily: "inherit", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, cursor: "pointer", lineHeight: 1.35, textAlign: "center", opacity: away ? 0.45 : 1 };
     const body = <><span style={{ fontSize: "clamp(14px, 4.2vw, 17px)", fontWeight: 900, whiteSpace: "nowrap" }}>{icon} {title}</span><span style={{ fontSize: 11, fontWeight: 700, whiteSpace: "nowrap" }}>{sub2}</span></>;
     if (away) return <button key={kind} data-act={kind} disabled style={style}>{body}</button>;
-    if (seen && st.key !== false) return <div key={kind} data-act={kind} style={{ flex: "1 1 0", minWidth: 0, display: "flex" }}><PhotoPick label={title} camera onFile={onFile} style={style}>{body}</PhotoPick></div>;
+    if (seen && st.key !== false) return <div key={kind} data-act={kind} style={{ flex: "1 1 0", minWidth: 0, display: "flex" }}><PhotoPick label={title} camera wait={kind === "wait"} onFile={onFile} style={style}>{body}</PhotoPick></div>;
     return <button key={kind} data-act={kind} onClick={() => (kind === "win" && st.key === false ? window.alert("メインのスマホにAPIキーが入っていないので、写真は使えません。\nアガリは、メインの「アガリ入力」から入れてください。") : onFile(null))} style={style}>{body}</button>;
   };
 
@@ -3702,6 +3807,7 @@ function MahjongApp() {
   //  "calchand": 一局計算の途中（翻数のところ）から
   //  "wait"    : リーチの待ちを調べる（「写真でアガリ」の画面から切り替える）
   const [photoUI, setPhotoUI] = useState(null);
+  const camOpen = useCamOpen();
   // アガリの入れ方: "both"=どちらも使える / "photo"=写真でアガリだけ / "hand"=アガリ入力だけ
   const [winBy, setWinBy] = useState(() => { try { const v = localStorage.getItem("mj_win_by"); return v === "photo" || v === "hand" ? v : "both"; } catch { return "both"; } });
   const saveWinBy = (v) => { setWinBy(v); try { localStorage.setItem("mj_win_by", v); } catch {} };
@@ -18333,6 +18439,7 @@ input, select { padding: 10px 14px; }
   const appBackRef = React.useRef(() => false);
   appBackRef.current = () => {
     // 開いている小さな画面を先に閉じる
+    if (CAM.close) { CAM.close(); return true; }
     if (photoUI) { setPhotoUI(null); return true; }
     if (roomOpen) { setRoomOpen(false); return true; }
     if (qrOpen) { setQrOpen(false); return true; }
@@ -18658,7 +18765,7 @@ input, select { padding: 10px 14px; }
 
   // メニュー以外にいるあいだは、履歴を1つ積んでおく（戻るボタンをアプリで受け止めるため）
   const needBackGuard = !(view === "title" || (view === "home" && homeCat === null))
-    || qrOpen || !!sendPick || showInstall || !!photoUI || roomOpen;
+    || qrOpen || !!sendPick || showInstall || !!photoUI || roomOpen || camOpen;
   const [backTick, setBackTick] = useState(0);
   React.useEffect(() => {
     if (!needBackGuard) return;
