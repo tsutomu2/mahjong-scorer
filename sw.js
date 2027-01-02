@@ -6,21 +6,17 @@
 //
 // ★ このファイルは手で置いているが、下の2行は build.js が書き替える。
 //   VERSION が変わると新しい入れ物に入れ直し、古いものは捨てる。
-const VERSION = "81160f256504";
+const VERSION = "2b0ef3b0cba3";
 const EXTRA = [];   // React など、外から読み込むもの（build.js が入れる）
 
 const CACHE = "ponzuke-" + VERSION;
 
-// アプリを開くのに要るもの。音声は数が多いので、使ったときに取っておく方式にする
-const SHELL = [
-  "./",
-  "./index.html",
-  "./manifest.webmanifest",
-  "./icon-192.png",
-  "./icon-512.png",
-  "./apple-touch-icon.png",
+// 絵・音・映像。大きいので、アプリを更新しても取り直さずに使い続ける（RUNTIME に入れる）。
+// ★ 中身を変えるときは、必ずファイル名も変える（同じ名前のままだと、古いものが使われ続ける）
+const KEEP = [
   "./assets/table.jpg",
-  "./assets/intro.jpg",
+  "./assets/intro2.jpg",
+  "./assets/intro2.mp4",
   "./assets/tiles/wind.webp",
   "./assets/tiles/wind-flip.webp",
   "./assets/tiles/stick.webp",
@@ -37,13 +33,24 @@ const SHELL = [
   "./assets/win/fly.webp",
   "./assets/win/hit.mp3",
   "./assets/win/call.mp3",
+];
+
+// アプリを開くのに要るもの。音声は数が多いので、使ったときに取っておく方式にする
+const SHELL = [
+  "./",
+  "./index.html",
+  "./manifest.webmanifest",
+  "./icon-192.png",
+  "./icon-512.png",
+  "./apple-touch-icon.png",
   "./vendor/react.production.min.js",
   "./vendor/react-dom.production.min.js",
 ];
 
-// あとから取っておく先（フォント・音声）。本体とは別の入れ物にして、
+// 長く取っておく先（KEEP と、あとから取るフォント・音声）。本体とは別の入れ物にして、
 // アプリを更新しても消えないようにする
 const RUNTIME = "ponzuke-runtime";
+const KEEP_URLS = KEEP.map(u => new URL(u, self.location.href).href);
 
 // 1つでも失敗すると全部が入らないので、1件ずつ入れて、失敗は見送る
 const addAllSafe = async (cache, urls) => {
@@ -56,6 +63,9 @@ self.addEventListener("install", (e) => {
   e.waitUntil((async () => {
     const cache = await caches.open(CACHE);
     await addAllSafe(cache, SHELL.concat(EXTRA));
+    const keep = await caches.open(RUNTIME), miss = [];
+    for (const u of KEEP_URLS) if (!(await keep.match(u))) miss.push(u);   // もう持っているものは、取り直さない
+    await addAllSafe(keep, miss);
   })());
 });
 
@@ -65,6 +75,12 @@ self.addEventListener("activate", (e) => {
     await Promise.all(names.map(n => {
       if (n === CACHE || n === RUNTIME) return null;
       return caches.delete(n);      // 古い版の入れ物を捨てる
+    }));
+    // もう使わなくなった絵・音・映像も捨てる（声は、使ったときに取ったものなので残す）
+    const keep = await caches.open(RUNTIME);
+    await Promise.all((await keep.keys()).map(r => {
+      const u = new URL(r.url);
+      return u.origin === self.location.origin && u.pathname.includes("/assets/") && !isVoice(u) && !KEEP_URLS.includes(u.href) ? keep.delete(r) : null;
     }));
     await self.clients.claim();
   })());
@@ -128,7 +144,7 @@ self.addEventListener("fetch", (e) => {
 
   // 自分のところの絵・アイコン・設定ファイル
   if (url.origin === self.location.origin) {
-    if (isVoice(url)) { e.respondWith(cacheFirst(req, RUNTIME).catch(() => fetch(req))); return; }
+    if (isVoice(url) || KEEP_URLS.includes(url.origin + url.pathname)) { e.respondWith(cacheFirst(req, RUNTIME).catch(() => fetch(req))); return; }
     e.respondWith(cacheFirst(req, CACHE).catch(() => fetch(req)));
     return;
   }

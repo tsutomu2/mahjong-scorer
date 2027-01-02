@@ -42,7 +42,7 @@ const html = `<!DOCTYPE html>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="preload" as="image" href="assets/intro.jpg">
+<link rel="preload" as="fetch" href="assets/intro2.mp4" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;600;700;800;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
@@ -115,9 +115,9 @@ fs.writeFileSync(path.join(repo, 'index.html'), html);
 const swPath = path.join(repo, 'sw.js');
 if (fs.existsSync(swPath)) {
   const crypto = require('crypto');
-  // 絵やアイコンを差し替えただけでも版が変わるように、取っておくファイルの中身も混ぜる
+  // アイコンを差し替えただけでも版が変わるように、取っておくファイルの中身も混ぜる（絵・音・映像は、中身を変えたらファイル名を変える決まり。sw.js の KEEP）
   const h = crypto.createHash('sha256').update(html);
-  for (const f of ['assets/intro.jpg', 'assets/table.jpg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'manifest.webmanifest']) {
+  for (const f of ['icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'manifest.webmanifest']) {
     const p = path.join(repo, f);
     if (fs.existsSync(p)) h.update(fs.readFileSync(p));
   }

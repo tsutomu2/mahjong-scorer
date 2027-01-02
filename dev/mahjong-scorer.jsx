@@ -322,7 +322,7 @@ const RATE_LABEL = (r) => !r ? "なし" : String(parseFloat(Number(r).toFixed(3)
 const GOLD = (pt, rate) => Math.round(pt * 1000 * rate * 1000) / 1000;  // ptは1000点単位
 const GOLD_LABEL = (g) => (g % 1 === 0 ? g.toLocaleString() : parseFloat(g.toFixed(3)).toLocaleString());
 const TABLE_IMG = "assets/table.jpg";   // 麻雀卓の画像
-const INTRO_IMG = "assets/intro.jpg";   // 起動演出の写真（卓の真ん中に置いたところ）
+const INTRO_IMG = "assets/intro2.jpg", INTRO_FILM = "assets/intro2.mp4";   // 起動画面の静止画と映像（卓の真ん中に置いたところ。すべて3Dで作ったもの。映像の最後のコマ＝静止画）
 // 起動画面の題字とタイトルに使う明朝体（端末に入っているものを順に試す）
 const MINCHO = '"Hiragino Mincho ProN", "Hiragino Mincho Pro", "Yu Mincho", YuMincho, "Noto Serif JP", "Noto Serif CJK JP", "Songti SC", "MS PMincho", "IPAPMincho", "IPAMincho", serif';
 // 人数に応じた席風（三麻は北家なし）
@@ -1187,6 +1187,29 @@ function WinShow({ rank, pts, name, how, yaku, turn, onSound, onDone }) {
       <canvas ref={set("fx")} style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%" }} />
     </div>
   );
+}
+
+// ── 起動画面の映像 ──
+// 音なしで1回だけ流し、終わったら onEnd。まるごと読み込んでから流す（iPhoneは、圏外用に取ってある映像を、そのままのアドレスでは流せないことがある）。
+// 読み込みが遅いときは、待つのをやめるのも静止画に替えるのも、親（bootShow）が決める。流せないとき（省電力モードなど）は "still" を知らせる
+function IntroFilm({ play, wide, onShow, onEnd }) {
+  const v = React.useRef(null), [on, setOn] = useState(false);
+  React.useEffect(() => {
+    const e = v.current; let dead = false, url = "";
+    const no = () => { if (!dead) onShow("still"); };
+    if (wide || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) { no(); return; }
+    e.muted = e.defaultMuted = true; e.setAttribute("muted", ""); e.setAttribute("playsinline", ""); e.setAttribute("webkit-playsinline", "");   // 音なし・画面の中で、と伝えないと、iPhoneは勝手に流させてくれない
+    fetch(INTRO_FILM).then(r => (r.ok ? r.blob() : Promise.reject(r.status))).then(b => {
+      if (dead) return;
+      e.src = url = URL.createObjectURL(b.type ? b : new Blob([b], { type: "video/mp4" }));
+      const p = e.play(); if (p && p.catch) p.catch(no);
+    }).catch(no);
+    return () => { dead = true; try { e.pause(); e.removeAttribute("src"); e.load(); } catch {} if (url) URL.revokeObjectURL(url); };
+  }, []);
+  React.useEffect(() => { if (!play && v.current) { try { v.current.pause(); } catch {} } }, [play]);   // 途中で押されたら、そのコマで止めて消える
+  return <video ref={v} data-introfilm aria-hidden="true" tabIndex={-1} disablePictureInPicture disableRemotePlayback preload="auto"
+    onPlaying={() => { setOn(true); onShow("film"); }} onEnded={() => setTimeout(onEnd, 900)}
+    style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "50% 62%", opacity: on ? 1 : 0, transition: "opacity 0.25s linear" }} />;
 }
 
 // ── 席決めの牌 ──
@@ -4334,13 +4357,14 @@ function MahjongApp() {
 
   // 起動時のオープニング演出（このセッションで最初の1回だけ）
   // 最初はタイトルだけを見せ、演出が終わってからメニューを順に出す
-  // 起動画面は「TAP TO START」のタップ待ち。3秒たったら自動でスキップする
-  const [booting, setBooting] = useState(true);
+  // 起動画面は「タップしてはじめる」のタップ待ち。映像が終わるか、静止画なら3秒たったら、自動でメニューへ進む。
+  // bootShow = 起動画面に出すもの: ""=映像を読み込み中 / "film"=映像 / "still"=静止画（映像が間に合わない・流せない・動きを減らす設定・横向きのとき）
+  const [booting, setBooting] = useState(true), [bootShow, setBootShow] = useState("");
   React.useEffect(() => {
     if (!booting) return;
-    const tm = setTimeout(() => setBooting(false), 3000);
+    const tm = bootShow === "film" ? setTimeout(() => setBooting(false), 12000) : bootShow === "still" ? setTimeout(() => setBooting(false), 3000) : setTimeout(() => setBootShow("still"), 3200);   // 映像のときは、終わった知らせ（IntroFilm）で進む。12秒は、知らせが来ないときのため
     return () => clearTimeout(tm);
-  }, [booting]);
+  }, [booting, bootShow]);
   // メニューが出そろったあとの目印。タイトルへ戻るたびに出現アニメーションが
   // 再生されないよう、これが立ったら演出は一切かけない
   const [introDone, setIntroDone] = useState(false);
@@ -7574,8 +7598,8 @@ input, select { padding: 10px 14px; }
   100% { opacity: 0.95; transform: translateY(0); }
 }
 @keyframes tapBlink {
-  0%, 100% { opacity: 0.95; }
-  50%      { opacity: 0.15; }
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.5; }
 }
 @keyframes bootGlow {
   0%, 100% { text-shadow: 0 0 18px rgba(234,179,8,0.35), 0 3px 14px rgba(0,0,0,0.7); }
@@ -7599,7 +7623,7 @@ input, select { padding: 10px 14px; }
   100% { opacity: 0; }
 }
 @keyframes introZoom {
-  0%   { transform: scale(1.16); }
+  0%   { transform: scale(1.1); }
   100% { transform: scale(1); }
 }
 @keyframes titlePop {
@@ -11849,35 +11873,37 @@ input, select { padding: 10px 14px; }
         ...body, minHeight: "100%", display: "flex", flexDirection: "column", justifyContent: "center", paddingTop: 8,
         ...(lowH ? { paddingBottom: 14 } : null),
         position: "relative",
-        background: intro
-          ? "radial-gradient(circle at 50% 44%, rgba(22,74,50,0.55) 0%, rgba(10,15,20,0) 62%)"
-          : "radial-gradient(circle at 50% 44%, rgba(22,74,50,0) 0%, rgba(10,15,20,0) 62%)",
-        transition: "background 1.1s ease-out",
       }}>
+        {/* 題字の後ろの、緑のほのかな光。画面いっぱいに敷く（中身の幅で切ると、タブレットで左右に線が見える） */}
+        {!introDone && <div style={{
+          position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 0, pointerEvents: "none",
+          background: "radial-gradient(circle at 50% 44%, rgba(22,74,50,0.55) 0%, rgba(10,15,20,0) 62%)",
+          opacity: intro ? 1 : 0, transition: "opacity 1.1s ease-out",
+        }} />}
         {/* 起動演出の写真。ゆっくり寄りながら現れ、メニューが出るときに消える。
             上下を暗く落として題字が読めるようにする */}
         {!introDone && (
           <div style={{
-            position: "fixed", left: 0, right: 0, bottom: 0, height: "58%", zIndex: 0,
+            position: "fixed", left: 0, right: 0, bottom: 0, height: isLandscape ? "58%" : "62%", zIndex: 0,
             pointerEvents: "none", overflow: "hidden",
             // 上のふちは暗闇に溶かして、題字と写真がぶつからないようにする
-            WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, #000 30%, #000 90%, transparent 100%)",
-            maskImage: "linear-gradient(to bottom, transparent 0%, #000 30%, #000 90%, transparent 100%)",
+            WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, #000 27%, #000 88%, transparent 100%)",
+            maskImage: "linear-gradient(to bottom, transparent 0%, #000 27%, #000 88%, transparent 100%)",
             // 演出が終わったら、メニューが出るのに合わせて静かに消す
-            animation: intro ? "introPhoto 1.6s 0.35s ease-out both" : "introPhotoOut 0.9s ease-out both",
+            animation: intro ? undefined : "introPhotoOut 0.9s ease-out both",
           }}>
-            <div style={{
+            {bootShow === "still" && <div data-introstill style={{
               position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
-              backgroundImage: `url(${INTRO_IMG})`, backgroundSize: "cover", backgroundPosition: "center",
-              animation: "introZoom 14s ease-out both",
-            }} />
-            <div style={{
+              backgroundImage: `url(${INTRO_IMG})`, backgroundSize: "cover", backgroundPosition: "50% 62%",
+              animation: "introPhoto 1.2s ease-out both, introZoom 14s ease-out both",
+            }} />}
+            {bootShow !== "still" && <IntroFilm play={intro} wide={isLandscape} onShow={setBootShow} onEnd={() => setBooting(false)} />}
+            {bootShow && <div style={{
               position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
               // 横向きでは題字が写真の上に重なるので、全体をもう一段暗くする
               background: isLandscape ? "linear-gradient(to bottom, rgba(5,8,11,0.88) 0%, rgba(5,8,11,0.62) 34%, rgba(5,8,11,0.66) 100%)"
-                : "linear-gradient(to bottom, rgba(5,8,11,0.85) 0%, rgba(5,8,11,0.30) 34%,"
-                + " rgba(5,8,11,0.24) 64%, rgba(5,8,11,0.70) 100%)",
-            }} />
+                : "linear-gradient(to bottom, rgba(5,8,11,0.55) 0%, rgba(5,8,11,0) 30%, rgba(5,8,11,0) 76%, rgba(5,8,11,0.62) 100%)",
+            }} />}
           </div>
         )}
 
@@ -11893,13 +11919,15 @@ input, select { padding: 10px 14px; }
         {intro && (
           <div style={{
             position: "fixed", left: 0, right: 0,
-            bottom: "calc(env(safe-area-inset-bottom, 0px) + 7%)",
+            bottom: "calc(env(safe-area-inset-bottom, 0px) + 3%)",
             textAlign: "center", zIndex: 2, pointerEvents: "none",
-            fontSize: 13, fontWeight: 800, letterSpacing: "0.42em", textIndent: "0.42em",
-            color: "rgba(255,255,255,0.95)",
-            textShadow: "0 0 14px rgba(234,179,8,0.4), 0 2px 10px rgba(0,0,0,0.85)",
-            animation: "tapIn 0.6s 1.8s ease-out both, tapBlink 1.7s 2.6s ease-in-out infinite",
-          }}>タップしてはじめる</div>
+            animation: "tapIn 0.6s 1.8s ease-out both",
+          }}><span style={{
+            display: "inline-block", padding: "9px 20px", borderRadius: 99, whiteSpace: "nowrap",
+            background: "rgba(5,8,11,0.72)", border: "1px solid rgba(234,179,8,0.55)",
+            fontSize: 14, fontWeight: 800, letterSpacing: "0.24em", textIndent: "0.24em", lineHeight: 1.4, color: "#fff",
+            animation: "tapBlink 1.9s 2.6s ease-in-out infinite",
+          }}>タップしてはじめる</span></div>
         )}
 
         {/* ロゴ（演出中は少し下・少し大きく見せて、メニューが出るときに定位置へ収める） */}
