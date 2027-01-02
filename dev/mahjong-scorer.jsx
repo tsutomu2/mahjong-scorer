@@ -559,79 +559,123 @@ const RateSetting = ({ t, rate, onChange, unit, onUnitChange }) => {
   );
 };
 
-// ══════════════════════════════════
-// ── サイコロ ──
-// ══════════════════════════════════
-// 画面の部品の中で定義すると、再描画のたびに作り直されて転がる動きが途切れる。
-// そのため RateSetting と同じく、いちばん外側に置く
-// ── 3Dサイコロ（キューブが転がって出目で止まる） ──
-// 面の配置: 前=1 / 後=6 / 上=2 / 下=5 / 右=3 / 左=4（対面の和が7）
-const DIE_FACE_ROT = {
-  1: { x: 0, y: 0 }, 6: { x: 0, y: 180 },
-  2: { x: -90, y: 0 }, 5: { x: 90, y: 0 },
-  3: { x: 0, y: -90 }, 4: { x: 0, y: 90 },
-};
-const Die = ({ value, size = 68, rolling, spin = 0 }) => {
-  const LAYOUT = {
-    1: [4], 2: [0, 8], 3: [0, 4, 8],
-    4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8],
-  };
-  const h = size / 2;
-  const dot = size * 0.15;
-  const faces = [
-    { n: 1, tf: `translateZ(${h}px)` },
-    { n: 6, tf: `rotateY(180deg) translateZ(${h}px)` },
-    { n: 2, tf: `rotateX(90deg) translateZ(${h}px)` },
-    { n: 5, tf: `rotateX(-90deg) translateZ(${h}px)` },
-    { n: 3, tf: `rotateY(90deg) translateZ(${h}px)` },
-    { n: 4, tf: `rotateY(-90deg) translateZ(${h}px)` },
-  ];
-  const fin = DIE_FACE_ROT[value] || DIE_FACE_ROT[1];
-  // 内側の立方体は、いつも「出目の面が正面」。外側の枠だけを回して、転がって止まる動きを出す
-  // （立方体そのものを途中の角度まで回すと、見えている目と合計が食い違う）
-  const rot = `rotateX(${fin.x}deg) rotateY(${fin.y}deg)`;
-  const rollAnim = spin % 2 ? "diceRollB 1.45s cubic-bezier(.16,.7,.24,1) both" : "diceRollA 1.3s cubic-bezier(.16,.7,.24,1) both";
-  const faceStyle = (n) => ({
-    position: "absolute", inset: 0, borderRadius: size * 0.16,
-    background: "linear-gradient(150deg, #ffffff 0%, #f2efe7 55%, #ddd8cc 100%)",
-    border: "1px solid #cbc6ba",
-    boxShadow: "inset 0 0 " + (size * 0.18) + "px rgba(0,0,0,0.14)",
-    display: "grid", gridTemplateColumns: "repeat(3,1fr)", gridTemplateRows: "repeat(3,1fr)",
-    padding: size * 0.13, boxSizing: "border-box",
-    backfaceVisibility: "hidden",
-  });
+// ── サイコロ（立体）と、振る演出 ──
+// 向きは四元数 [w,x,y,z] で持つ。画面と同じく、xは右・yは下・zは手前
+const QM = (a, b) => [a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3], a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2], a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1], a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0]];
+const QR = (x, y, z, deg) => { const h = deg * Math.PI / 360, n = Math.hypot(x, y, z) || 1, s = Math.sin(h) / n; return [Math.cos(h), x * s, y * s, z * s]; };
+const QMAT = ([w, x, y, z]) => [1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y), 2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x), 2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)];   // 列ごと
+const M3D = (m) => `matrix3d(${m[0]},${m[1]},${m[2]},0,${m[3]},${m[4]},${m[5]},0,${m[6]},${m[7]},${m[8]},0,0,0,0,1)`;
+// 面の配置: 前=1 / 後=6 / 上=2 / 下=5 / 右=3 / 左=4（向かい合う面の和が7）。DIE_TOP = その目を正面に向ける回し方
+const DIE_N = { 1: [0, 0, 1], 6: [0, 0, -1], 2: [0, -1, 0], 5: [0, 1, 0], 3: [1, 0, 0], 4: [-1, 0, 0] };
+const DIE_TOP = { 1: [0, 0], 6: [0, 180], 2: [-90, 0], 5: [90, 0], 3: [0, -90], 4: [0, 90] };
+const dieTop = (v) => { const [x, y] = DIE_TOP[v] || DIE_TOP[1]; return QM(QR(1, 0, 0, x), QR(0, 1, 0, y)); };
+const DIE_TILT = QR(1, 0, 0, 23);                // 見おろす角度。真上からだと平らに見えるので、手前の側面が少し見えるように傾ける
+// 面の暗さ（0〜0.55）。光は左上の手前から。m = 傾けたあとの向き
+const dieShade = (m, n) => { const d = DIE_N[n], x = m[0] * d[0] + m[3] * d[1] + m[6] * d[2], y = m[1] * d[0] + m[4] * d[1] + m[7] * d[2], z = m[2] * d[0] + m[5] * d[1] + m[8] * d[2]; return Math.max(0, Math.min(0.55, 0.4 * (1 + 0.3 * x + 0.55 * y - 0.78 * z) - 0.03)); };
+// 立方体。角の丸い面のすき間から向こうが透けないよう、中に一回り小さい箱を入れてある。mat = 動かさないときの向き
+const DieCube = React.forwardRef(({ size, mat }, ref) => {
+  const h = size / 2, L = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+  const turn = { 1: "", 6: "rotateY(180deg) ", 2: "rotateX(90deg) ", 5: "rotateX(-90deg) ", 3: "rotateY(90deg) ", 4: "rotateY(-90deg) " };
   return (
-    <div style={{
-      width: size, height: size, perspective: size * 5,
-      animation: rolling ? "diceHop 0.5s ease-in-out infinite" : "none",
-      filter: `drop-shadow(0 ${size * 0.09}px ${size * 0.14}px rgba(0,0,0,0.55))`,
-    }}>
-      <div style={{ width: "100%", height: "100%", transformStyle: "preserve-3d", animation: rolling ? rollAnim : "none" }}>
-      <div data-die-cube={value} style={{
-        width: "100%", height: "100%", position: "relative",
-        transformStyle: "preserve-3d",
-        transform: rot,
-      }}>
-        {faces.map(f => (
-          <div key={f.n} style={{ ...faceStyle(f.n), transform: f.tf }}>
-            {[...Array(9)].map((_, i) => (
-              <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
-                {(LAYOUT[f.n] || []).includes(i) && (
-                  <div style={{
-                    width: dot, height: dot, borderRadius: "50%",
-                    background: (f.n === 1 || f.n === 4) ? "#c0392b" : "#22262c",
-                    boxShadow: "inset 0 1px 1px rgba(255,255,255,0.5), 0 1px 1px rgba(0,0,0,0.25)",
-                  }} />
-                )}
-              </div>
-            ))}
-          </div>
-        ))}
-      </div>
-      </div>
+    <div ref={ref} style={{ position: "absolute", left: 0, top: 0, width: size, height: size, transformStyle: "preserve-3d", ...(mat ? { transform: M3D(mat) } : { willChange: "transform" }) }}>
+      {[1, 2, 3, 4, 5, 6].map(n => <div key={"i" + n} style={{ position: "absolute", inset: size * 0.06, borderRadius: size * 0.12, background: "#b9b09d", backfaceVisibility: "hidden", transform: `${turn[n]}translateZ(${h * 0.9}px)` }} />)}
+      {[1, 2, 3, 4, 5, 6].map(n => (
+        <div key={n} data-f={n} style={{ position: "absolute", inset: 0, borderRadius: size * 0.16, background: "linear-gradient(145deg, #fffef9, #f5f1e8 60%, #e9e3d6)", boxShadow: `inset 0 0 ${size * 0.08}px rgba(120,105,80,0.4)`, boxSizing: "border-box", padding: size * 0.13, display: "grid", gridTemplate: "repeat(3, 1fr) / repeat(3, 1fr)", backfaceVisibility: "hidden", transform: `${turn[n]}translateZ(${h}px)` }}>
+          {Array.from({ length: 9 }, (_, i) => <i key={i} style={{ placeSelf: "center", width: size * (n === 1 ? 0.26 : 0.18), height: size * (n === 1 ? 0.26 : 0.18), borderRadius: "50%", visibility: L[n].includes(i) ? "visible" : "hidden", background: n === 1 ? "radial-gradient(circle at 42% 68%, #e8604d, #ab2216)" : n === 4 ? "radial-gradient(circle at 42% 68%, #d84f3e, #9d2115)" : "radial-gradient(circle at 42% 68%, #525a63, #101316)", boxShadow: `inset 0 ${size * 0.02}px ${size * 0.03}px rgba(0,0,0,0.5)` }} />)}
+          <b style={{ position: "absolute", inset: 0, borderRadius: size * 0.16, background: "#2a1f10", opacity: mat ? dieShade(mat, n) : 0 }} />
+        </div>
+      ))}
     </div>
   );
+});
+// 止まっているサイコロ（卓の真ん中・親決めなど）
+const Die = ({ value, size = 68 }) => (
+  <div data-die-cube={value} style={{ position: "relative", width: size, height: size, perspective: size * 7, filter: `drop-shadow(0 ${size * 0.13}px ${size * 0.11}px rgba(0,0,0,0.6))` }}>
+    <DieCube size={size} mat={QMAT(QM(DIE_TILT, dieTop(value)))} />
+  </div>
+);
+// ── 振る演出 ──
+// 目は先に決めておく。転がり方（投げる向き・はね方・回る軸・止まり方）は毎回ちがうものを作り、最後にその目で止める。長さの単位はサイコロ1個の幅
+const RND = (a, b) => a + Math.random() * (b - a);
+// 1個ぶんの転がり方。half = 枠の中で動ける幅の半分 / side = 左(-1)・右(1)のどちらに止まるか / from = 投げ込む向き(ラジアン)
+// 返り値: { T: 止まるまでの秒, hits: [[はねた時刻, 強さ]], at(秒) → { x, y, h: 高さ, q: 向き } }
+const rollPath = (value, half, side, from) => {
+  const end = [side * 0.78 + RND(-0.07, 0.07), RND(-0.12, 0.12) - 0.42], lim = half - 0.66, pin = (v) => Math.max(-lim, Math.min(lim, v));
+  const far = half * 1.5, P = [[Math.cos(from) * far + side * 0.5, Math.sin(from) * far + RND(-0.5, 0.5)]], n = Math.random() < 0.5 ? 2 : 3;
+  for (let k = 0; k < n; k++) { const a = from + Math.PI + RND(-0.9, 0.9) * (k + 1), r = lim * [RND(0.62, 1), RND(0.3, 0.75), RND(0.1, 0.45)][k] * (k % 2 ? -0.7 : 1); P.push([pin(Math.cos(a) * r + side * 0.35), pin(Math.sin(a) * r)]); }
+  // 止まり方は3通り: そのまま止まる / いったん別の目で止まりかけて、ゆっくり倒れる / こまのように回って止まる
+  const z = Math.random(), tail = z < 0.42 ? "stop" : z < 0.72 ? "tip" : "spin", seg = []; let last = end;
+  if (tail === "tip") do { const a = RND(0, Math.PI * 2); last = [end[0] - Math.cos(a), end[1] - Math.sin(a)]; } while (Math.abs(last[0]) > lim || Math.abs(last[1]) > lim || last[0] * side < 0.15);
+  P.push(last);
+  for (let k = 0; k + 1 < P.length; k++) {
+    const a = P[k], b = P[k + 1], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 0.01;
+    seg.push({ a, b, d: [0.36, 0.3, 0.27, 0.22][k] * RND(0.9, 1.12) + l * 0.018, H: [1.5, 0.95, 0.5, 0.2][k] * RND(0.8, 1.15), ax: [-dy + RND(-0.3, 0.3) * l, dx + RND(-0.3, 0.3) * l, RND(-0.45, 0.45) * l], deg: Math.min(540, Math.max(70, l * 96) * RND(0.95, 1.5) + [190, 110, 50, 20][k]), ease: k + 2 === P.length });
+  }
+  if (tail === "tip") seg.push({ a: last, b: last, d: RND(0.1, 0.24), H: 0, ax: [0, 0, 1], deg: 0 }, { a: last, b: end, d: RND(0.42, 0.6), H: 0, tip: 1, ax: [last[1] - end[1], end[0] - last[0], 0], deg: 90 });
+  if (tail === "spin") seg.push({ a: end, b: end, d: RND(0.7, 0.95), H: 0, spin: 1, ax: [0, 0, 1], deg: RND(560, 980) * (Math.random() < 0.5 ? -1 : 1) });
+  // 止まる目から逆にたどって、それぞれのはじめの向きを決める
+  let q = QM(QR(0, 0, 1, RND(-24, 24)), dieTop(value)), t = 0;
+  for (let k = seg.length - 1; k >= 0; k--) { seg[k].q1 = q; q = QM(QR(...seg[k].ax, -seg[k].deg), q); }
+  seg.forEach(s => { s.t = t; t += s.d; });
+  return { T: t, tail, hits: seg.filter((s, k) => k > 0 && !s.spin && s.deg).map((s, k) => (s.tip ? [s.t + s.d, 0.5] : [s.t, [1, 0.75, 0.55, 0.4][k] || 0.35])), at: (x) => {
+    const s = seg.find(o => x < o.t + o.d) || seg[seg.length - 1], u = Math.max(0, Math.min(1, (x - s.t) / s.d));
+    const v = s.tip ? u * u * (3 - 2 * u) : s.spin ? 1 - (1 - u) ** 2.4 : s.ease ? 1 - (1 - u) ** 1.5 : u;
+    let p = QM(QR(...s.ax, -s.deg * (1 - v)), s.q1);
+    if (s.spin) p = QM(QR(Math.cos(u * 26), Math.sin(u * 26), 0, 13 * (1 - u) ** 1.3), p);   // 回りながら、少しぐらつく
+    return { x: s.a[0] + (s.b[0] - s.a[0]) * v, y: s.a[1] + (s.b[1] - s.a[1]) * v, h: s.tip ? (Math.SQRT2 * Math.sin((45 + 90 * v) * Math.PI / 180) - 1) / 2 : 4 * s.H * u * (1 - u), q: p };
+  } };
 };
+// 2個ぶん。とちゅうで重ならない組み合わせになるまで作り直す
+const rollPlan = (a, b, half) => {
+  let best = null, far = -1;
+  for (let k = 0; k < 80 && far < 1.16; k++) {
+    const from = RND(0, Math.PI * 2), A = rollPath(a, half, -1, from), B = rollPath(b, half, 1, from + RND(-0.35, 0.35)), T = Math.max(A.T, B.T); let near = 9;
+    for (let t = 0.2; t < T; t += 0.025) { const p = A.at(t), q = B.at(t); near = Math.min(near, Math.hypot(p.x - q.x, p.y - q.y) + Math.abs(p.h - q.h) * 0.9); }
+    if (near > far) { far = near; best = { A, B, T }; }
+  }
+  return best;
+};
+// 画面いっぱいの演出。a・b = 出る目 / turn = 止まったあとに、だれの方を向くか（度） / onHits = はねる時刻（音を合わせる） / onDone = 閉じたとき
+// 押すと、転がっている間はすぐ止まり、止まったあとはすぐ閉じる
+function DiceShow({ a, b, turn, onHits, onDone }) {
+  const S = Math.min(window.innerWidth * 0.94, window.innerHeight * 0.66, 560), rim = Math.round(S * 0.035), D = S * 0.24, half = (S / 2 - rim) / D;
+  const plan = React.useRef(null); if (!plan.current) plan.current = rollPlan(a, b, half);
+  const el = React.useRef([]), sh = React.useRef([]), st = React.useRef({}), [landed, setLanded] = useState(false), [out, setOut] = useState(false);
+  const close = () => { if (st.current.done) return; st.current.done = true; setOut(true); setTimeout(onDone, 200); };
+  const land = () => { if (st.current.land) return; st.current.land = true; setLanded(true); st.current.id = setTimeout(close, 1500); };
+  React.useEffect(() => {
+    const { A, B, T } = plan.current, t0 = performance.now() + 120; let raf = 0;
+    if (onHits) onHits([...A.hits, ...B.hits].map(([t, v]) => [t + 0.12, v]));
+    const draw = (t) => [A, B].forEach((p, i) => {
+      const { x, y, h, q } = p.at(Math.min(t, p.T)), e = el.current[i], s = sh.current[i]; if (!e || !s) return;
+      const lit = QMAT(QM(DIE_TILT, q)); e.style.transform = `translate3d(${(x - 0.5) * D}px, ${(y - 0.5) * D}px, ${(h * 0.95 + 0.5) * D}px) ${M3D(QMAT(q))}`;
+      for (const f of e.querySelectorAll("[data-f]")) f.lastChild.style.opacity = dieShade(lit, f.dataset.f);
+      s.style.transform = `translate3d(${(x + 0.07 + h * 0.3) * D}px, ${(y + 0.1 + h * 0.35) * D}px, 0) scale(${1 + h * 0.3})`; s.style.opacity = 0.75 / (1 + h * 1.3);
+    });
+    const loop = (now) => { const t = st.current.skip ? T : Math.max(0, (now - t0) / 1000); draw(t); if (t >= T) land(); else raf = requestAnimationFrame(loop); };
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) st.current.skip = true;   // 動きを減らす設定の端末では、すぐ結果を見せる
+    draw(0); raf = requestAnimationFrame(loop);
+    const guard = setTimeout(() => { draw(T); land(); }, T * 1000 + 700);   // 画面が止まっていても、必ず先へ進む
+    return () => { cancelAnimationFrame(raf); clearTimeout(guard); clearTimeout(st.current.id); };
+  }, []);
+  return (
+    <div data-diceshow={landed ? "landed" : "rolling"} role="status" aria-label={landed ? `サイコロの合計 ${a + b}` : "サイコロを振っています"} onClick={(e) => { e.stopPropagation(); if (landed) close(); else st.current.skip = true; }} style={{ position: "fixed", inset: 0, zIndex: 400, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(4,8,12,0.82)", opacity: out ? 0 : 1, transition: "opacity 0.19s", cursor: "pointer", WebkitTapHighlightColor: "transparent", userSelect: "none", WebkitUserSelect: "none" }}>
+      <div style={{ position: "relative", width: S, height: S, flexShrink: 0, padding: rim, boxSizing: "border-box", borderRadius: S * 0.1, background: "linear-gradient(160deg, #b8683c, #7c3d20 38%, #4d2411 78%, #6b351b)", boxShadow: "inset 0 2px 1px rgba(255,225,190,0.55), inset 0 -3px 4px rgba(0,0,0,0.5), 0 5px 0 #3a1a0b, 0 9px 0 #241006, 0 30px 60px rgba(0,0,0,0.75)", animation: out ? "none" : "diceStageIn 0.22s ease-out both", transform: out ? "scale(0.3)" : "none", transition: "transform 0.19s ease-in" }}>
+        <div style={{ position: "relative", width: "100%", height: "100%", borderRadius: S * 0.072, overflow: "hidden", background: "radial-gradient(circle at 42% 30%, #24875a, #145f40 52%, #0a3c28)", boxShadow: "inset 0 9px 22px rgba(0,0,0,0.72), inset 0 0 7px rgba(0,0,0,0.6), inset 0 -2px 0 rgba(255,255,255,0.14)" }}>
+          {landed && <i style={{ position: "absolute", left: "50%", top: "50%", width: S * 0.8, height: S * 0.8, margin: -S * 0.4, borderRadius: "50%", background: "radial-gradient(closest-side, rgba(255,225,130,0.55), rgba(255,215,110,0.16) 60%, rgba(255,215,110,0))", animation: "diceGlow 0.7s ease-out both" }} />}
+        </div>
+          <div style={{ position: "absolute", left: "50%", top: "50%", width: 0, height: 0, perspective: D * 15, perspectiveOrigin: "0 0", transform: `rotate(${landed ? turn || 0 : 0}deg)`, transition: "transform 0.5s cubic-bezier(.3,1.25,.4,1)" }}>
+            <div style={{ position: "absolute", width: 0, height: 0, transformStyle: "preserve-3d", transform: M3D(QMAT(DIE_TILT)) }}>
+              {[0, 1].map(i => <div key={"s" + i} ref={e => { sh.current[i] = e; }} style={{ position: "absolute", width: D * 1.56, height: D * 1.56, margin: -D * 0.78, background: "radial-gradient(closest-side, rgba(0,0,0,0.8) 42%, rgba(0,0,0,0.34) 70%, rgba(0,0,0,0))" }} />)}
+              {[0, 1].map(i => <DieCube key={i} ref={e => { el.current[i] = e; }} size={D} />)}
+            </div>
+            {landed && <div style={{ position: "absolute", left: -S / 2, width: S, top: D * 0.5, textAlign: "center", color: "#fff", whiteSpace: "nowrap", animation: "diceSumIn 0.34s cubic-bezier(.2,1.6,.4,1) both" }}><span style={{ fontSize: S * 0.065, fontWeight: 800, marginRight: S * 0.025, textShadow: "0 2px 6px rgba(0,0,0,0.8)" }}>合計</span><span data-dicesum style={{ fontSize: S * 0.19, fontWeight: 900, lineHeight: 1, color: "#ffdb70", textShadow: "0 2px 0 #b27a14, 0 4px 0 #7c520a, 0 9px 16px rgba(0,0,0,0.75)" }}>{a + b}</span></div>}
+          </div>
+      </div>
+      <div style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)", padding: "7px 16px", borderRadius: 99, background: "rgba(0,0,0,0.72)", whiteSpace: "nowrap", fontSize: 13, fontWeight: 700, color: "rgba(255,255,255,0.8)" }}>{landed ? "タップで閉じる" : "タップで止める"}</div>
+    </div>
+  );
+}
 
 // ══════════════════════════════════
 // ── 配色 ──
@@ -6570,17 +6614,18 @@ input, select { padding: 10px 14px; }
   0%   { opacity: 0; transform: translateY(8px) scale(0.9); }
   100% { opacity: 1; transform: translateY(0) scale(1); }
 }
-@keyframes diceRollA {
-  from { transform: rotateX(-1330deg) rotateY(-940deg); }
-  to   { transform: rotateX(0deg) rotateY(0deg); }
+/* サイコロの演出: 台が真ん中から大きくなる・止まったときの光・合計が飛び出す */
+@keyframes diceStageIn {
+  from { opacity: 0; transform: scale(0.3); }
+  to   { opacity: 1; transform: scale(1); }
 }
-@keyframes diceRollB {
-  from { transform: rotateX(1210deg) rotateY(-1290deg); }
-  to   { transform: rotateX(0deg) rotateY(0deg); }
+@keyframes diceGlow {
+  from { opacity: 1; transform: scale(0.35); }
+  to   { opacity: 0; transform: scale(1.25); }
 }
-@keyframes diceHop {
-  0%, 100% { transform: translateY(0) scale(1); }
-  50% { transform: translateY(-14%) scale(1.05); }
+@keyframes diceSumIn {
+  from { opacity: 0; transform: scale(0.4); }
+  to   { opacity: 1; transform: scale(1); }
 }
 @keyframes splashIn {
   0% { opacity: 0; transform: translateY(14px) scale(0.96); }
@@ -9011,7 +9056,7 @@ input, select { padding: 10px 14px; }
   const [diceOpen, setDiceOpen] = useState(false);
   const [diceVals, setDiceVals] = useState([1, 1]);
   const [diceRolling, setDiceRolling] = useState(false);
-  const [diceSpin, setDiceSpin] = useState(0);   // 振った回数（3Dの回転量に使う）
+  const [diceShow, setDiceShow] = useState(null);   // 大きく見せる演出 { id, a, b, turn, done: 閉じたあとにすること }
   // サイコロの効果音（Web Audioでその場で合成。ファイル不要・オフラインOK）
   const [diceSoundOn, setDiceSoundOn] = useState(() => {
     try { return localStorage.getItem("mj_dice_sound") !== "0"; } catch { return true; }
@@ -9021,15 +9066,21 @@ input, select { padding: 10px 14px; }
     try { localStorage.setItem("mj_dice_sound", on ? "1" : "0"); } catch {}
   };
   const audioCtxRef = React.useRef(null);
-  // force は設定画面の試聴用（オフでも鳴らす）
-  const playDiceSound = (force) => {
-    if (!diceSoundOn && !force) return;
+  // 画面を押したときに、音を出せる状態にしておく（iPhoneは、押した瞬間でないと始められない）
+  const wakeAudio = () => {
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
+      if (!AC) return null;
       if (!audioCtxRef.current) audioCtxRef.current = new AC();
-      const ctx = audioCtxRef.current;
-      if (ctx.state === "suspended") ctx.resume();
+      if (audioCtxRef.current.state !== "running") audioCtxRef.current.resume();
+      return audioCtxRef.current;
+    } catch { return null; }
+  };
+  // force は設定画面の試聴用（オフでも鳴らす） / hits = はねる時刻と強さ [[秒, 0〜1]]。演出のサイコロに合わせて鳴らす
+  const playDiceSound = (force, hits) => {
+    if (!diceSoundOn && !force) return;
+    try {
+      const ctx = wakeAudio(); if (!ctx) return;
       const clack = (t, vol, freq) => {
         const dur = 0.05;
         const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
@@ -9044,6 +9095,10 @@ input, select { padding: 10px 14px; }
         src.start(t); src.stop(t + dur);
       };
       const now = ctx.currentTime + 0.01;
+      if (hits) {
+        hits.forEach(([at, v]) => { clack(now + at, 0.12 + v * 0.42, 900 + v * 700 + Math.random() * 900); if (v > 0.6) clack(now + at + 0.028, v * 0.2, 2100 + Math.random() * 1200); });
+        return;
+      }
       // 転がり: 速い連打から徐々に間隔が開く
       let tt = now;
       const hits = 9 + Math.floor(Math.random() * 3);
@@ -9267,18 +9322,25 @@ input, select { padding: 10px 14px; }
     };
   }, [keepAwake, wakeSupported]);
 
+  // 大きく見せて転がす。目は最初に決めておく。turn = 止まったあとに向く方向 / done = 閉じたあとにすること
+  const throwDice = (turn, done) => {
+    const a = 1 + Math.floor(Math.random() * 6), b = 1 + Math.floor(Math.random() * 6);
+    wakeAudio(); try { if (navigator.vibrate) navigator.vibrate(20); } catch {}
+    setDiceShow({ id: Date.now(), a, b, turn: turn(a + b), done: () => done(a, b) });
+    return [a, b];
+  };
   const rollDice = () => {
-    playDiceSound();
-    // 出目は最初に決めておき、サイコロがその目で止まってから合計と山を見せる
-    setDiceVals([1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)]);
-    setDiceSpin(v => v + 1);
+    if (diceShow) return;
+    // 卓では、合計が決まったら「山を割る人」の方へ向ける
+    const turnTo = (sum) => (tableMode ? (PC === 3 ? [0, -90, 90] : [0, -90, 180, 90])[(dealerIdx + sum - 1 - seatRot + PC * 9) % PC] || 0 : 0);
+    setDiceVals(throwDice(turnTo, () => diceLanded()));
     setWallBlink(false);
     if (wallBlinkTimer.current) clearTimeout(wallBlinkTimer.current);
     setDiceRoundKey(`${roundWind}${dealerIdx}-${honba}-${rounds.length}`);
     if (diceClearTimer.current) clearTimeout(diceClearTimer.current);
     setDiceRolling(true);
     setDiceSettled(false);
-    setTimeout(() => {
+    const diceLanded = () => {
       setDiceRolling(false);
       setDiceSettled(true);
       setWallBlink(true);
@@ -9290,7 +9352,7 @@ input, select { padding: 10px 14px; }
         diceClearTimer.current = setTimeout(() => setDiceSettled(false), diceHoldSec * 1000);
         wallBlinkTimer.current = setTimeout(() => setWallBlink(false), diceHoldSec * 1000);
       }
-    }, 1500);
+    };
   };
 
   const DiceModal = () => {
@@ -9316,8 +9378,8 @@ input, select { padding: 10px 14px; }
 
             {/* サイコロ */}
             <div style={{ display: "flex", gap: 16, justifyContent: "center", marginBottom: 20, minHeight: 76 }}>
-              <Die value={diceVals[0]} rolling={diceRolling} spin={diceSpin} />
-              <Die value={diceVals[1]} rolling={diceRolling} spin={diceSpin + 1} />
+              {/* 転がしている間は、後ろに答えが見えないようにする */}
+              {!diceRolling && <><Die value={diceVals[0]} size={60} /><Die value={diceVals[1]} size={60} /></>}
             </div>
 
             {/* 合計 */}
@@ -13914,20 +13976,12 @@ input, select { padding: 10px 14px; }
           setSetupStep(nextStep);
         };
         const roll = () => {
-          if (oyaRolling) return;
-          playDiceSound();
+          if (oyaRolling || diceShow) return;
           setOyaRolling(true);
-          try { if (navigator.vibrate) navigator.vibrate(20); } catch {}
-          // 出目は最初に決め、止まってから結果を出す（sum が 0 の間は結果を見せない）
-          const a = 1 + Math.floor(Math.random() * 6), b = 1 + Math.floor(Math.random() * 6);
-          const nextSpin = (oyaDice?.spin || 0) + 1;
-          setOyaDice({ d1: a, d2: b, sum: 0, spin: nextSpin });
-          setTimeout(() => {
-            setOyaDice({ d1: a, d2: b, sum: a + b, spin: nextSpin });
-            setOyaRolling(false);
-          }, 1500);
+          // 止まって演出が閉じてから結果を出す（sum が 0 の間は結果を見せない）
+          const [d1, d2] = throwDice(() => 0, (a, b) => { setOyaDice({ d1: a, d2: b, sum: a + b }); setOyaRolling(false); });
+          setOyaDice({ d1, d2, sum: 0 });
         };
-        const oyaSpin = oyaDice?.spin || 0;
         return (
           <div style={card}>
             <Back onClick={() => setSetupStep(1)} />
@@ -13981,9 +14035,8 @@ input, select { padding: 10px 14px; }
               border: `2px solid ${t.gd}55`, background: "linear-gradient(160deg, #1f5c3d, #14402b)",
               marginBottom: 12,
             }}>
-              <div style={{ display: "flex", gap: 22, justifyContent: "center", padding: "6px 0 2px" }}>
-                <Die value={oyaDice?.d1 || 1} size={62} rolling={oyaRolling} spin={oyaSpin} />
-                <Die value={oyaDice?.d2 || 1} size={62} rolling={oyaRolling} spin={oyaSpin + 1} />
+              <div style={{ display: "flex", gap: 24, justifyContent: "center", margin: "8px 0 24px", height: 56 }}>
+                {!oyaRolling && <><Die value={oyaDice?.d1 || 1} size={56} /><Die value={oyaDice?.d2 || 1} size={56} /></>}
               </div>
               <div style={{ fontSize: 12, color: "rgba(255,255,255,0.85)", fontWeight: 700, marginTop: 12 }}>
                 {oyaRolling ? "振っています…" : oyaDice?.sum ? "もう一度振る" : "タップしてサイコロを振る"}
@@ -15441,9 +15494,8 @@ input, select { padding: 10px 14px; }
                       transition: "transform 0.45s cubic-bezier(.3,1.2,.4,1)",
                       textAlign: "center", whiteSpace: "nowrap",
                     }}>
-                      <div style={{ display: "flex", gap: 7, justifyContent: "center", marginBottom: 5 }}>
-                        <Die value={diceVals[0]} size={26} rolling={diceRolling} spin={diceSpin} />
-                        <Die value={diceVals[1]} size={26} rolling={diceRolling} spin={diceSpin + 1} />
+                      <div style={{ display: "flex", gap: 8, justifyContent: "center", height: 25, marginBottom: 8 }}>
+                        {!diceRolling && <><Die value={diceVals[0]} size={25} /><Die value={diceVals[1]} size={25} /></>}
                       </div>
                       {diceSettled && (
                         <>
@@ -15480,8 +15532,8 @@ input, select { padding: 10px 14px; }
                       }}>対局中</span>
                     ) : (
                       <>
-                        <Die value={diceVals[0]} size={26} spin={diceSpin} />
-                        <Die value={diceVals[1]} size={26} spin={diceSpin + 1} />
+                        <Die value={diceVals[0]} size={25} />
+                        <Die value={diceVals[1]} size={25} />
                       </>
                     )}
                   </button>
@@ -18763,6 +18815,7 @@ input, select { padding: 10px 14px; }
   const appBackRef = React.useRef(() => false);
   appBackRef.current = () => {
     // 開いている小さな画面を先に閉じる
+    if (diceShow) { const e = document.querySelector("[data-diceshow]"); if (e) e.click(); return true; }
     if (CAM.close) { CAM.close(); return true; }
     if (photoUI) { setPhotoUI(null); return true; }
     if (roomOpen) { setRoomOpen(false); return true; }
@@ -19110,6 +19163,8 @@ input, select { padding: 10px 14px; }
   return (
     <>
       <style>{globalStyle}</style>
+      {/* サイコロの演出は、いちばん手前に出す */}
+      {diceShow && <DiceShow key={diceShow.id} a={diceShow.a} b={diceShow.b} turn={diceShow.turn} onHits={(h) => playDiceSound(false, h)} onDone={() => { setDiceShow(null); diceShow.done(); }} />}
       <div style={{
         minHeight: "100vh", background: t.bg, color: t.tx,
         fontFamily: "'Noto Sans JP','Hiragino Kaku Gothic ProN',system-ui,sans-serif",
