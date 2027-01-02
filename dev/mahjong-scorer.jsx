@@ -1932,6 +1932,8 @@ const camVideo = () => {
 // iPhoneは、一度「許可しない」を選ぶと、そのあとは聞かずに断る。押したその場で頼んだときだけ、もう一度聞いてくれる（時間がたってからの聞き直しも減る）。
 // 持ち方の許可をこれから聞くときだけは、2つの問いが重ならないよう、そちらが済んでから頼む
 const askCam = () => { CAM.tilt = askTilt(); CAM.first = CAM.asking ? null : camVideo(); if (CAM.first) CAM.first.catch(() => {}); };
+// QRコードを読むカメラの映像を頼む（これも、押したその場で頼む）
+const qrVideo = () => { try { const p = navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false }); p.catch(() => {}); return p; } catch { return null; } };
 // 枠の中を切り取る。turn: 0=そのまま / 1=左へ90度回す（左へ倒して横に持った） / -1=右へ90度回す
 const cutFrame = (v, box, max, turn) => {
   const b = v.getBoundingClientRect(), vw = v.videoWidth, vh = v.videoHeight;
@@ -17859,6 +17861,13 @@ input, select { padding: 10px 14px; }
   const [qrMode, setQrMode] = useState("scan");          // scan=読み取る / show=自分を見せる
   const [qrMsg, setQrMsg] = useState("");
   const [qrFail, setQrFail] = useState(false);           // カメラが使えなかった
+  const [qrTry, setQrTry] = useState(0);                 // 開き直した回数（変わると、カメラを開き直す）
+  const qrCamRef = React.useRef(null);                   // 押したその場で頼んだ映像
+  // QRの読み取りを開く。tap=ボタンを押したその場で呼んだとき（通信のあとなら false。そのときは、開いてから頼む）
+  const openScan = (tap) => {
+    qrCamRef.current = tap ? qrVideo() : null;
+    setQrMode("scan"); setQrFail(false); setQrMsg("カメラを準備しています…"); setQrOpen(true); setQrTry(n => n + 1);
+  };
 
   const NET_FAIL = "通信できませんでした。電波を確認してもう一度お試しください。";
 
@@ -17937,7 +17946,7 @@ input, select { padding: 10px 14px; }
       // 「QRで追加」から来た人は、そのままカメラを開く
       if (frAfterReg === "qr") {
         setFrAfterReg(""); setFrHint(null);
-        setQrMode("scan"); setQrFail(false); setQrMsg("カメラを準備しています…"); setQrOpen(true);
+        openScan(false);
       } else if (frAfterReg === "link") {
         // 共有は画面を触った流れでないと出ない端末があるので、送るボタンのある画面を開く
         setFrAfterReg(""); setFrHint(null);
@@ -18482,6 +18491,8 @@ input, select { padding: 10px 14px; }
   React.useEffect(() => {
     if (!qrOpen || qrMode !== "scan") return;
     let dead = false, stream = null, timer = 0;
+    const first = qrCamRef.current; qrCamRef.current = null;
+    const drop = () => { if (first) first.then(s => s.getTracks().forEach(tr => tr.stop()), () => {}); };   // 使わなかった映像は止める
     const video = document.createElement("video");
     video.setAttribute("playsinline", "true");     // iPhoneで全画面にしない
     video.setAttribute("muted", "true");
@@ -18490,13 +18501,13 @@ input, select { padding: 10px 14px; }
     const canvas = document.createElement("canvas");
     (async () => {
       const read = await makeQrReader();
-      if (dead) return;
-      if (!read) { setQrFail(true); setQrMsg("この端末ではカメラで読み取れません。下の「写真から読み取る」か、個人IDの入力をお使いください"); return; }
+      if (dead) { drop(); return; }
+      if (!read) { drop(); setQrFail(true); setQrMsg("この端末では、|カメラで読み取れません。|下の「写真から読み取る」か、|個人IDの入力を|お使いください"); return; }
       try {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("no camera");
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+        stream = await (first || qrVideo());
       } catch {
-        if (!dead) { setQrFail(true); setQrMsg("カメラを使えませんでした。カメラを許可するか、下の「写真から読み取る」をお使いください"); }
+        if (!dead) { setQrFail(true); setQrMsg("カメラを使えませんでした。|もう一度開いて|「許可」を選ぶか、|写真から読み取ってください"); }
         return;
       }
       if (dead) { stream.getTracks().forEach(tr => tr.stop()); return; }
@@ -18521,7 +18532,7 @@ input, select { padding: 10px 14px; }
       if (stream) stream.getTracks().forEach(tr => tr.stop());
       try { video.pause(); video.srcObject = null; video.remove(); } catch {}
     };
-  }, [qrOpen, qrMode]);
+  }, [qrOpen, qrMode, qrTry]);
 
   const frInput = { width: "100%", padding: "13px 12px", borderRadius: 10, border: `1px solid ${t.bd}`, background: t.sf, color: t.tx, fontSize: 16, boxSizing: "border-box" };
 
@@ -18597,7 +18608,7 @@ input, select { padding: 10px 14px; }
             <div style={{ fontSize: 12, color: t.dm, lineHeight: 1.8, marginBottom: 12 }}>
               どちらか片方が追加すれば、お互いの友達リストに入ります。
             </div>
-            <button disabled={frBusy} onClick={() => { setFrError(null); setFrNotice(null); setQrMode("scan"); setQrFail(false); setQrMsg("カメラを準備しています…"); setQrOpen(true); }}
+            <button disabled={frBusy} onClick={() => { setFrError(null); setFrNotice(null); openScan(true); }}
               style={{ ...actionBtn("p"), marginBottom: 10, opacity: frBusy ? 0.5 : 1, fontSize: "clamp(13px, 4vw, 15px)" }}>
               {["📷 QRコードを", "読み取る"].map((x, k) => (<span key={k} style={{ display: "inline-block" }}>{x}</span>))}
             </button>
@@ -18667,7 +18678,7 @@ input, select { padding: 10px 14px; }
   // QRの画面。相手のQRを読むのと、自分のQRを見せるのを1つにまとめてある
   const renderQrScan = () => {
     const tab = (key, label) => (
-      <button onClick={() => { setQrMode(key); if (key === "scan") { setQrFail(false); setQrMsg("カメラを準備しています…"); } }}
+      <button onClick={() => { if (key !== "scan") setQrMode(key); else if (qrMode !== "scan" || qrFail) openScan(true); }}
         style={{
           flex: 1, minWidth: 0, minHeight: 40, padding: "10px 6px", borderRadius: 9, cursor: "pointer",
           border: qrMode === key ? `2px solid ${t.ac}` : `1px solid ${t.bd}`,
@@ -18683,7 +18694,7 @@ input, select { padding: 10px 14px; }
               <span style={{ fontSize: 15, fontWeight: 800, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {qrMode === "scan" ? "📷 QRコードを読み取る" : "📱 自分のQRを見せる"}
               </span>
-              <button aria-label="閉じる" style={{ width: 36, height: 36, flexShrink: 0, background: "none", border: "none", color: t.dm, fontSize: 20, cursor: "pointer" }}
+              <button aria-label="閉じる" style={{ width: 44, height: 44, flexShrink: 0, margin: "-4px -6px -4px 0", background: "none", border: "none", color: t.tx, fontSize: 24, cursor: "pointer" }}
                 onClick={() => setQrOpen(false)}>✕</button>
             </div>
 
@@ -18704,7 +18715,8 @@ input, select { padding: 10px 14px; }
                     background: "#000", border: `1px solid ${t.bd}`, marginBottom: 10,
                   }} />
                 )}
-                <div style={{ fontSize: 12, color: t.dm, lineHeight: 1.8, marginBottom: 12, textWrap: "balance" }}>{qrMsg}</div>
+                <div style={{ fontSize: qrFail ? 14 : 12, color: qrFail ? t.tx : t.dm, lineHeight: 1.8, marginBottom: 12, textWrap: "balance" }}>{phrase(qrMsg)}</div>
+                {qrFail && <button data-qragain onClick={() => openScan(true)} style={{ ...actionBtn("p"), marginBottom: 10, minHeight: 50 }}>📷 カメラをもう一度開く</button>}
                 <label style={{ ...actionBtn(), marginBottom: 0, display: "flex", alignItems: "center", justifyContent: "center", minHeight: 44 }}>
                   写真から読み取る
                   <input type="file" accept="image/*" style={{ display: "none" }}
@@ -18774,7 +18786,7 @@ input, select { padding: 10px 14px; }
     const goQr = () => {
       if (needMe) return goRegisterFirst("QRコード");
       setFrError(null); setFrNotice(null);
-      setQrMode("scan"); setQrFail(false); setQrMsg("カメラを準備しています…"); setQrOpen(true); setView("friends");
+      openScan(true); setView("friends");
     };
     const goLink = () => {
       if (needMe) return goRegisterFirst("リンク");

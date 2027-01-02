@@ -4155,6 +4155,22 @@ const askCam = () => {
   CAM.first = CAM.asking ? null : camVideo();
   if (CAM.first) CAM.first.catch(() => {});
 };
+const qrVideo = () => {
+  try {
+    const p = navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: {
+          ideal: "environment"
+        }
+      },
+      audio: false
+    });
+    p.catch(() => {});
+    return p;
+  } catch {
+    return null;
+  }
+};
 const cutFrame = (v, box, max, turn) => {
   const b = v.getBoundingClientRect(),
     vw = v.videoWidth,
@@ -37608,6 +37624,16 @@ input, select { padding: 10px 14px; }
   const [qrMode, setQrMode] = useState("scan");
   const [qrMsg, setQrMsg] = useState("");
   const [qrFail, setQrFail] = useState(false);
+  const [qrTry, setQrTry] = useState(0);
+  const qrCamRef = React.useRef(null);
+  const openScan = tap => {
+    qrCamRef.current = tap ? qrVideo() : null;
+    setQrMode("scan");
+    setQrFail(false);
+    setQrMsg("カメラを準備しています…");
+    setQrOpen(true);
+    setQrTry(n => n + 1);
+  };
   const NET_FAIL = "通信できませんでした。電波を確認してもう一度お試しください。";
   const syncFriendNames = fr => {
     const next = {
@@ -37706,10 +37732,7 @@ input, select { padding: 10px 14px; }
       if (frAfterReg === "qr") {
         setFrAfterReg("");
         setFrHint(null);
-        setQrMode("scan");
-        setQrFail(false);
-        setQrMsg("カメラを準備しています…");
-        setQrOpen(true);
+        openScan(false);
       } else if (frAfterReg === "link") {
         setFrAfterReg("");
         setFrHint(null);
@@ -38418,6 +38441,11 @@ input, select { padding: 10px 14px; }
     let dead = false,
       stream = null,
       timer = 0;
+    const first = qrCamRef.current;
+    qrCamRef.current = null;
+    const drop = () => {
+      if (first) first.then(s => s.getTracks().forEach(tr => tr.stop()), () => {});
+    };
     const video = document.createElement("video");
     video.setAttribute("playsinline", "true");
     video.setAttribute("muted", "true");
@@ -38428,26 +38456,23 @@ input, select { padding: 10px 14px; }
     const canvas = document.createElement("canvas");
     (async () => {
       const read = await makeQrReader();
-      if (dead) return;
+      if (dead) {
+        drop();
+        return;
+      }
       if (!read) {
+        drop();
         setQrFail(true);
-        setQrMsg("この端末ではカメラで読み取れません。下の「写真から読み取る」か、個人IDの入力をお使いください");
+        setQrMsg("この端末では、|カメラで読み取れません。|下の「写真から読み取る」か、|個人IDの入力を|お使いください");
         return;
       }
       try {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("no camera");
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: {
-              ideal: "environment"
-            }
-          },
-          audio: false
-        });
+        stream = await (first || qrVideo());
       } catch {
         if (!dead) {
           setQrFail(true);
-          setQrMsg("カメラを使えませんでした。カメラを許可するか、下の「写真から読み取る」をお使いください");
+          setQrMsg("カメラを使えませんでした。|もう一度開いて|「許可」を選ぶか、|写真から読み取ってください");
         }
         return;
       }
@@ -38482,7 +38507,7 @@ input, select { padding: 10px 14px; }
         video.remove();
       } catch {}
     };
-  }, [qrOpen, qrMode]);
+  }, [qrOpen, qrMode, qrTry]);
   const frInput = {
     width: "100%",
     padding: "13px 12px",
@@ -38712,10 +38737,7 @@ input, select { padding: 10px 14px; }
       onClick: () => {
         setFrError(null);
         setFrNotice(null);
-        setQrMode("scan");
-        setQrFail(false);
-        setQrMsg("カメラを準備しています…");
-        setQrOpen(true);
+        openScan(true);
       },
       style: {
         ...actionBtn("p"),
@@ -38888,11 +38910,7 @@ input, select { padding: 10px 14px; }
   const renderQrScan = () => {
     const tab = (key, label) => React.createElement("button", {
       onClick: () => {
-        setQrMode(key);
-        if (key === "scan") {
-          setQrFail(false);
-          setQrMsg("カメラを準備しています…");
-        }
+        if (key !== "scan") setQrMode(key);else if (qrMode !== "scan" || qrFail) openScan(true);
       },
       style: {
         flex: 1,
@@ -38954,13 +38972,14 @@ input, select { padding: 10px 14px; }
     }, qrMode === "scan" ? "📷 QRコードを読み取る" : "📱 自分のQRを見せる"), React.createElement("button", {
       "aria-label": "閉じる",
       style: {
-        width: 36,
-        height: 36,
+        width: 44,
+        height: 44,
         flexShrink: 0,
+        margin: "-4px -6px -4px 0",
         background: "none",
         border: "none",
-        color: t.dm,
-        fontSize: 20,
+        color: t.tx,
+        fontSize: 24,
         cursor: "pointer"
       },
       onClick: () => setQrOpen(false)
@@ -38983,13 +39002,21 @@ input, select { padding: 10px 14px; }
       }
     }), React.createElement("div", {
       style: {
-        fontSize: 12,
-        color: t.dm,
+        fontSize: qrFail ? 14 : 12,
+        color: qrFail ? t.tx : t.dm,
         lineHeight: 1.8,
         marginBottom: 12,
         textWrap: "balance"
       }
-    }, qrMsg), React.createElement("label", {
+    }, phrase(qrMsg)), qrFail && React.createElement("button", {
+      "data-qragain": true,
+      onClick: () => openScan(true),
+      style: {
+        ...actionBtn("p"),
+        marginBottom: 10,
+        minHeight: 50
+      }
+    }, "📷 カメラをもう一度開く"), React.createElement("label", {
       style: {
         ...actionBtn(),
         marginBottom: 0,
@@ -39128,10 +39155,7 @@ input, select { padding: 10px 14px; }
       if (needMe) return goRegisterFirst("QRコード");
       setFrError(null);
       setFrNotice(null);
-      setQrMode("scan");
-      setQrFail(false);
-      setQrMsg("カメラを準備しています…");
-      setQrOpen(true);
+      openScan(true);
       setView("friends");
     };
     const goLink = () => {
