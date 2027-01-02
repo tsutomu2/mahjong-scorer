@@ -915,7 +915,7 @@ const SFX_BYTES = 12 * 1024 * 1024;
 const decodeSound = (buf) => { const C = window.OfflineAudioContext || window.webkitOfflineAudioContext; const c = new C(1, 1, 44100); return new Promise((ok, ng) => { const p = c.decodeAudioData(buf.slice(0), ok, ng); if (p && p.then) p.then(ok, ng); }); };
 
 // ── 効果音（サイコロ・リーチ・牌を倒す音） ──
-// その場で波形を作り、WAVにして <audio> で鳴らす（音のファイルは持たない）。Web Audio でじかに鳴らすと、iPhoneでは消音（マナーモード）のときに
+// その場で波形を作り、WAVにして <audio> で鳴らす（音のファイルは、サイコロの「当たる音」だけ）。Web Audio でじかに鳴らすと、iPhoneでは消音（マナーモード）のときに
 // 聞こえず、<audio> で鳴らしている声だけが聞こえる（2027-01-02 に「サイコロの音が出ない」）。ほかのアプリから戻ったあとに黙ることもある。
 // iPhoneは、画面を押したその場で始めた音しか鳴らさない（一度鳴らした <audio> は、あとからでも鳴らせる。fxWake）
 const FX_SR = 44100, FX = { el: {}, blob: {}, url: {}, on: {}, made: {} };
@@ -968,7 +968,26 @@ const fxKnock = (out, at, v) => {
 };
 const fxRoom = (out, g) => { const src = out.slice(); for (let k = 0; k < 14; k++) { const t = (0.004 + 0.05 * Math.pow(k / 13, 1.3)) * RND(0.95, 1.1), d = Math.round(t * FX_SR), a = g * Math.exp(-t / 0.02) * (Math.random() < 0.5 ? -0.6 : 0.6); for (let i = d; i < out.length; i++) out[i] += src[i - d] * a; } return out; };   // 部屋の響き
 const fxLoud = (out, g) => { let z = 0; for (let i = 0; i < out.length; i++) { const v = Math.tanh(out[i] * g); out[i] = (v * 0.62 + z * 0.3); z = v; } return fxWav(out); };   // 仕上げ。大きいところを丸めて、全体を大きくする（声と同じくらいに）
+// サイコロは、本物のサイコロを振った録音（Kenney "Casino Audio"・CC0）から切り出した、20個の「当たる音」を、動きに合わせて並べる。
+// assets/sfx/dice.bin = 32kHz・16ビットの波形を、つなげただけのもの。0〜9=卓に当たる / 10・11=2つがほぼ同時に当たる / 12〜19=サイコロどうしが当たる「カチッ」
+const DICE_SR = 32000, DICE_AT = [0, 3827, 8102, 12057, 14988, 19359, 22226, 25093, 28664, 32299, 36510, 41361, 45892, 48055, 50282, 53853, 55952, 58051, 60918, 63465, 66588], DICE_PCM = { a: null, p: null };
+const loadDicePcm = () => DICE_PCM.p || (DICE_PCM.p = fetch("assets/sfx/dice.bin").then(r => (r.ok ? r.arrayBuffer() : Promise.reject(r.status))).then(b => { if (b.byteLength !== DICE_AT[20] * 2) throw 0; DICE_PCM.a = new Int16Array(b); }).catch(() => { DICE_PCM.p = null; }));
 const fxDice = (hits) => {                                 // hits = はねる時刻と強さ [[秒, 0〜1]]
+  const pcm = DICE_PCM.a, first = Math.min(...hits.map(h => h[0]));
+  if (pcm) {
+    const out = new Float32Array(Math.ceil((Math.max(...hits.map(h => h[0])) + 0.4) * DICE_SR)); let was = -1;
+    const pick = (a, b) => { let k; do k = a + Math.floor(Math.random() * (b - a)); while (k === was); return (was = k); };   // 同じ音を続けない
+    const put = (at, k, g) => { const s = DICE_AT[k], n = DICE_AT[k + 1] - s - 1, r = RND(0.94, 1.07), o = Math.round(at * DICE_SR); for (let i = 0; i * r < n && o + i < out.length; i++) { const u = i * r, j = Math.floor(u); out[o + i] += (pcm[s + j] * (1 - u + j) + pcm[s + j + 1] * (u - j)) / 32768 * g; } };   // 高さも、毎回すこし変える
+    for (let at = 0.01; at < first - 0.05; at += RND(0.035, 0.07)) put(at, pick(12, 20), RND(0.05, 0.12));   // 卓に落ちる前、手の中で「カチカチ」
+    hits.forEach(([at, v]) => {
+      const g = Math.pow(v, 1.05); put(at, v > 0.9 && Math.random() < 0.5 ? pick(10, 12) : pick(0, 10), g);
+      if (v > 0.6) put(at + RND(0.045, 0.1), pick(0, 10), g * RND(0.22, 0.4));                              // 強く当たると、べつの角がもう一度当たる
+      if (v > 0.3 && Math.random() < 0.9) put(at + RND(0.005, 0.07), pick(12, 20), g * RND(0.32, 0.6));
+    });
+    for (let i = 0; i < out.length; i++) out[i] = Math.tanh(out[i] * 6) * 0.94;   // 声と同じくらいの大きさに
+    return fxWav(out, DICE_SR);
+  }
+  // 録音がまだ届いていない・取れないときは、作った音で鳴らす
   const out = fxBuf(Math.max(...hits.map(h => h[0])) + 0.4);
   hits.forEach(([at, v]) => { let t = at, a = Math.pow(v, 0.7); fxKnock(out, t, a); for (let k = Math.round(v * 4); k > 0; k--) { t += RND(0.022, 0.05); a *= RND(0.5, 0.72); fxKnock(out, t, a); } });   // 強く当たるほど、角がいくつも当たって「カラカラッ」と続く
   return fxLoud(fxRoom(out, 0.5), 2.6);
@@ -9890,11 +9909,13 @@ input, select { padding: 10px 14px; }
     if (!force && (!riichiSfxOn || (!riichiFx && !sfxWav.current))) return;
     fxPlay("riichi", sfxWav.current || fxMade("riichi"));
   };
+  React.useEffect(() => { const id = setTimeout(loadDicePcm, 900); return () => clearTimeout(id); }, []);
   // 対局に入ったら、先に用意しておく（押したとき、すぐ鳴るように）
   React.useEffect(() => { if (view === "game") { fxLoad("riichi", sfxWav.current || fxMade("riichi")); fxLoad("slap", fxMade("slap")); } }, [view, mySfx]);
   // force は設定画面の試聴用（オフでも鳴らす） / hits = はねる時刻と強さ [[秒, 0〜1]]。演出のサイコロに合わせる / go = 音が出はじめたら呼ぶ
   const playDiceSound = (force, hits, go) => {
     if (!diceSoundOn && !force) { if (go) go(); return; }
+    loadDicePcm();   // 前に取れていなければ、次のために取りなおす
     let h = hits; if (!h) { const p = rollPlan(3, 5, 1.85); h = [...p.A.hits, ...p.B.hits].map(([t, v]) => [Math.max(0, t - 0.15), v]); }
     fxPlay("dice", fxDice(h), go);
   };

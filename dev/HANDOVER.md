@@ -218,7 +218,7 @@ JSXの変換は**必ずビルド時**に行う。ブラウザでBabelを動か�
 - 卓の「⚙️ 設定」は `TableMenuModal`（`tmMenu` が "top" で一覧、"voice" などでその中の設定）。中身のパネルは、メニューの設定画面と同じ関数を使う（`voicePanelCard`・`winByPanel`・`ClaudeKeyPanel` など）
 - 席決めの牌は `WindTile`（`assets/tiles/wind.webp`＝裏と東南西北、`wind-flip.webp`＝めくる途中のコマ）。絵が取れないときは、簡単な絵で出す。絵を作り替えたら、**ファイル名も変える**（`sw.js` の SHELL も）
 - リーチの演出は `RiichiShow`（光・集中線・火花はキャンバス、字と棒はふつうの要素）。`toggleDeclaredRiichi(席, 向き)` から出す。時刻は `RIICHI_HIT`（棒が落ちる）・`RIICHI_END`。音は `playRiichiSound`、声は落ちるのに合わせて遅らせる。**光るのは落ちたときの1回だけ**（点滅させない）。動きを減らす設定の端末では、字と棒を出すだけ
-- **効果音**（サイコロ・リーチ・牌を倒す音）は、その場で波形を作り、WAVにして `<audio>` で鳴らす（`fxPlay`・`fxDice`・`fxRiichi`・`fxSlap`。音のファイルは無い）。**Web Audio（`AudioContext`）でじかに鳴らさない**。
+- **効果音**（サイコロ・リーチ・牌を倒す音）は、その場で波形を作り、WAVにして `<audio>` で鳴らす（`fxPlay`・`fxDice`・`fxRiichi`・`fxSlap`）。サイコロだけは、本物の録音から切り出した20個の「当たる音」（`assets/sfx/dice.bin`＝32kHz・16ビットの波形をつなげたもの。区切りは `DICE_AT`）を、転がる動きに合わせて毎回ちがう組み合わせで並べる（取れないときは、作った音）。中身を変えるときは、`DICE_AT` と**ファイル名**も変える（`sw.js` の SHELL も）。**Web Audio（`AudioContext`）でじかに鳴らさない**。
   iPhoneでは、Web Audio は消音（マナーモード）のときに聞こえず、`<audio>` の声だけが聞こえる（2027-01-02 に「サイコロの音が出ない」と言われた。大きさも声より約18dB小さかった）。大きさは声と同じくらい（小さいスピーカーで約 -18〜-25 LUFS）にそろえてある。
   iPhoneは、押したその場で始めた音しか鳴らさないので、`DiceShow` は `useLayoutEffect` の中で鳴らす（`useEffect` にしない）。あとから鳴らすものは、押したときに `fxWake` を呼んでおく
 - **メンバーの声**（女性・男性）は `voiceOf`（名前→`"f"`/`"m"`。選んでいない人は男性＝はじめから入っている声）。だれの声で鳴らすかは `sexOf(名前)`。掛け声は `playVoice(言葉, 終わったら, 試聴か, sexOf(名前))`。

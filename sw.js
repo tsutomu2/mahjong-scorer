@@ -6,7 +6,7 @@
 //
 // ★ このファイルは手で置いているが、下の2行は build.js が書き替える。
 //   VERSION が変わると新しい入れ物に入れ直し、古いものは捨てる。
-const VERSION = "1e6ef3f540a5";
+const VERSION = "a5aa17007227";
 const EXTRA = [];   // React など、外から読み込むもの（build.js が入れる）
 
 const CACHE = "ponzuke-" + VERSION;
@@ -26,6 +26,7 @@ const SHELL = [
   "./assets/tiles/stick.webp",
   "./assets/tiles/table4.webp",
   "./assets/tiles/table3.webp",
+  "./assets/sfx/dice.bin",
   "./vendor/react.production.min.js",
   "./vendor/react-dom.production.min.js",
 ];

@@ -69,6 +69,12 @@
 - OpenRAIL-M には、使い方の制限（人をだます・法に触れる使い方などの禁止）がある。合成音声であることは、音の設定の中に書いてある
 - 販売する前に、モデルのライセンス全文（https://huggingface.co/Supertone/supertonic-3 の LICENSE）を読み、保存しておくこと
 
+次の1つは**実際の音の録音**。
+
+| ファイル | 内容 | 出所 | 商用利用 | クレジット表記 | 根拠 | 確認日 |
+|---|---|---|---|---|---|---|
+| `assets/sfx/dice.bin` | サイコロが当たる音（20個。録音から切り出して並べたもの） | Kenney「Casino Audio」1.1（https://kenney.nl/assets/casino-audio） | ○ | 不要 | CC0 1.0（配布ページに明記）。npm の `@boardgame-studio/plugin-tabletop-sounds`（0.1.0-next.59）に入っているものを使った。その `CREDITS.md` にも同じ説明がある | 2027-01-02 |
+
 ### 確認すべきこと
 
 - **音声合成サービスを使った場合** — サービスごとに条件が大きく違います。
