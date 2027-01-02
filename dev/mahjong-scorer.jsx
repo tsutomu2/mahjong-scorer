@@ -681,7 +681,7 @@ function DiceShow({ a, b, turn, onHits, onDone }) {
             {landed && <div style={{ position: "absolute", left: -S / 2, width: S, top: D * 0.5, textAlign: "center", color: "#fff", whiteSpace: "nowrap", animation: "diceSumIn 0.34s cubic-bezier(.2,1.6,.4,1) both" }}><span style={{ fontSize: S * 0.065, fontWeight: 800, marginRight: S * 0.025, textShadow: "0 2px 6px rgba(0,0,0,0.8)" }}>合計</span><span data-dicesum style={{ fontSize: S * 0.19, fontWeight: 900, lineHeight: 1, color: "#ffdb70", textShadow: "0 2px 0 #b27a14, 0 4px 0 #7c520a, 0 9px 16px rgba(0,0,0,0.75)" }}>{a + b}</span></div>}
           </div>
       </div>
-      <div style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)", padding: "7px 16px", borderRadius: 99, background: "rgba(0,0,0,0.72)", whiteSpace: "nowrap", fontSize: 13, fontWeight: 700, color: "rgba(255,255,255,0.8)" }}>{landed ? "タップで閉じる" : "タップで止める"}</div>
+      <div style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)", padding: "11px 24px", borderRadius: 99, background: "#05080c", border: "1px solid rgba(255,255,255,0.28)", whiteSpace: "nowrap", fontSize: 16, lineHeight: 1.3, fontWeight: 800, color: "#fff" }}>{landed ? "タップで閉じる" : "タップで止める"}</div>
     </div>
   );
 }
@@ -765,6 +765,8 @@ function RiichiShow({ name, turn, onDone }) {
 }
 
 // ══════════════════════════════════
+// 文字はすべてゴシック体。画面のいちばん外（body）にも付ける（演出やカメラのように、外に重ねて出すものが明朝体になるため）
+const FONT = "'Noto Sans JP','Hiragino Kaku Gothic ProN','Hiragino Sans',system-ui,sans-serif";
 // ── 配色 ──
 const THEME = { bg: "#0c1117", sf: "#161d27", card: "#1c2533", ac: "#5b9bff", acB: "#2f6fd6", acS: "rgba(91,155,255,0.14)", gn: "#34d872", gnS: "rgba(52,216,114,0.14)", rd: "#f26d6d", rdS: "rgba(242,109,109,0.14)", gd: "#f2c14e", gdS: "rgba(242,193,78,0.14)", tx: "#f5f8fc", dm: "#9db0c7", bd: "#35415a" };
 
@@ -2115,7 +2117,7 @@ function CameraShot({ wait, onShot, onClose }) {
   return (
     <div ref={root} data-camera={st} data-camframe={tall ? "tall" : "wide"} data-camside={tall ? dir : 0} onClick={hush} onPointerDown={hush} onTouchStart={hush} onTouchEnd={hush} onMouseDown={hush} style={{
       position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 500, background: "#000", overflow: "hidden", containerType: "size", touchAction: "manipulation", userSelect: "none", WebkitUserSelect: "none",
-      fontFamily: "'Noto Sans JP','Hiragino Kaku Gothic ProN',system-ui,sans-serif",
+      fontFamily: FONT,
     }}>
       <video ref={vid} playsInline muted autoPlay onPlaying={() => setSt(s => (s === "open" ? "on" : s))} onLoadedMetadata={() => placeRef.current()} onResize={() => placeRef.current()} style={{ position: "absolute", maxWidth: "none", objectFit: "cover", visibility: bad ? "hidden" : "visible" }} />
       {bad ? (
@@ -3698,7 +3700,7 @@ function SubApp({ room, demo, onExit }) {
   };
 
   return (
-    <div data-sub style={{ minHeight: window.innerHeight, boxSizing: "border-box", display: "flex", flexDirection: "column", background: t.bg, color: t.tx, fontFamily: "'Noto Sans JP','Hiragino Kaku Gothic ProN',system-ui,sans-serif", padding: "calc(14px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom))" }}>
+    <div data-sub style={{ minHeight: window.innerHeight, boxSizing: "border-box", display: "flex", flexDirection: "column", background: t.bg, color: t.tx, fontFamily: FONT, padding: "calc(14px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom))" }}>
       <div style={{ maxWidth: window.innerWidth > window.innerHeight && window.innerWidth >= 560 && (hasScore || (idle && last)) ? 860 : 440, width: "100%", margin: "0 auto", flex: "1 1 auto", display: "flex", flexDirection: "column" }}>
         {demo && (
           <div data-demo style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, minHeight: 46, padding: "5px 6px 5px 12px", marginBottom: 10, borderRadius: 12, background: t.acS, border: `1px solid ${t.ac}66` }}>
@@ -7278,6 +7280,7 @@ function MahjongApp() {
 
   // Global box-sizing reset
   const globalStyle = `
+body { font-family: ${FONT}; }
 *, *::before, *::after { box-sizing: border-box; }
 button { padding: 8px 12px; }
 input, select { padding: 10px 14px; }
@@ -20082,7 +20085,7 @@ input, select { padding: 10px 14px; }
       {diceShow && <DiceShow key={diceShow.id} a={diceShow.a} b={diceShow.b} turn={diceShow.turn} onHits={(h) => playDiceSound(false, h)} onDone={() => { setDiceShow(null); diceShow.done(); }} />}
       <div style={{
         minHeight: "100vh", background: t.bg, color: t.tx,
-        fontFamily: "'Noto Sans JP','Hiragino Kaku Gothic ProN',system-ui,sans-serif",
+        fontFamily: FONT,
         maxWidth: isLandscape ? Math.min(vp.w - 24, 900) : 440,
         margin: "0 auto", overflowX: "hidden", width: "100%",
         paddingTop: "calc(env(safe-area-inset-top, 0px) + 8px)",
