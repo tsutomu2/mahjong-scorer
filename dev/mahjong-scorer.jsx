@@ -1409,7 +1409,7 @@ const PHOTO_PROMPT = (pc, wait) => `${wait ? "麻雀で、これからリーチ�
 - 筒子は丸の数、索子は棒の数を数えて決める（6・7・8・9 は特に間違えやすい）。萬子は上の漢数字を読む。${pc === 3 ? "\n- 三人麻雀なので、2m〜8m はない。" : ""}
 
 どこに書くか
-- concealed: 横一列に並んだ手牌を、左から順に全部。${wait ? "右端で少し離れている1枚（ツモってきた牌）も、続けて最後に書く。ふつうは13枚か14枚（カンがあればその分少ない）。\n- win: いつも null。" : "\n- win: アガリ牌。手牌の列の右はし（または左はし）に、1枚だけ横向き（まわりの牌から90度回した向き）で置いた牌。手牌の列に横向きの牌が無ければ、手牌から少し離した1枚。concealed にも入れたうえで書く。見当たらなければ null。"}
+- concealed: 横一列に並んだ手牌を、左から順に全部。${wait ? "右端で少し離れている1枚（ツモってきた牌）も、続けて最後に書く。ふつうは13枚か14枚（カンがあればその分少ない）。\n- win: いつも null。" : "\n- win: アガリ牌。手牌の列の左はしに、1枚だけ横向き（まわりの牌から90度回した向き）で置いた牌（右はしに置く人もいる）。手牌の列に横向きの牌が無ければ、手牌から少し離した1枚。concealed にも、見えた順のまま入れたうえで書く。見当たらなければ null。"}
 - melds: 鳴いた組。手牌の列から離して置いた3枚か4枚の組。その中の1枚は横向きのことが多い（${wait ? "" : "この横向きの牌はアガリ牌ではない。反対に、"}手牌の列のはしにある横向きの1枚だけなら、鳴いた組ではない）。type は chi / pon / minkan。両端の2枚が伏せてある4枚の組は ankan。${wait ? "" : "\n- 手牌（アガリ牌も入れて）と鳴いた組を合わせると、ふつう14枚（カン1つにつき1枚多い）。"}
 - 捨て牌、ドラ表示牌（手牌から離れた奥にある表向きの牌や、伏せた牌の山の上で表を向いている牌）、ほかの人の手牌、伏せた牌は書かない。
 
@@ -1420,7 +1420,7 @@ const PHOTO_PROMPT = (pc, wait) => `${wait ? "麻雀で、これからリーチ�
 - 牌が写っていない、または読めないときは concealed を空にして、note に理由を20字以内で書く。
 
 次の形の JSON だけを返してください。
-{"concealed":["2m","3m","4m","0p","東"],"melds":[{"type":"pon","tiles":["白","白","白"]}],"win":"4m","unsure":[3],"note":""}`;
+{"concealed":["4m","2m","3m","0p","東"],"melds":[{"type":"pon","tiles":["白","白","白"]}],"win":"4m","unsure":[3],"note":""}`;
 const PHOTO_RETRY = (prev, wait) => `
 
 前回は次のように読み取りましたが、枚数か形が${wait ? "テンパイ" : "アガリ"}の手になりませんでした。写真をもう一度、左端から1枚ずつ見直してください。読み飛ばし、二重に数えた牌、数の読み違いがないかを確かめます。形を合わせるための推測はせず、見えたとおりに書き直してください。
@@ -1481,8 +1481,9 @@ const parseRead = (d, wait) => {
   let win = null;
   if (w) {
     // アガリ牌が手牌の側に書かれていなければ足す
-    if (list.length === need - 1 && (!list.some(x => x.id === w.id) || handShapeOK([...list.map(x => x.id), w.id], melds))) list.push({ ...w, unsure: false });
-    for (let i = list.length - 1; i >= 0 && list.length >= need; i--) if (list[i].id === w.id) { win = i; break; }
+    if (list.length === need - 1 && (!list.some(x => x.id === w.id) || handShapeOK([...list.map(x => x.id), w.id], melds))) list.unshift({ ...w, unsure: false });
+    // 同じ牌が何枚かあるときは、はしに置いた牌（ふつうは左はし）を選ぶ
+    if (list.length >= need) { const i = list.findIndex(x => x.id === w.id), j = list.map(x => x.id).lastIndexOf(w.id); win = i < 0 ? null : i > 0 && j === list.length - 1 ? j : i; }
   }
   const ids = list.map(x => x.id);
   const good = ids.length === need - 1 ? handWaits(ids, melds).length > 0
@@ -1802,9 +1803,9 @@ function CamExample({ wait, inside, naki, setNaki }) {
   const M = (n) => n - 1, p = (n) => n + 8, z = (n) => n + 17, hand = wait ? [M(2), M(3), M(4), p(3), p(4), p(5), p(6), p(7), p(8), z(3), z(4), z(8), z(8)]
     : naki ? [M(2), M(3), M(4), p(5), p(6), p(7), z(3), z(4), z(8), z(8)] : [M(2), M(3), M(4), p(3), p(4), p(5), p(6), p(7), p(8), z(3), z(4), z(8), z(8)];
   // 牌1枚の幅を1として並べる（高さは1.35。横向きの牌は幅が1.35）
-  const all = hand.map((id, i) => [id, i, 0]); let x = hand.length;
+  const x0 = wait ? 0 : 1.35 + 0.16, all = hand.map((id, i) => [id, x0 + i, 0]); let x = x0 + hand.length;   // アガリ牌は一番左
   if (wait) { all.push([p(1), x + 0.3, 0]); x += 1.3; }
-  else { all.push([z(5), x + 0.12, 1, "win"]); x += 0.12 + 1.35; if (naki) { all.push([33, x + 0.55, 1, "naki"], [33, x + 1.9, 0], [33, x + 2.9, 0]); x += 3.9; } }
+  else { all.push([z(5), 0, 1, "win"]); if (naki) { all.push([33, x + 0.55, 1, "naki"], [33, x + 1.9, 0], [33, x + 2.9, 0]); x += 3.9; } }
   const u = Math.min(30, (w - 22) / x), fs = Math.max(10, Math.min(12.5, u * 0.5)), cap = (t, l, c) => <span key={t} style={{ position: "absolute", left: l * u, top: 1.35 * u + 2, transform: "translateX(-50%)", color: c, fontSize: fs, fontWeight: 800, lineHeight: 1.3, whiteSpace: "nowrap" }}>{t}</span>;
   const win = all.find(a => a[3] === "win"), pon = all.find(a => a[3] === "naki");
   return (
@@ -1818,7 +1819,7 @@ function CamExample({ wait, inside, naki, setNaki }) {
         <span style={{ display: "block", position: "relative", width: x * u, height: 1.35 * u + (wait ? 0 : fs * 1.3 + 2) }}>
           {all.map(([id, l, side], k) => <span key={k} style={{ position: "absolute", left: l * u, top: (side ? 1.35 : 0) * u, width: 36, height: 48.6, transformOrigin: "0 0", transform: `${side ? "rotate(-90deg) " : ""}scale(${u / 36})` }}><Tile label={TILE_PARTS(id)[0]} sub={TILE_PARTS(id)[1]} size={36} /></span>)}
           {win && <span style={{ position: "absolute", left: win[1] * u - 1, top: 0.35 * u - 1, width: 1.35 * u + 2, height: u + 2, boxSizing: "border-box", border: "2px solid #6ff0a0", borderRadius: 3 }} />}
-          {win && cap(naki ? "アガリ牌" : "アガリ牌は横向き", naki ? win[1] + 0.68 : x - Math.max(0.68, (fs * 4) / u), "#6ff0a0")}{pon && cap("鳴いた牌", pon[1] + 1.68, "#fff")}
+          {win && cap(naki ? "アガリ牌" : "アガリ牌は横向き", Math.max(0.68, (fs * (naki ? 2 : 4)) / u), "#6ff0a0")}{pon && cap("鳴いた牌", pon[1] + 1.68, "#fff")}
         </span>
       </button>}
     </div>
@@ -1956,7 +1957,7 @@ function CameraShot({ wait, onShot, onClose }) {
               {st === "shot" && <span style={{ ...cover, background: "rgba(255,255,255,0.75)" }} />}
               {st === "open" && <span role="status" style={{ ...cover, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 15, fontWeight: 800, lineHeight: 1.5, textAlign: "center" }}><span>{phrase(CAM.asking ? "持ち方に合わせて|枠を回すため、|「許可」を押してください" : slow ? "許可を聞かれたら|「許可」を押してください" : "カメラを開いています…")}</span></span>}
             </div>
-            <div data-camnote style={{ ...note, color: "#ffd84d", ...(flat ? { gridArea: "1 / 2", justifySelf: "start", alignSelf: "center" } : { gridRow: 3 }) }}>{phrase(wait ? "手牌を|横1列に並べる" : "手牌を横1列・|アガリ牌は|右はしに横向き")}</div>
+            <div data-camnote style={{ ...note, color: "#ffd84d", ...(flat ? { gridArea: "1 / 2", justifySelf: "start", alignSelf: "center" } : { gridRow: 3 }) }}>{phrase(wait ? "手牌を|横1列に並べる" : "手牌を横1列・|アガリ牌は|一番左に横向き")}</div>
             {ex && !flat && st === "on" && <div style={{ gridRow: 4 }}><CamExample wait={!!wait} naki={exNaki} setNaki={setExNaki} /></div>}
             {!flat && !CAM.asking && <div data-camhint style={{ ...note, gridRow: 5, fontSize: 12, opacity: 0.9 }}>{phrase(auto ? "スマホを横にすると、|枠も横向きになります" : "横に持つときは|「枠を回す」を押してください")}</div>}
           </div>
@@ -2137,7 +2138,7 @@ const PhotoGuide = ({ t, renderTile, w }) => {
     <span style={{ position: "absolute", top: y * u, ...(center ? { left: (x - 60) * u, width: 120 * u, textAlign: "center" } : { left: x * u }), fontSize: fs, fontWeight: 800, lineHeight: 1.3, whiteSpace: "pre", color: c, textShadow: "0 1px 3px rgba(0,0,0,0.9)" }}>{s}</span>
   );
   const hand = naki ? [M(2), M(3), M(4), P(5), P(6), P(7), S(3), S(4), S(8), S(8)] : [M(2), M(3), M(4), P(3), P(4), P(5), P(6), P(7), P(8), S(3), S(4), S(8), S(8)];
-  const x0 = naki ? 25 : 30, y0 = 226, xw = x0 + hand.length * TW + 4, xm = xw + TH + 11;   // アガリ牌は横向きなので、幅は TH
+  const xw = naki ? 24 : 30, y0 = 226, x0 = xw + TH + 5, xm = x0 + hand.length * TW + 11;   // アガリ牌は一番左（横向きなので、幅は TH）→ 手牌 → 鳴いた牌
   const F = { l: 13, t: 156, r: 327, b: naki ? 288 : 272 };   // 撮る範囲
   const corner = (v, h) => <span key={v + h} style={{ position: "absolute", [v]: -2, [h]: -2, width: 20 * u, height: 20 * u, [`border${v === "top" ? "Top" : "Bottom"}`]: "3px solid #fff", [`border${h === "left" ? "Left" : "Right"}`]: "3px solid #fff" }} />;
   return (
@@ -2147,7 +2148,7 @@ const PhotoGuide = ({ t, renderTile, w }) => {
           <button key={l} aria-pressed={naki === v} onClick={() => setNaki(v)} style={{ flex: 1, minWidth: 0, minHeight: 40, padding: "6px 4px", borderRadius: 9, border: `1.5px solid ${naki === v ? t.ac : t.bd}`, background: naki === v ? t.acS : "transparent", color: naki === v ? t.ac : t.dm, fontSize: w < 270 ? 12 : 13, fontWeight: 700, whiteSpace: "nowrap", cursor: "pointer" }}>{l}</button>
         ))}
       </div>
-      <div role="img" aria-label={`麻雀卓に並べた見本。手牌を横1列。アガリ牌は右はしに横向き${naki ? "。鳴いた牌は右はし" : ""}。ドラ表示牌と捨て牌は入れない`}
+      <div role="img" aria-label={`麻雀卓に並べた見本。手牌を横1列。アガリ牌は一番左に横向き${naki ? "。鳴いた牌は右はし" : ""}。ドラ表示牌と捨て牌は入れない`}
         style={{ position: "relative", width: w, height: w, margin: "0 auto", borderRadius: 14 * u, overflow: "hidden", background: `#04543a url(${TABLE_IMG}) center / 100% 100%` }}>
         {/* 撮る範囲の外: 王牌（ドラ表示牌）と捨て牌 */}
         {[0, 1, 2, 3, 4, 5, 6].map(i => (i === 2 ? face(M(4), 40 + i * (TW + 0.6), 38, "wd", { dim: true })
@@ -2159,14 +2160,14 @@ const PhotoGuide = ({ t, renderTile, w }) => {
         </span>
         {text("ドラ表示牌と\n捨て牌は\n入れない", 182, 62, "#dfe7ee")}
         <span style={{ position: "absolute", right: (340 - F.r + 9) * u, top: (F.t + 10) * u, padding: "3px 8px", borderRadius: 7, background: "#fff", color: "#10202c", fontSize: fs, fontWeight: 900, lineHeight: 1.3, whiteSpace: "nowrap" }}>ここを撮る</span>
-        {text(naki ? "手牌を横1列に" : "手牌13枚を横1列に", x0, y0 - 22, "#fff")}
+        {text(naki ? "手牌を横1列に" : "手牌13枚を横1列に", x0 + (hand.length * TW) / 2, y0 - 20, "#fff", true)}
         {hand.map((id, i) => face(id, x0 + i * TW, y0, "h" + i))}
         {text("アガリ牌", xw + TH / 2, y0 - 16, "#6ff0a0", true)}
         {face(S(5), xw, y0 + TH - TW, "w", { side: true, ring: t.gn })}
         {naki && [face(33, xm, y0 + TH - TW, "m0", { side: true }), face(33, xm + TH + 0.6, y0, "m1"), face(33, xm + TH + TW + 0.6, y0, "m2"), <React.Fragment key="ml">{text("鳴いた牌", xm + (TH + TW * 2) / 2, y0 + TH + 7, "#fff", true)}</React.Fragment>]}
       </div>
       <div style={{ fontSize: 13, lineHeight: 1.7, marginTop: 10 }}>
-        {(naki ? ["アガリ牌は右はしに、横向きで置く", "鳴いた牌はその右に、離して置く", "暗カンは、両はしの2枚を伏せる"] : ["アガリ牌は右はしに、横向きで置く"]).concat("撮るときに出る枠に、全部入れる").map(x => <div key={x} style={{ paddingLeft: "1em", textIndent: "-1em" }}>・{x}</div>)}
+        {(naki ? ["アガリ牌は一番左に、横向きで置く", "鳴いた牌は右はしに、離して置く", "暗カンは、両はしの2枚を伏せる"] : ["アガリ牌は一番左に、横向きで置く"]).concat("撮るときに出る枠に、全部入れる").map(x => <div key={x} style={{ paddingLeft: "1em", textIndent: "-1em" }}>・{x}</div>)}
       </div>
       <div style={{ fontSize: 13, lineHeight: 1.7, marginTop: 10, padding: "9px 12px", borderRadius: 10, background: t.sf, border: `1px solid ${t.bd}` }}>
         <div style={{ fontWeight: 800, textWrap: "balance" }}>ドラや海底（ハイテイ）は、撮ったあとに選ぶ</div>

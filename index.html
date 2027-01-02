@@ -2872,7 +2872,7 @@ const PHOTO_PROMPT = (pc, wait) => `${wait ? "麻雀で、これからリーチ�
 - 筒子は丸の数、索子は棒の数を数えて決める（6・7・8・9 は特に間違えやすい）。萬子は上の漢数字を読む。${pc === 3 ? "\n- 三人麻雀なので、2m〜8m はない。" : ""}
 
 どこに書くか
-- concealed: 横一列に並んだ手牌を、左から順に全部。${wait ? "右端で少し離れている1枚（ツモってきた牌）も、続けて最後に書く。ふつうは13枚か14枚（カンがあればその分少ない）。\n- win: いつも null。" : "\n- win: アガリ牌。手牌の列の右はし（または左はし）に、1枚だけ横向き（まわりの牌から90度回した向き）で置いた牌。手牌の列に横向きの牌が無ければ、手牌から少し離した1枚。concealed にも入れたうえで書く。見当たらなければ null。"}
+- concealed: 横一列に並んだ手牌を、左から順に全部。${wait ? "右端で少し離れている1枚（ツモってきた牌）も、続けて最後に書く。ふつうは13枚か14枚（カンがあればその分少ない）。\n- win: いつも null。" : "\n- win: アガリ牌。手牌の列の左はしに、1枚だけ横向き（まわりの牌から90度回した向き）で置いた牌（右はしに置く人もいる）。手牌の列に横向きの牌が無ければ、手牌から少し離した1枚。concealed にも、見えた順のまま入れたうえで書く。見当たらなければ null。"}
 - melds: 鳴いた組。手牌の列から離して置いた3枚か4枚の組。その中の1枚は横向きのことが多い（${wait ? "" : "この横向きの牌はアガリ牌ではない。反対に、"}手牌の列のはしにある横向きの1枚だけなら、鳴いた組ではない）。type は chi / pon / minkan。両端の2枚が伏せてある4枚の組は ankan。${wait ? "" : "\n- 手牌（アガリ牌も入れて）と鳴いた組を合わせると、ふつう14枚（カン1つにつき1枚多い）。"}
 - 捨て牌、ドラ表示牌（手牌から離れた奥にある表向きの牌や、伏せた牌の山の上で表を向いている牌）、ほかの人の手牌、伏せた牌は書かない。
 
@@ -2883,7 +2883,7 @@ const PHOTO_PROMPT = (pc, wait) => `${wait ? "麻雀で、これからリーチ�
 - 牌が写っていない、または読めないときは concealed を空にして、note に理由を20字以内で書く。
 
 次の形の JSON だけを返してください。
-{"concealed":["2m","3m","4m","0p","東"],"melds":[{"type":"pon","tiles":["白","白","白"]}],"win":"4m","unsure":[3],"note":""}`;
+{"concealed":["4m","2m","3m","0p","東"],"melds":[{"type":"pon","tiles":["白","白","白"]}],"win":"4m","unsure":[3],"note":""}`;
 const PHOTO_RETRY = (prev, wait) => `
 
 前回は次のように読み取りましたが、枚数か形が${wait ? "テンパイ" : "アガリ"}の手になりませんでした。写真をもう一度、左端から1枚ずつ見直してください。読み飛ばし、二重に数えた牌、数の読み違いがないかを確かめます。形を合わせるための推測はせず、見えたとおりに書き直してください。
@@ -3014,13 +3014,14 @@ const parseRead = (d, wait) => {
     w = d && d.win && !wait ? tileFromCode(d.win) : null;
   let win = null;
   if (w) {
-    if (list.length === need - 1 && (!list.some(x => x.id === w.id) || handShapeOK([...list.map(x => x.id), w.id], melds))) list.push({
+    if (list.length === need - 1 && (!list.some(x => x.id === w.id) || handShapeOK([...list.map(x => x.id), w.id], melds))) list.unshift({
       ...w,
       unsure: false
     });
-    for (let i = list.length - 1; i >= 0 && list.length >= need; i--) if (list[i].id === w.id) {
-      win = i;
-      break;
+    if (list.length >= need) {
+      const i = list.findIndex(x => x.id === w.id),
+        j = list.map(x => x.id).lastIndexOf(w.id);
+      win = i < 0 ? null : i > 0 && j === list.length - 1 ? j : i;
     }
   }
   const ids = list.map(x => x.id);
@@ -3866,14 +3867,14 @@ function CamExample({
     p = n => n + 8,
     z = n => n + 17,
     hand = wait ? [M(2), M(3), M(4), p(3), p(4), p(5), p(6), p(7), p(8), z(3), z(4), z(8), z(8)] : naki ? [M(2), M(3), M(4), p(5), p(6), p(7), z(3), z(4), z(8), z(8)] : [M(2), M(3), M(4), p(3), p(4), p(5), p(6), p(7), p(8), z(3), z(4), z(8), z(8)];
-  const all = hand.map((id, i) => [id, i, 0]);
-  let x = hand.length;
+  const x0 = wait ? 0 : 1.35 + 0.16,
+    all = hand.map((id, i) => [id, x0 + i, 0]);
+  let x = x0 + hand.length;
   if (wait) {
     all.push([p(1), x + 0.3, 0]);
     x += 1.3;
   } else {
-    all.push([z(5), x + 0.12, 1, "win"]);
-    x += 0.12 + 1.35;
+    all.push([z(5), 0, 1, "win"]);
     if (naki) {
       all.push([33, x + 0.55, 1, "naki"], [33, x + 1.9, 0], [33, x + 2.9, 0]);
       x += 3.9;
@@ -3980,7 +3981,7 @@ function CamExample({
       border: "2px solid #6ff0a0",
       borderRadius: 3
     }
-  }), win && cap(naki ? "アガリ牌" : "アガリ牌は横向き", naki ? win[1] + 0.68 : x - Math.max(0.68, fs * 4 / u), "#6ff0a0"), pon && cap("鳴いた牌", pon[1] + 1.68, "#fff"))));
+  }), win && cap(naki ? "アガリ牌" : "アガリ牌は横向き", Math.max(0.68, fs * (naki ? 2 : 4) / u), "#6ff0a0"), pon && cap("鳴いた牌", pon[1] + 1.68, "#fff"))));
 }
 function CameraShot({
   wait,
@@ -4527,7 +4528,7 @@ function CameraShot({
         gridRow: 3
       })
     }
-  }, phrase(wait ? "手牌を|横1列に並べる" : "手牌を横1列・|アガリ牌は|右はしに横向き")), ex && !flat && st === "on" && React.createElement("div", {
+  }, phrase(wait ? "手牌を|横1列に並べる" : "手牌を横1列・|アガリ牌は|一番左に横向き")), ex && !flat && st === "on" && React.createElement("div", {
     style: {
       gridRow: 4
     }
@@ -5229,10 +5230,10 @@ const PhotoGuide = ({
     }
   }, s);
   const hand = naki ? [M(2), M(3), M(4), P(5), P(6), P(7), S(3), S(4), S(8), S(8)] : [M(2), M(3), M(4), P(3), P(4), P(5), P(6), P(7), P(8), S(3), S(4), S(8), S(8)];
-  const x0 = naki ? 25 : 30,
+  const xw = naki ? 24 : 30,
     y0 = 226,
-    xw = x0 + hand.length * TW + 4,
-    xm = xw + TH + 11;
+    x0 = xw + TH + 5,
+    xm = x0 + hand.length * TW + 11;
   const F = {
     l: 13,
     t: 156,
@@ -5282,7 +5283,7 @@ const PhotoGuide = ({
     }
   }, l))), React.createElement("div", {
     role: "img",
-    "aria-label": `麻雀卓に並べた見本。手牌を横1列。アガリ牌は右はしに横向き${naki ? "。鳴いた牌は右はし" : ""}。ドラ表示牌と捨て牌は入れない`,
+    "aria-label": `麻雀卓に並べた見本。手牌を横1列。アガリ牌は一番左に横向き${naki ? "。鳴いた牌は右はし" : ""}。ドラ表示牌と捨て牌は入れない`,
     style: {
       position: "relative",
       width: w,
@@ -5333,7 +5334,7 @@ const PhotoGuide = ({
       lineHeight: 1.3,
       whiteSpace: "nowrap"
     }
-  }, "ここを撮る"), text(naki ? "手牌を横1列に" : "手牌13枚を横1列に", x0, y0 - 22, "#fff"), hand.map((id, i) => face(id, x0 + i * TW, y0, "h" + i)), text("アガリ牌", xw + TH / 2, y0 - 16, "#6ff0a0", true), face(S(5), xw, y0 + TH - TW, "w", {
+  }, "ここを撮る"), text(naki ? "手牌を横1列に" : "手牌13枚を横1列に", x0 + hand.length * TW / 2, y0 - 20, "#fff", true), hand.map((id, i) => face(id, x0 + i * TW, y0, "h" + i)), text("アガリ牌", xw + TH / 2, y0 - 16, "#6ff0a0", true), face(S(5), xw, y0 + TH - TW, "w", {
     side: true,
     ring: t.gn
   }), naki && [face(33, xm, y0 + TH - TW, "m0", {
@@ -5346,7 +5347,7 @@ const PhotoGuide = ({
       lineHeight: 1.7,
       marginTop: 10
     }
-  }, (naki ? ["アガリ牌は右はしに、横向きで置く", "鳴いた牌はその右に、離して置く", "暗カンは、両はしの2枚を伏せる"] : ["アガリ牌は右はしに、横向きで置く"]).concat("撮るときに出る枠に、全部入れる").map(x => React.createElement("div", {
+  }, (naki ? ["アガリ牌は一番左に、横向きで置く", "鳴いた牌は右はしに、離して置く", "暗カンは、両はしの2枚を伏せる"] : ["アガリ牌は一番左に、横向きで置く"]).concat("撮るときに出る枠に、全部入れる").map(x => React.createElement("div", {
     key: x,
     style: {
       paddingLeft: "1em",
