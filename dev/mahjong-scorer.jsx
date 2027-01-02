@@ -1606,6 +1606,36 @@ const trimTiles = (c, max) => {
   o.getContext("2d").drawImage(c, a.x, a.y, a.w, a.h, 0, 0, o.width, o.height); c.width = c.height = 0;              // 大きいほうは、すぐ手放す
   return o;
 };
+// 並べ方の例（見せるだけで、写真には入らない）。横に持つときは枠の中の上のほう（撮る牌は真ん中に来る）、縦のときは枠の下に出す。
+// 押すと、鳴いていないとき⇄鳴いたとき。wait=リーチの待ちを調べるとき（アガリ牌はまだ無い） / inside=枠の中
+function CamExample({ wait, inside, naki, setNaki }) {
+  const box = React.useRef(null), [[w, tight], setW] = useState([0, false]);
+  React.useLayoutEffect(() => { const e = box.current, f = () => setW(v => { const a = e.clientWidth, b = inside && e.parentElement.clientHeight < 175; return v[0] === a && v[1] === b ? v : [a, b]; }); f(); return onSize(e, f); }, [inside]);   // tight=枠が低いので、見出しを省く
+  const M = (n) => n - 1, p = (n) => n + 8, z = (n) => n + 17, hand = wait ? [M(2), M(3), M(4), p(3), p(4), p(5), p(6), p(7), p(8), z(3), z(4), z(8), z(8)]
+    : naki ? [M(2), M(3), M(4), p(5), p(6), p(7), z(3), z(4), z(8), z(8)] : [M(2), M(3), M(4), p(3), p(4), p(5), p(6), p(7), p(8), z(3), z(4), z(8), z(8)];
+  // 牌1枚の幅を1として並べる（高さは1.35。横向きの牌は幅が1.35）
+  const all = hand.map((id, i) => [id, i, 0]); let x = hand.length;
+  if (wait) { all.push([p(1), x + 0.3, 0]); x += 1.3; }
+  else { all.push([z(5), x + 0.12, 1, "win"]); x += 0.12 + 1.35; if (naki) { all.push([33, x + 0.55, 1, "naki"], [33, x + 1.9, 0], [33, x + 2.9, 0]); x += 3.9; } }
+  const u = Math.min(30, (w - 22) / x), fs = Math.max(10, Math.min(12.5, u * 0.5)), cap = (t, l, c) => <span key={t} style={{ position: "absolute", left: l * u, top: 1.35 * u + 2, transform: "translateX(-50%)", color: c, fontSize: fs, fontWeight: 800, lineHeight: 1.3, whiteSpace: "nowrap" }}>{t}</span>;
+  const win = all.find(a => a[3] === "win"), pon = all.find(a => a[3] === "naki");
+  return (
+    <div ref={box} style={{ ...(inside ? { position: "absolute", left: 0, right: 0, top: 0 } : { position: "relative", zIndex: 1, width: "100%" }), display: "flex", justifyContent: "center", pointerEvents: "none" }}>
+      {w > 0 && <button type="button" data-camex={wait ? "wait" : naki ? "naki" : "menzen"} disabled={wait} aria-label={wait ? "並べ方の例。手牌を横1列に" : `並べ方の例（${naki ? "鳴いたとき" : "鳴いていないとき"}）。押すと切り替わります`} onClick={() => setNaki(v => !v)} style={{
+        pointerEvents: wait ? "none" : "auto", margin: 0, padding: "3px 11px 4px", border: "none", borderRadius: inside ? "0 0 10px 10px" : 10, background: "rgba(8,14,20,0.62)", color: "#fff", fontFamily: "inherit", cursor: "pointer", textAlign: "left",
+      }}>
+        {!tight && <span style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: fs, fontWeight: 800, lineHeight: 1.35, marginBottom: 2, whiteSpace: "nowrap" }}>
+          <span>並べ方の例{wait ? "" : naki ? "（鳴いたとき）" : "（鳴いていないとき）"}</span>{!wait && <span style={{ color: "#8ec5ff" }}>⇄ {naki ? "鳴いていないとき" : "鳴いたとき"}</span>}
+        </span>}
+        <span style={{ display: "block", position: "relative", width: x * u, height: 1.35 * u + (wait ? 0 : fs * 1.3 + 2) }}>
+          {all.map(([id, l, side], k) => <span key={k} style={{ position: "absolute", left: l * u, top: (side ? 1.35 : 0) * u, width: 36, height: 48.6, transformOrigin: "0 0", transform: `${side ? "rotate(-90deg) " : ""}scale(${u / 36})` }}><Tile label={TILE_PARTS(id)[0]} sub={TILE_PARTS(id)[1]} size={36} /></span>)}
+          {win && <span style={{ position: "absolute", left: win[1] * u - 1, top: 0.35 * u - 1, width: 1.35 * u + 2, height: u + 2, boxSizing: "border-box", border: "2px solid #6ff0a0", borderRadius: 3 }} />}
+          {win && cap(naki ? "アガリ牌" : "アガリ牌は横向き", naki ? win[1] + 0.68 : x - Math.max(0.68, (fs * 4) / u), "#6ff0a0")}{pon && cap("鳴いた牌", pon[1] + 1.68, "#fff")}
+        </span>
+      </button>}
+    </div>
+  );
+}
 function CameraShot({ wait, onShot, onClose }) {
   const root = React.useRef(null), vid = React.useRef(null), frame = React.useRef(null), nat = React.useRef(null);
   const live = React.useRef({ s: null, n: 0, busy: false, dead: false, tilt: false, side: null, cand: null, wait: 0, turns: false, hand: false });
@@ -1616,6 +1646,7 @@ function CameraShot({ wait, onShot, onClose }) {
   const [side, setSide] = useState(() => (camLoad("mj_cam_wide") === "0" ? 1 : 0)), [auto, setAuto] = useState(() => camLoad("mj_cam_tilt") === "free");
   // レンズ。0.5=近くから広く / 1=離れて / null=切り替えられない端末
   const [lens, setLens] = useState(null);
+  const [ex, setEx] = useState(() => camLoad("mj_cam_ex") !== "0"), [exNaki, setExNaki] = useState(false);   // 並べ方の例を出すか / 鳴いたときの例か
   const [, redraw] = useState(0);
   const stopAll = (s) => s.getTracks().forEach(x => x.stop());
   const stop = () => { const L = live.current; L.n++; L.busy = false; if (L.s) { stopAll(L.s); L.s = null; } if (vid.current) vid.current.srcObject = null; };
@@ -1733,17 +1764,20 @@ function CameraShot({ wait, onShot, onClose }) {
             <div data-camnote style={{ ...note, ...(flat ? { gridArea: "1 / 1", justifySelf: "end", alignSelf: "center" } : { gridRow: 1 }) }}>{phrase("枠いっぱいに写るまで|近づけてください")}</div>
             <div ref={frame} data-frame style={{ position: "relative", boxSizing: "border-box", width: "100%", ...(flat ? { gridArea: "2 / 1 / 3 / 3", aspectRatio: "3 / 1", minHeight: 0, maxHeight: "100%", alignSelf: "center" } : { gridRow: 2, aspectRatio: "2.5 / 1" }), border: "2px solid rgba(255,255,255,0.95)", borderRadius: 4, boxShadow: "0 0 0 2000px rgba(0,0,0,0.55)" }}>
               {["top", "bottom"].flatMap(v => ["left", "right"].map(h => corner(v, h)))}
+              {ex && flat && st === "on" && <CamExample wait={!!wait} inside naki={exNaki} setNaki={setExNaki} />}
               {st === "shot" && <span style={{ ...cover, background: "rgba(255,255,255,0.75)" }} />}
               {st === "open" && <span role="status" style={{ ...cover, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 15, fontWeight: 800, lineHeight: 1.5, textAlign: "center" }}><span>{phrase(CAM.asking ? "持ち方に合わせて|枠を回すため、|「許可」を押してください" : slow ? "許可を聞かれたら|「許可」を押してください" : "カメラを開いています…")}</span></span>}
             </div>
             <div data-camnote style={{ ...note, color: "#ffd84d", ...(flat ? { gridArea: "1 / 2", justifySelf: "start", alignSelf: "center" } : { gridRow: 3 }) }}>{phrase(wait ? "手牌を|横1列に並べる" : "手牌を横1列・|アガリ牌は|右はしに横向き")}</div>
-            {!flat && !CAM.asking && <div data-camhint style={{ ...note, gridRow: 4, fontSize: 12, opacity: 0.9 }}>{phrase(auto ? "スマホを横にすると、|枠も横向きになります" : "横に持つときは|「枠を回す」を押してください")}</div>}
+            {ex && !flat && st === "on" && <div style={{ gridRow: 4 }}><CamExample wait={!!wait} naki={exNaki} setNaki={setExNaki} /></div>}
+            {!flat && !CAM.asking && <div data-camhint style={{ ...note, gridRow: 5, fontSize: 12, opacity: 0.9 }}>{phrase(auto ? "スマホを横にすると、|枠も横向きになります" : "横に持つときは|「枠を回す」を押してください")}</div>}
           </div>
           {/* ボタン。縦は2段、横は枠の下に1列（撮るボタンは、右手の親指が届く右はし） */}
-          <div data-cambar style={{ position: "relative", zIndex: 1, flexShrink: 0, display: "grid", alignItems: "center", ...(flat ? { gridTemplateAreas: '"close native lens turn shot"', gridTemplateColumns: "auto auto minmax(0, 1fr) auto auto", columnGap: 10 } : { gridTemplateAreas: '". lens turn" "close shot native"', gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)", rowGap: 14, padding: "0 10px" }) }}>
+          <div data-cambar style={{ position: "relative", zIndex: 1, flexShrink: 0, display: "grid", alignItems: "center", ...(flat ? { gridTemplateAreas: '"close native ex lens turn shot"', gridTemplateColumns: "auto auto auto minmax(0, 1fr) auto auto", columnGap: small ? 6 : 10 } : { gridTemplateAreas: '"ex lens turn" "close shot native"', gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)", rowGap: 14, padding: "0 10px" }) }}>
             <button onClick={onClose} style={{ ...sq("close"), justifySelf: "start" }}>やめる</button>
             <button data-shutter aria-label="撮る" disabled={st !== "on"} onClick={shoot} style={{ gridArea: "shot", justifySelf: "center", width: sh, height: sh, padding: 0, borderRadius: "50%", border: "5px solid rgba(255,255,255,0.55)", background: "#fff", backgroundClip: "padding-box", cursor: "pointer", opacity: st === "on" ? 1 : 0.35 }} />
             {native({ ...sq("native"), justifySelf: "end", fontSize: 12 }, <span>いつもの<br />カメラ</span>)}
+            <button data-camextoggle aria-pressed={ex} aria-label={ex ? "並べ方の例を消す" : "並べ方の例を出す"} onClick={() => { camSave("mj_cam_ex", ex ? "0" : ""); setEx(!ex); }} style={{ ...sq("ex"), justifySelf: "start", ...(ex ? { borderColor: "#eab308", color: "#ffd84d" } : {}) }}><span>例を<br />{ex ? "消す" : "出す"}</span></button>
             {lens !== null && (
               <div data-camlens={lens} role="group" aria-label="レンズ" style={{ gridArea: "lens", justifySelf: "center", display: "flex", gap: 6, padding: small ? 3 : 5, borderRadius: 999, background: "rgba(0,0,0,0.55)", border: "1px solid rgba(255,255,255,0.35)" }}>
                 {[[0.5, "0.5×", "近く"], [1, "1×", "離れて"]].map(([v, a, b]) => (
@@ -14852,21 +14886,21 @@ input, select { padding: 10px 14px; }
             <>
               {head("この対局")}
               {!byHand && idle && item("🀄", "アガリ入力",
-                "2人同時のロンや、写真を使えないときに、手で入れます",
+                phrase("2人同時のロンや、|写真を使えないときに、|手で入れます"),
                 () => { close(); setTmDrawMode(false); openHandWinRef.current(); })}
               {!byPhoto && idle && item("🔍", "リーチの待ちを調べる",
-                "手牌の写真か、並べた牌から、待ち牌と点数を出します",
+                phrase("手牌の写真か、|並べた牌から、|待ち牌と点数を出します"),
                 () => { close(); setPhotoUI({ mode: "wait", file: null }); })}
               {item("✏️", "局の修正",
                 canFix ? "終わった局を選んで入力し直します" : "まだ終わった局がありません",
                 () => { close(); setEditingRoundIdx(null); setShowRoundEdit(true); },
                 !canFix)}
               {item("📋", "ルールの確認・変更",
-                "この対局のルールを確認して、その場で変えられます",
+                phrase("この対局のルールを|確認して、|その場で変えられます"),
                 () => { close(); setShowRuleCheck(true); })}
               {/* 誤ロンなどは「アガリ入力」から探されることが多いので、ここにも入口を置く */}
               {idle && item("⚠️", "チョンボ",
-                "誤ロン・誤ツモなどの罰符を入れます（局はやり直し）",
+                phrase("誤ロン・誤ツモなどの|罰符を入れます|（局はやり直し）"),
                 () => { close(); setTmWinStep(null); setTmDrawMode(false); openChombo(); })}
               {head("アプリの設定")}
               <div style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: 7 }}>
@@ -18885,9 +18919,9 @@ input, select { padding: 10px 14px; }
               <div key={idx} style={{ padding: "6px 0", borderBottom: `1px solid ${t.bd}33`, fontSize: 12, display: "flex", flexWrap: "wrap", justifyContent: "space-between" }}>
                 <span style={{ color: t.dm }}>{r.wind}{r.dealer + 1}局{r.honba > 0 ? ` ${r.honba}本場` : ""}</span>
                 {r.chombo ? (
-                  <span style={{ color: t.rd, fontWeight: 700 }}>チョンボ {historyDetail.players[r.offender]}{r.noPay ? "（記録のみ）" : ""}</span>
+                  <span style={{ color: t.rd, fontWeight: 700, marginLeft: "auto" }}>チョンボ {historyDetail.players[r.offender]}{r.noPay ? "（記録のみ）" : ""}</span>
                 ) : r.draw ? (
-                  <span style={{ color: t.dm }}>
+                  <span style={{ color: t.dm, marginLeft: "auto" }}>
                     流局
                     {r.tenpai && r.tenpai.some(Boolean) && (
                       <span style={{ marginLeft: 4, color: t.gn }}>
@@ -18896,7 +18930,7 @@ input, select { padding: 10px 14px; }
                     )}
                   </span>
                 ) : (
-                  <span>
+                  <span style={{ marginLeft: "auto" }}>
                     <span style={{ color: t.ac, fontWeight: 600 }}>{historyDetail.players[r.winner]}</span>
                     {" "}<span style={{ color: t.dm }}>{r.han >= 13 ? getLimitName(r.han) : r.fu ? `${r.han}翻${r.fu}符` : `${r.han}翻`}</span>
                     {" "}<span style={{ fontWeight: 700 }}>{r.score?.toLocaleString()}</span>

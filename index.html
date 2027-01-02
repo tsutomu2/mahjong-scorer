@@ -3185,6 +3185,144 @@ const trimTiles = (c, max) => {
   c.width = c.height = 0;
   return o;
 };
+function CamExample({
+  wait,
+  inside,
+  naki,
+  setNaki
+}) {
+  const box = React.useRef(null),
+    [[w, tight], setW] = useState([0, false]);
+  React.useLayoutEffect(() => {
+    const e = box.current,
+      f = () => setW(v => {
+        const a = e.clientWidth,
+          b = inside && e.parentElement.clientHeight < 175;
+        return v[0] === a && v[1] === b ? v : [a, b];
+      });
+    f();
+    return onSize(e, f);
+  }, [inside]);
+  const M = n => n - 1,
+    p = n => n + 8,
+    z = n => n + 17,
+    hand = wait ? [M(2), M(3), M(4), p(3), p(4), p(5), p(6), p(7), p(8), z(3), z(4), z(8), z(8)] : naki ? [M(2), M(3), M(4), p(5), p(6), p(7), z(3), z(4), z(8), z(8)] : [M(2), M(3), M(4), p(3), p(4), p(5), p(6), p(7), p(8), z(3), z(4), z(8), z(8)];
+  const all = hand.map((id, i) => [id, i, 0]);
+  let x = hand.length;
+  if (wait) {
+    all.push([p(1), x + 0.3, 0]);
+    x += 1.3;
+  } else {
+    all.push([z(5), x + 0.12, 1, "win"]);
+    x += 0.12 + 1.35;
+    if (naki) {
+      all.push([33, x + 0.55, 1, "naki"], [33, x + 1.9, 0], [33, x + 2.9, 0]);
+      x += 3.9;
+    }
+  }
+  const u = Math.min(30, (w - 22) / x),
+    fs = Math.max(10, Math.min(12.5, u * 0.5)),
+    cap = (t, l, c) => React.createElement("span", {
+      key: t,
+      style: {
+        position: "absolute",
+        left: l * u,
+        top: 1.35 * u + 2,
+        transform: "translateX(-50%)",
+        color: c,
+        fontSize: fs,
+        fontWeight: 800,
+        lineHeight: 1.3,
+        whiteSpace: "nowrap"
+      }
+    }, t);
+  const win = all.find(a => a[3] === "win"),
+    pon = all.find(a => a[3] === "naki");
+  return React.createElement("div", {
+    ref: box,
+    style: {
+      ...(inside ? {
+        position: "absolute",
+        left: 0,
+        right: 0,
+        top: 0
+      } : {
+        position: "relative",
+        zIndex: 1,
+        width: "100%"
+      }),
+      display: "flex",
+      justifyContent: "center",
+      pointerEvents: "none"
+    }
+  }, w > 0 && React.createElement("button", {
+    type: "button",
+    "data-camex": wait ? "wait" : naki ? "naki" : "menzen",
+    disabled: wait,
+    "aria-label": wait ? "並べ方の例。手牌を横1列に" : `並べ方の例（${naki ? "鳴いたとき" : "鳴いていないとき"}）。押すと切り替わります`,
+    onClick: () => setNaki(v => !v),
+    style: {
+      pointerEvents: wait ? "none" : "auto",
+      margin: 0,
+      padding: "3px 11px 4px",
+      border: "none",
+      borderRadius: inside ? "0 0 10px 10px" : 10,
+      background: "rgba(8,14,20,0.62)",
+      color: "#fff",
+      fontFamily: "inherit",
+      cursor: "pointer",
+      textAlign: "left"
+    }
+  }, !tight && React.createElement("span", {
+    style: {
+      display: "flex",
+      justifyContent: "space-between",
+      gap: 10,
+      fontSize: fs,
+      fontWeight: 800,
+      lineHeight: 1.35,
+      marginBottom: 2,
+      whiteSpace: "nowrap"
+    }
+  }, React.createElement("span", null, "並べ方の例", wait ? "" : naki ? "（鳴いたとき）" : "（鳴いていないとき）"), !wait && React.createElement("span", {
+    style: {
+      color: "#8ec5ff"
+    }
+  }, "⇄ ", naki ? "鳴いていないとき" : "鳴いたとき")), React.createElement("span", {
+    style: {
+      display: "block",
+      position: "relative",
+      width: x * u,
+      height: 1.35 * u + (wait ? 0 : fs * 1.3 + 2)
+    }
+  }, all.map(([id, l, side], k) => React.createElement("span", {
+    key: k,
+    style: {
+      position: "absolute",
+      left: l * u,
+      top: (side ? 1.35 : 0) * u,
+      width: 36,
+      height: 48.6,
+      transformOrigin: "0 0",
+      transform: `${side ? "rotate(-90deg) " : ""}scale(${u / 36})`
+    }
+  }, React.createElement(Tile, {
+    label: TILE_PARTS(id)[0],
+    sub: TILE_PARTS(id)[1],
+    size: 36
+  }))), win && React.createElement("span", {
+    style: {
+      position: "absolute",
+      left: win[1] * u - 1,
+      top: 0.35 * u - 1,
+      width: 1.35 * u + 2,
+      height: u + 2,
+      boxSizing: "border-box",
+      border: "2px solid #6ff0a0",
+      borderRadius: 3
+    }
+  }), win && cap(naki ? "アガリ牌" : "アガリ牌は横向き", naki ? win[1] + 0.68 : x - Math.max(0.68, fs * 4 / u), "#6ff0a0"), pon && cap("鳴いた牌", pon[1] + 1.68, "#fff"))));
+}
 function CameraShot({
   wait,
   onShot,
@@ -3211,6 +3349,8 @@ function CameraShot({
   const [side, setSide] = useState(() => camLoad("mj_cam_wide") === "0" ? 1 : 0),
     [auto, setAuto] = useState(() => camLoad("mj_cam_tilt") === "free");
   const [lens, setLens] = useState(null);
+  const [ex, setEx] = useState(() => camLoad("mj_cam_ex") !== "0"),
+    [exNaki, setExNaki] = useState(false);
   const [, redraw] = useState(0);
   const stopAll = s => s.getTracks().forEach(x => x.stop());
   const stop = () => {
@@ -3692,7 +3832,12 @@ function CameraShot({
       borderRadius: 4,
       boxShadow: "0 0 0 2000px rgba(0,0,0,0.55)"
     }
-  }, ["top", "bottom"].flatMap(v => ["left", "right"].map(h => corner(v, h))), st === "shot" && React.createElement("span", {
+  }, ["top", "bottom"].flatMap(v => ["left", "right"].map(h => corner(v, h))), ex && flat && st === "on" && React.createElement(CamExample, {
+    wait: !!wait,
+    inside: true,
+    naki: exNaki,
+    setNaki: setExNaki
+  }), st === "shot" && React.createElement("span", {
     style: {
       ...cover,
       background: "rgba(255,255,255,0.75)"
@@ -3723,11 +3868,19 @@ function CameraShot({
         gridRow: 3
       })
     }
-  }, phrase(wait ? "手牌を|横1列に並べる" : "手牌を横1列・|アガリ牌は|右はしに横向き")), !flat && !CAM.asking && React.createElement("div", {
+  }, phrase(wait ? "手牌を|横1列に並べる" : "手牌を横1列・|アガリ牌は|右はしに横向き")), ex && !flat && st === "on" && React.createElement("div", {
+    style: {
+      gridRow: 4
+    }
+  }, React.createElement(CamExample, {
+    wait: !!wait,
+    naki: exNaki,
+    setNaki: setExNaki
+  })), !flat && !CAM.asking && React.createElement("div", {
     "data-camhint": true,
     style: {
       ...note,
-      gridRow: 4,
+      gridRow: 5,
       fontSize: 12,
       opacity: 0.9
     }
@@ -3740,11 +3893,11 @@ function CameraShot({
       display: "grid",
       alignItems: "center",
       ...(flat ? {
-        gridTemplateAreas: '"close native lens turn shot"',
-        gridTemplateColumns: "auto auto minmax(0, 1fr) auto auto",
-        columnGap: 10
+        gridTemplateAreas: '"close native ex lens turn shot"',
+        gridTemplateColumns: "auto auto auto minmax(0, 1fr) auto auto",
+        columnGap: small ? 6 : 10
       } : {
-        gridTemplateAreas: '". lens turn" "close shot native"',
+        gridTemplateAreas: '"ex lens turn" "close shot native"',
         gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)",
         rowGap: 14,
         padding: "0 10px"
@@ -3778,7 +3931,23 @@ function CameraShot({
     ...sq("native"),
     justifySelf: "end",
     fontSize: 12
-  }, React.createElement("span", null, "いつもの", React.createElement("br", null), "カメラ")), lens !== null && React.createElement("div", {
+  }, React.createElement("span", null, "いつもの", React.createElement("br", null), "カメラ")), React.createElement("button", {
+    "data-camextoggle": true,
+    "aria-pressed": ex,
+    "aria-label": ex ? "並べ方の例を消す" : "並べ方の例を出す",
+    onClick: () => {
+      camSave("mj_cam_ex", ex ? "0" : "");
+      setEx(!ex);
+    },
+    style: {
+      ...sq("ex"),
+      justifySelf: "start",
+      ...(ex ? {
+        borderColor: "#eab308",
+        color: "#ffd84d"
+      } : {})
+    }
+  }, React.createElement("span", null, "例を", React.createElement("br", null), ex ? "消す" : "出す")), lens !== null && React.createElement("div", {
     "data-camlens": lens,
     role: "group",
     "aria-label": "レンズ",
@@ -30368,11 +30537,11 @@ input, select { padding: 10px 14px; }
         marginBottom: 0
       },
       onClick: () => setTmMenu("top")
-    }, "← 戻る")) : React.createElement(React.Fragment, null, head("この対局"), !byHand && idle && item("🀄", "アガリ入力", "2人同時のロンや、写真を使えないときに、手で入れます", () => {
+    }, "← 戻る")) : React.createElement(React.Fragment, null, head("この対局"), !byHand && idle && item("🀄", "アガリ入力", phrase("2人同時のロンや、|写真を使えないときに、|手で入れます"), () => {
       close();
       setTmDrawMode(false);
       openHandWinRef.current();
-    }), !byPhoto && idle && item("🔍", "リーチの待ちを調べる", "手牌の写真か、並べた牌から、待ち牌と点数を出します", () => {
+    }), !byPhoto && idle && item("🔍", "リーチの待ちを調べる", phrase("手牌の写真か、|並べた牌から、|待ち牌と点数を出します"), () => {
       close();
       setPhotoUI({
         mode: "wait",
@@ -30382,10 +30551,10 @@ input, select { padding: 10px 14px; }
       close();
       setEditingRoundIdx(null);
       setShowRoundEdit(true);
-    }, !canFix), item("📋", "ルールの確認・変更", "この対局のルールを確認して、その場で変えられます", () => {
+    }, !canFix), item("📋", "ルールの確認・変更", phrase("この対局のルールを|確認して、|その場で変えられます"), () => {
       close();
       setShowRuleCheck(true);
-    }), idle && item("⚠️", "チョンボ", "誤ロン・誤ツモなどの罰符を入れます（局はやり直し）", () => {
+    }), idle && item("⚠️", "チョンボ", phrase("誤ロン・誤ツモなどの|罰符を入れます|（局はやり直し）"), () => {
       close();
       setTmWinStep(null);
       setTmDrawMode(false);
@@ -38069,18 +38238,24 @@ input, select { padding: 10px 14px; }
   }, r.wind, r.dealer + 1, "局", r.honba > 0 ? ` ${r.honba}本場` : ""), r.chombo ? React.createElement("span", {
     style: {
       color: t.rd,
-      fontWeight: 700
+      fontWeight: 700,
+      marginLeft: "auto"
     }
   }, "チョンボ ", historyDetail.players[r.offender], r.noPay ? "（記録のみ）" : "") : r.draw ? React.createElement("span", {
     style: {
-      color: t.dm
+      color: t.dm,
+      marginLeft: "auto"
     }
   }, "流局", r.tenpai && r.tenpai.some(Boolean) && React.createElement("span", {
     style: {
       marginLeft: 4,
       color: t.gn
     }
-  }, "（テンパイ: ", r.tenpai.map((tp, i) => tp ? historyDetail.players[i] : null).filter(Boolean).join("・"), "）")) : React.createElement("span", null, React.createElement("span", {
+  }, "（テンパイ: ", r.tenpai.map((tp, i) => tp ? historyDetail.players[i] : null).filter(Boolean).join("・"), "）")) : React.createElement("span", {
+    style: {
+      marginLeft: "auto"
+    }
+  }, React.createElement("span", {
     style: {
       color: t.ac,
       fontWeight: 600
