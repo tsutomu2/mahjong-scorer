@@ -889,6 +889,22 @@ const Tile = ({ label, sub, dim, size = 30 }) => (
   </div>
 );
 
+// ── 自分で選んだ音 ──
+// この端末の中（IndexedDB）だけに置く。バックアップにもオンラインにも入れない
+const SND = {
+  open: () => new Promise((ok, ng) => { const q = indexedDB.open("mj-sounds", 1); q.onupgradeneeded = () => q.result.createObjectStore("s"); q.onsuccess = () => ok(q.result); q.onerror = () => ng(q.error); }),
+  run: async (mode, f) => {
+    const d = await SND.open();
+    try { return await new Promise((ok, ng) => { const tx = d.transaction("s", mode), r = f(tx.objectStore("s")); tx.oncomplete = () => ok(r && r.result); tx.onerror = tx.onabort = () => ng(tx.error); }); } finally { d.close(); }
+  },
+  get: (k) => SND.run("readonly", s => s.get(k)),
+  set: (k, v) => SND.run("readwrite", s => s.put(v, k)),
+  del: (k) => SND.run("readwrite", s => s.delete(k)),
+};
+const SFX_MAX = 8;                       // 長い音は、はじめの8秒だけ鳴らす
+const SFX_BYTES = 12 * 1024 * 1024;
+const decodeSound = (buf) => { const C = window.OfflineAudioContext || window.webkitOfflineAudioContext; const c = new C(1, 1, 44100); return new Promise((ok, ng) => { const p = c.decodeAudioData(buf.slice(0), ok, ng); if (p && p.then) p.then(ok, ng); }); };
+
 // ── 席決めの牌 ──
 // 3Dで描いた牌の絵（assets/tiles/）。wind.webp = 左から 裏・東・南・西・北。
 // wind-flip.webp = めくる途中。1段目と2段目の先頭が、裏から立てるまでの7コマ。3〜6段目が、東南西北それぞれの、立ててから倒すまでの6コマ。
@@ -4652,7 +4668,8 @@ function MahjongApp() {
       !window.confirm(`${players[i]}さんの持ち点は${scores[i].toLocaleString()}点です。リーチ棒を出すとマイナスになります。リーチしますか？`)) return;
     // 宣言したときだけ、演出と「リーチ」の声を出す（取り消しでは出さない）。声は、字が出るのに合わせる
     if (!declaredRiichi[i]) {
-      if (riichiFx) { setRiichiShow({ id: Date.now(), name: players[i], turn: turn || 0 }); playRiichiSound(); setTimeout(() => playVoice("リーチ"), RIICHI_HIT * 1000 - 20); }
+      playRiichiSound();
+      if (riichiFx) { setRiichiShow({ id: Date.now(), name: players[i], turn: turn || 0 }); setTimeout(() => playVoice("リーチ"), RIICHI_HIT * 1000 - 20); }
       else playVoice("リーチ");
       try { if (navigator.vibrate) navigator.vibrate(riichiFx ? [0, RIICHI_HIT * 1000, 60] : 15); } catch {}
     }
@@ -9683,11 +9700,43 @@ input, select { padding: 10px 14px; }
       return audioCtxRef.current;
     } catch { return null; }
   };
-  // リーチの演出の音: 棒が飛んでくる風の音 → 落ちた低い音と、きらっとした余韻（「リーチの声」がオフなら鳴らさない）
+  // リーチの効果音。自分で選んだ音があれば、それを鳴らす（演出を出さない設定でも）。無ければ、演出に合わせた音
+  const [riichiSfxOn, setRiichiSfxOn] = useState(() => { try { const v = localStorage.getItem("mj_riichi_sfx"); return v === null ? voiceRiichiOn : v !== "0"; } catch { return true; } });   // 前の版で声を切っていた人は、音も鳴らさないまま
+  const saveRiichiSfx = (v) => { setRiichiSfxOn(v); try { localStorage.setItem("mj_riichi_sfx", v ? "1" : "0"); } catch {} };
+  const [mySfx, setMySfx] = useState(null);             // { name, sec }
+  const [sfxNote, setSfxNote] = useState(null);         // { ok, text }
+  const sfxBuf = React.useRef(null), sfxSrc = React.useRef(null);
+  React.useEffect(() => {
+    let live = true;
+    (async () => { try { const v = await SND.get("riichi"); if (!v || !v.buf) return; const b = await decodeSound(v.buf); if (live) { sfxBuf.current = b; setMySfx({ name: v.name, sec: b.duration }); } } catch {} })();
+    return () => { live = false; };
+  }, []);
+  const stopSfx = () => { const s = sfxSrc.current; sfxSrc.current = null; if (s) { try { s.stop(); } catch {} } };
+  const pickSfx = async (file) => {
+    setSfxNote(null);
+    if (file.size > SFX_BYTES) { setSfxNote({ ok: false, text: "ファイルが大きすぎます（12MBまで）。|短い音を選んでください" }); return; }
+    try {
+      const buf = await file.arrayBuffer(), b = await decodeSound(buf), name = String(file.name || "選んだ音").slice(0, 60);
+      sfxBuf.current = b; setMySfx({ name, sec: b.duration }); saveRiichiSfx(true);
+      try { await SND.set("riichi", { name, buf }); setSfxNote({ ok: true, text: "リーチの音にしました" }); } catch { setSfxNote({ ok: false, text: "この端末には保存できませんでした。|アプリを閉じるまでは、この音が鳴ります" }); }
+      playRiichiSound(true);
+    } catch { setSfxNote({ ok: false, text: "この音は使えませんでした。|mp3・m4a・wav の|ファイルを選んでください" }); }
+  };
+  const dropSfx = () => { stopSfx(); sfxBuf.current = null; setMySfx(null); setSfxNote({ ok: true, text: "はじめの音に戻しました" }); SND.del("riichi").catch(() => {}); };
+  // 棒が飛んでくる風の音 → 落ちた低い音と、きらっとした余韻
   const playRiichiSound = (force) => {
-    if (!voiceRiichiOn && !force) return;
+    if (!force && (!riichiSfxOn || (!riichiFx && !sfxBuf.current))) return;
     try {
       const ctx = wakeAudio(); if (!ctx) return;
+      stopSfx();
+      const mine = sfxBuf.current;
+      if (mine) {
+        const s = ctx.createBufferSource(), g = ctx.createGain(), at = ctx.currentTime + 0.01, len = Math.min(mine.duration, SFX_MAX);
+        s.buffer = mine; g.gain.setValueAtTime(0.9, at);
+        if (mine.duration > SFX_MAX) { g.gain.setValueAtTime(0.9, at + len - 0.7); g.gain.linearRampToValueAtTime(0.0001, at + len); }
+        s.connect(g); g.connect(ctx.destination); s.start(at); s.stop(at + len + 0.02); sfxSrc.current = s;
+        return;
+      }
       const t0 = ctx.currentTime + 0.01, hit = t0 + RIICHI_HIT, noise = (sec, pow) => { const b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * sec), ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, pow); const s = ctx.createBufferSource(); s.buffer = b; return s; };
       const w = noise(RIICHI_HIT + 0.06, 0), bp = ctx.createBiquadFilter(), g = ctx.createGain(); bp.type = "bandpass"; bp.Q.value = 1.3; bp.frequency.setValueAtTime(320, t0); bp.frequency.exponentialRampToValueAtTime(2600, hit);
       g.gain.setValueAtTime(0.001, t0); g.gain.exponentialRampToValueAtTime(0.3, hit - 0.03); g.gain.exponentialRampToValueAtTime(0.001, hit + 0.05); w.connect(bp); bp.connect(g); g.connect(ctx.destination); w.start(t0); w.stop(hit + 0.06);
@@ -10221,11 +10270,25 @@ input, select { padding: 10px 14px; }
       </div>
       <div data-riichifx style={{ marginTop: 14, paddingTop: 6, borderTop: `1px solid ${t.bd}55` }}>
         {toggleRow("リーチの演出を出す", riichiFx, () => saveRiichiFx(!riichiFx))}
-        <div style={{ fontSize: 11, color: t.dm, lineHeight: 1.7 }}>リーチを押すと、リーチ棒が飛んできて、大きな字が出ます（約2秒。押すとすぐ閉じます）</div>
-        <button onClick={() => { setRiichiShow({ id: Date.now(), name: (players[0] || "").trim() || myName || "プレーヤー", turn: 0 }); playRiichiSound(true); setTimeout(() => playVoice("リーチ", null, true), RIICHI_HIT * 1000 - 20); }} style={{ marginTop: 8, minHeight: 38, padding: "8px 14px", borderRadius: 9, cursor: "pointer", border: `1px solid ${t.bd}`, background: "transparent", color: t.ac, fontSize: 13, fontWeight: 700 }}>▶ 見てみる</button>
+        <div style={{ fontSize: 11, color: t.dm, lineHeight: 1.7 }}>リーチを押すと、リーチ棒が飛んできて、大きな字が出ます（約2秒。押すとすぐ閉じます）。効果音は「音の設定」で、自分の音に変えられます</div>
+        <button onClick={() => { playRiichiSound(true); setRiichiShow({ id: Date.now(), name: (players[0] || "").trim() || myName || "プレーヤー", turn: 0 }); setTimeout(() => playVoice("リーチ", null, true), RIICHI_HIT * 1000 - 20); }} style={{ marginTop: 8, minHeight: 38, padding: "8px 14px", borderRadius: 9, cursor: "pointer", border: `1px solid ${t.bd}`, background: "transparent", color: t.ac, fontSize: 13, fontWeight: 700 }}>▶ 見てみる</button>
       </div>
     </div>
     
+  );
+  // リーチの効果音を、端末の中の音のファイルから選ぶ
+  const sfxPicker = () => (
+    <div data-sfx>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        <label onPointerDown={() => wakeAudio()} style={{ flex: "1 1 150px", display: "flex", alignItems: "center", justifyContent: "center", minHeight: 44, padding: "6px 10px", boxSizing: "border-box", borderRadius: 10, border: `1.5px solid ${t.ac}`, color: t.ac, fontSize: 14, fontWeight: 800, cursor: "pointer", textAlign: "center" }}>
+          {mySfx ? "ほかの音に変える" : "音のファイルを選ぶ"}
+          <input type="file" accept="audio/*,.mp3,.m4a,.aac,.wav" style={{ display: "none" }} onChange={(e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) pickSfx(f); }} />
+        </label>
+        {mySfx && <button onClick={dropSfx} style={{ flex: "1 1 120px", minHeight: 44, padding: "6px 10px", borderRadius: 10, border: `1px solid ${t.bd}`, background: "transparent", color: t.tx, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>はじめの音に戻す</button>}
+      </div>
+      {sfxNote && <div role="status" style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.6, marginTop: 7, color: sfxNote.ok ? t.gn : t.gd }}>{phrase(sfxNote.text)}</div>}
+      <div style={{ fontSize: 11, color: t.dm, lineHeight: 1.7, marginTop: 6 }}>mp3・m4a・wav が使えます。長い音は、はじめの{SFX_MAX}秒だけ鳴らします。選んだ音は、この端末の中だけに残ります</div>
+    </div>
   );
   const voicePanelCard = () => (
         <div style={{ ...card, padding: 16, marginTop: 4 }}>
@@ -10236,6 +10299,8 @@ input, select { padding: 10px 14px; }
           on: voiceRonOn, save: saveVoiceRon, preview: () => playVoice("ロン", null, true) },
         { label: "🔴 リーチの声", desc: "リーチを宣言したときに「リーチ！」",
           on: voiceRiichiOn, save: saveVoiceRiichi, preview: () => playVoice("リーチ", null, true) },
+        { label: "💥 リーチの効果音", desc: mySfx ? `自分で選んだ音：${mySfx.name}` : "リーチ棒が飛んでくる音。自分の音にも変えられます",
+          on: riichiSfxOn, save: saveRiichiSfx, preview: () => playRiichiSound(true), more: sfxPicker },
         { label: "✋ ツモの声", desc: "ツモを選んだときに「ツモ！」",
           on: voiceTsumoOn, save: saveVoiceTsumo, preview: () => playVoice("ツモ", null, true) },
         { label: "📢 局の読み上げ", desc: "局の変わり目に「東一局」と読み上げます",
@@ -10273,6 +10338,7 @@ input, select { padding: 10px 14px; }
               </span>
             </button>
           </div>
+          {row.more && <div style={{ flex: "1 1 100%", minWidth: 0 }}>{row.more()}</div>}
         </div>
       ))}
       <div style={{ fontSize: 10, color: t.dm, marginTop: 12, paddingTop: 12, borderTop: `1px solid ${t.bd}33`, lineHeight: 1.8 }}>
@@ -10564,7 +10630,7 @@ input, select { padding: 10px 14px; }
               </div>
               {[
                 ["voice", "🔊", "音の設定",
-                  `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn].filter(Boolean).length}/6 がオン`],
+                  `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn].filter(Boolean).length}/7 がオン`],
                 ["dice", "🎲", "サイコロ・リーチの演出", `サイコロの表示時間 ${diceHoldSec}秒・リーチの演出 ${riichiFx ? "オン" : "オフ"}`],
                 ["screen", "💡", "画面設定", "開いている間のスリープ防止"],
               ].map(([id, icon, title, sub]) => (
@@ -12337,7 +12403,7 @@ input, select { padding: 10px 14px; }
             {setOpen === "dice" && dicePanelCard()}
 
             {secHdr("voice", "🔊", "音の設定",
-              `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn].filter(Boolean).length}/6 がオン`)}
+              `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn].filter(Boolean).length}/7 がオン`)}
             {setOpen === "voice" && voicePanelCard()}
 
             {secHdr("screen", "💡", "画面設定", "開いている間のスリープ防止")}
@@ -14945,7 +15011,7 @@ input, select { padding: 10px 14px; }
           {gsOpen === "dice" && dicePanelCard()}
 
           {gsHdr("voice", "🔊", "音の設定",
-            `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn].filter(Boolean).length}/6 がオン`)}
+            `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn].filter(Boolean).length}/7 がオン`)}
           {gsOpen === "voice" && voicePanelCard()}
 
           {gsHdr("screen", "💡", "画面設定", "開いている間のスリープ防止")}

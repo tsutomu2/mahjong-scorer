@@ -250,6 +250,7 @@ pt計算は 五捨六入 → オカ → ウマ。同点は起家に近い席が�
 | `mj_leagues` | リーグ戦データ |
 | `mj_dice_hold` | サイコロ表示秒数 |
 | `mj_riichi_show` | リーチの演出（`"0"`＝出さない） |
+| `mj_riichi_sfx` | リーチの効果音を鳴らすか（"0"=鳴らさない。無ければ「リーチの声」と同じ）。自分で選んだ音そのものは、localStorage ではなく IndexedDB の `mj-sounds`（`SND`）に入れる。バックアップ・オンラインには入れない |
 | `mj_keep_awake` | 画面スリープ防止 |
 | `mj_rank_list` | 卓の上の「順位と点数の一覧」（`"0"`＝隠す） |
 | `mj_ai` | 写真の読み取りに使うAI（`"gemini"`。無ければ Claude） |
