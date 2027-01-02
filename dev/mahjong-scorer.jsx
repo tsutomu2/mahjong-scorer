@@ -4481,6 +4481,7 @@ function MahjongApp() {
   const [roomOpen, setRoomOpen] = useState(false);   // つなぐ画面
   const [roomBusy, setRoomBusy] = useState(false);
   const [roomErr, setRoomErr] = useState("");
+  const [roomMsg, setRoomMsg] = useState("");           // URLを送る・コピーするのあとの一言
   const [roomKeyOpen, setRoomKeyOpen] = useState(false);   // つなぐ画面で、キーの設定を開いている
   const [roomQR, setRoomQR] = useState(null);
   const [roomMembers, setRoomMembers] = useState({});
@@ -19384,10 +19385,21 @@ input, select { padding: 10px 14px; }
   // メインで撮ったとき、あがった人が1人に決まるか（スマホをつないでいない人が1人だけ）
   const roomLeft = roomNames.map((_, i) => i).filter(i => !roomSeats.includes(i));
   const roomWho = roomId && roomSeats.length > 0 && roomLeft.length === 1 ? roomLeft[0] : null;
+  // サブを開くURL（QRコードの中身と同じ）。カメラで読めないときは、これを送る
+  const roomUrl = roomId ? APP_URL() + "?sub=" + roomId : "";
+  React.useEffect(() => { if (!roomMsg) return; const h = setTimeout(() => setRoomMsg(""), 6000); return () => clearTimeout(h); }, [roomMsg]);
+  const copyRoomUrl = async () => { try { await navigator.clipboard.writeText(roomUrl); setRoomMsg("URLをコピーしました"); } catch { setRoomMsg("上のURLを長押しして、コピーしてください"); } };
+  const sendRoomUrl = async () => {
+    if (navigator.share) {
+      try { await navigator.share({ title: "卓上ポンづけ", text: "卓上ポンづけの点数が見られます。開いて、自分の名前を選んでください。", url: roomUrl }); return; }
+      catch (e) { if (e && e.name === "AbortError") return; }   // 送るのをやめただけ
+    }
+    copyRoomUrl();
+  };
   React.useEffect(() => {
     if (!roomOpen || !roomId || roomQR) return;
     let dead = false;
-    makeQR(APP_URL() + "?sub=" + roomId).then(v => { if (!dead) setRoomQR(v); }).catch(() => { if (!dead) setRoomErr("QRコードを作れませんでした。電波を確認して、もう一度試してください"); });
+    makeQR(roomUrl).then(v => { if (!dead) setRoomQR(v); }).catch(() => { if (!dead) setRoomErr("QRコードを作れませんでした。電波を確認して、もう一度試してください"); });
     return () => { dead = true; };
   }, [roomOpen, roomId, roomQR, roomTick]);
   const RoomPanel = () => {
@@ -19442,6 +19454,14 @@ input, select { padding: 10px 14px; }
               <div style={{ fontSize: 15, fontWeight: 800, lineHeight: 1.7, marginBottom: 12 }}>{phrase("それぞれのスマホのカメラで|読み取ってください")}</div>
               {roomQR ? <div data-roomqr aria-label="つなぐためのQRコード" style={{ width: "min(240px, 70vw)", margin: "0 auto", padding: 12, background: "#fff", borderRadius: 12, lineHeight: 0 }}
                 dangerouslySetInnerHTML={{ __html: roomQR.replace(/width="[^"]*" height="[^"]*"/, 'style="width:100%;height:auto"') }} /> : <div style={{ fontSize: 14, color: t.dm, padding: 30 }}>QRコードを作っています…</div>}
+              <div style={{ fontSize: 13, color: t.dm, lineHeight: 1.6, margin: "14px 0 8px" }}>{phrase("読み取れないときは、|いっしょに打つ人に|URLを送ります")}</div>
+              <div style={{ display: "flex", gap: 8 }}>
+                {[["send", "📤 URLを送る", sendRoomUrl], ["copy", "📋 コピー", copyRoomUrl]].map(([k, l, f]) => (
+                  <button key={k} data-roomurlact={k} onClick={f} style={{ flex: k === "send" ? "1.5 1 0" : "1 1 0", minWidth: 0, minHeight: 46, padding: "8px 4px", borderRadius: 11, border: `1px solid ${t.ac}88`, background: t.acS, color: t.tx, fontSize: "clamp(13px, 3.8vw, 15px)", fontWeight: 800, whiteSpace: "nowrap", cursor: "pointer" }}>{l}</button>
+                ))}
+              </div>
+              <div data-roomurl style={{ fontSize: 12, color: t.dm, lineHeight: 1.6, marginTop: 9, overflowWrap: "anywhere", userSelect: "text", WebkitUserSelect: "text" }}>{roomUrl}</div>
+              {roomMsg && <div role="status" style={{ fontSize: 13, fontWeight: 700, color: t.gn, lineHeight: 1.6, marginTop: 4 }}>{roomMsg}</div>}
             </div>
             <div style={b}>
               {roomNames.map((n, i) => {
