@@ -626,7 +626,10 @@ const rollPath = (value, half, side, from) => {
   let q = QM(QR(0, 0, 1, RND(-24, 24)), dieTop(value)), t = 0;
   for (let k = seg.length - 1; k >= 0; k--) { seg[k].q1 = q; q = QM(QR(...seg[k].ax, -seg[k].deg), q); }
   seg.forEach(s => { s.t = t; t += s.d; });
-  return { T: t, tail, hits: seg.filter((s, k) => k > 0 && !s.spin && s.deg).map((s, k) => (s.tip ? [s.t + s.d, 0.5] : [s.t, [1, 0.75, 0.55, 0.4][k] || 0.35])), at: (x) => {
+  const hits = seg.filter((s, k) => k > 0 && !s.spin && s.deg).map((s, k) => (s.tip ? [s.t + s.d, 0.5] : [s.t, [1, 0.75, 0.55, 0.4][k] || 0.35])), sp = seg.find(s => s.spin);
+  if (sp) for (let i = 0; i < 9; i++) hits.push([sp.t + sp.d * (1 - 0.7 * 0.72 ** i), 0.14 + i * 0.025]);   // 回って止まるときの、だんだん速くなる「カタカタ」
+  if (tail === "stop") hits.push([t, 0.25]);
+  return { T: t, tail, hits, at: (x) => {
     const s = seg.find(o => x < o.t + o.d) || seg[seg.length - 1], u = Math.max(0, Math.min(1, (x - s.t) / s.d));
     const v = s.tip ? u * u * (3 - 2 * u) : s.spin ? 1 - (1 - u) ** 2.4 : s.ease ? 1 - (1 - u) ** 1.5 : u;
     let p = QM(QR(...s.ax, -s.deg * (1 - v)), s.q1);
@@ -644,6 +647,7 @@ const rollPlan = (a, b, half) => {
   }
   return best;
 };
+const DICE_STOP = [[0, 1], [0.07, 0.6]];   // 途中で止めたときの音
 // 画面いっぱいの演出。a・b = 出る目 / turn = 止まったあとに、だれの方を向くか（度） / onHits = はねる時刻（音を合わせる） / onDone = 閉じたとき
 // 押すと、転がっている間はすぐ止まり、止まったあとはすぐ閉じる
 function DiceShow({ a, b, turn, onHits, onDone }) {
@@ -652,23 +656,26 @@ function DiceShow({ a, b, turn, onHits, onDone }) {
   const el = React.useRef([]), sh = React.useRef([]), st = React.useRef({}), [landed, setLanded] = useState(false), [out, setOut] = useState(false);
   const close = () => { if (st.current.done) return; st.current.done = true; setOut(true); setTimeout(onDone, 200); };
   const land = () => { if (st.current.land) return; st.current.land = true; setLanded(true); st.current.id = setTimeout(close, 1500); };
-  React.useEffect(() => {
-    const { A, B, T } = plan.current, t0 = performance.now() + 120; let raf = 0;
-    if (onHits) onHits([...A.hits, ...B.hits].map(([t, v]) => [t + 0.12, v]));
+  // 画面を押したその場で音を鳴らすため、useLayoutEffect で始める（useEffect だと、iPhoneでは「押したとき」から外れて鳴らない）
+  React.useLayoutEffect(() => {
+    const { A, B, T } = plan.current, calm = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); let raf = 0, t0 = 0;
+    const go = () => { if (!t0) t0 = performance.now() + 20; };   // 音が出はじめたら、転がしはじめる（はねるのと音をそろえる）
+    if (calm) st.current.skip = true;                              // 動きを減らす設定の端末では、すぐ結果を見せる
+    if (onHits) onHits(calm ? DICE_STOP : [...A.hits, ...B.hits].map(([t, v]) => [t + 0.02, v]), go); else go();
+    const wait = setTimeout(go, 350);                              // 音がなかなか出ないときも、待たせない
     const draw = (t) => [A, B].forEach((p, i) => {
       const { x, y, h, q } = p.at(Math.min(t, p.T)), e = el.current[i], s = sh.current[i]; if (!e || !s) return;
       const lit = QMAT(QM(DIE_TILT, q)); e.style.transform = `translate3d(${(x - 0.5) * D}px, ${(y - 0.5) * D}px, ${(h * 0.95 + 0.5) * D}px) ${M3D(QMAT(q))}`;
       for (const f of e.querySelectorAll("[data-f]")) f.lastChild.style.opacity = dieShade(lit, f.dataset.f);
       s.style.transform = `translate3d(${(x + 0.07 + h * 0.3) * D}px, ${(y + 0.1 + h * 0.35) * D}px, 0) scale(${1 + h * 0.3})`; s.style.opacity = 0.75 / (1 + h * 1.3);
     });
-    const loop = (now) => { const t = st.current.skip ? T : Math.max(0, (now - t0) / 1000); draw(t); if (t >= T) land(); else raf = requestAnimationFrame(loop); };
-    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) st.current.skip = true;   // 動きを減らす設定の端末では、すぐ結果を見せる
+    const loop = (now) => { const t = st.current.skip ? T : t0 ? Math.max(0, (now - t0) / 1000) : 0; draw(t); if (t >= T) land(); else raf = requestAnimationFrame(loop); };
     draw(0); raf = requestAnimationFrame(loop);
-    const guard = setTimeout(() => { draw(T); land(); }, T * 1000 + 700);   // 画面が止まっていても、必ず先へ進む
-    return () => { cancelAnimationFrame(raf); clearTimeout(guard); clearTimeout(st.current.id); };
+    const guard = setTimeout(() => { draw(T); land(); }, T * 1000 + 1050);   // 画面が止まっていても、必ず先へ進む
+    return () => { cancelAnimationFrame(raf); clearTimeout(wait); clearTimeout(guard); clearTimeout(st.current.id); };
   }, []);
   return (
-    <div data-diceshow={landed ? "landed" : "rolling"} role="status" aria-label={landed ? `サイコロの合計 ${a + b}` : "サイコロを振っています"} onClick={(e) => { e.stopPropagation(); if (landed) close(); else st.current.skip = true; }} style={{ position: "fixed", inset: 0, zIndex: 400, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(4,8,12,0.82)", opacity: out ? 0 : 1, transition: "opacity 0.19s", cursor: "pointer", WebkitTapHighlightColor: "transparent", userSelect: "none", WebkitUserSelect: "none" }}>
+    <div data-diceshow={landed ? "landed" : "rolling"} role="status" aria-label={landed ? `サイコロの合計 ${a + b}` : "サイコロを振っています"} onClick={(e) => { e.stopPropagation(); if (landed) close(); else if (!st.current.skip) { st.current.skip = true; if (onHits) onHits(DICE_STOP); } }} style={{ position: "fixed", inset: 0, zIndex: 400, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(4,8,12,0.82)", opacity: out ? 0 : 1, transition: "opacity 0.19s", cursor: "pointer", WebkitTapHighlightColor: "transparent", userSelect: "none", WebkitUserSelect: "none" }}>
       <div style={{ position: "relative", width: S, height: S, flexShrink: 0, padding: rim, boxSizing: "border-box", borderRadius: S * 0.1, background: "linear-gradient(160deg, #b8683c, #7c3d20 38%, #4d2411 78%, #6b351b)", boxShadow: "inset 0 2px 1px rgba(255,225,190,0.55), inset 0 -3px 4px rgba(0,0,0,0.5), 0 5px 0 #3a1a0b, 0 9px 0 #241006, 0 30px 60px rgba(0,0,0,0.75)", animation: out ? "none" : "diceStageIn 0.22s ease-out both", transform: out ? "scale(0.3)" : "none", transition: "transform 0.19s ease-in" }}>
         <div style={{ position: "relative", width: "100%", height: "100%", borderRadius: S * 0.072, overflow: "hidden", background: "radial-gradient(circle at 42% 30%, #24875a, #145f40 52%, #0a3c28)", boxShadow: "inset 0 9px 22px rgba(0,0,0,0.72), inset 0 0 7px rgba(0,0,0,0.6), inset 0 -2px 0 rgba(255,255,255,0.14)" }}>
           {landed && <i style={{ position: "absolute", left: "50%", top: "50%", width: S * 0.8, height: S * 0.8, margin: -S * 0.4, borderRadius: "50%", background: "radial-gradient(closest-side, rgba(255,225,130,0.55), rgba(255,215,110,0.16) 60%, rgba(255,215,110,0))", animation: "diceGlow 0.7s ease-out both" }} />}
@@ -906,6 +913,84 @@ const SND = {
 const SFX_MAX = 8;                       // 長い音は、はじめの8秒だけ鳴らす
 const SFX_BYTES = 12 * 1024 * 1024;
 const decodeSound = (buf) => { const C = window.OfflineAudioContext || window.webkitOfflineAudioContext; const c = new C(1, 1, 44100); return new Promise((ok, ng) => { const p = c.decodeAudioData(buf.slice(0), ok, ng); if (p && p.then) p.then(ok, ng); }); };
+
+// ── 効果音（サイコロ・リーチ・牌を倒す音） ──
+// その場で波形を作り、WAVにして <audio> で鳴らす（音のファイルは持たない）。Web Audio でじかに鳴らすと、iPhoneでは消音（マナーモード）のときに
+// 聞こえず、<audio> で鳴らしている声だけが聞こえる（2027-01-02 に「サイコロの音が出ない」）。ほかのアプリから戻ったあとに黙ることもある。
+// iPhoneは、画面を押したその場で始めた音しか鳴らさない（一度鳴らした <audio> は、あとからでも鳴らせる。fxWake）
+const FX_SR = 44100, FX = { el: {}, blob: {}, url: {}, on: {}, made: {} };
+const fxWav = (ch, rate = FX_SR) => {                     // ch = 波形。左右があれば [左, 右]
+  const c = Array.isArray(ch) ? ch : [ch], k = c.length, n = c[0].length, b = new DataView(new ArrayBuffer(44 + n * k * 2)), s = (o, x) => { for (let i = 0; i < 4; i++) b.setUint8(o + i, x.charCodeAt(i)); };
+  s(0, "RIFF"); b.setUint32(4, 36 + n * k * 2, true); s(8, "WAVE"); s(12, "fmt "); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, k, true); b.setUint32(24, rate, true); b.setUint32(28, rate * k * 2, true); b.setUint16(32, k * 2, true); b.setUint16(34, 16, true); s(36, "data"); b.setUint32(40, n * k * 2, true);
+  for (let i = 0, o = 44; i < n; i++) for (let j = 0; j < k; j++, o += 2) b.setInt16(o, Math.max(-1, Math.min(1, c[j][i])) * 32767, true);
+  return new Blob([b], { type: "audio/wav" });
+};
+// 種類（key）ごとに <audio> を1つ使い回す。先に fxLoad しておくと、すぐ鳴る
+const fxLoad = (key, blob) => {
+  const a = FX.el[key] || (FX.el[key] = new Audio()); a.preload = "auto";
+  if (FX.blob[key] !== blob) { if (FX.url[key]) URL.revokeObjectURL(FX.url[key]); FX.blob[key] = blob; a.src = FX.url[key] = URL.createObjectURL(blob); }
+  return a;
+};
+const fxPlay = (key, blob, go) => {                        // go = 音が出はじめたら（出せなかったときも）、1回だけ呼ぶ
+  let told = false; const tell = () => { if (!told) { told = true; if (go) go(); } };
+  try {
+    const a = fxLoad(key, blob); a.onplaying = tell; if (a.currentTime) a.currentTime = 0;
+    const p = a.play(); if (p && p.then) p.then(() => { FX.on[key] = true; }, tell);
+  } catch { tell(); }
+};
+const fxStop = (key) => { const a = FX.el[key]; if (a) { a.onplaying = null; try { a.pause(); } catch {} } };
+const fxWake = (key) => { if (!FX.on[key]) fxPlay(key, FX.made.hush || (FX.made.hush = fxWav(new Float32Array(2000)))); };
+// 波形の部品。out の at 秒のところから足していく。env(秒)=大きさ / hz(秒)=高さ
+const fxBuf = (sec) => new Float32Array(Math.ceil(sec * FX_SR));
+const fxRamp = (...p) => (t) => { let i = 1; while (i < p.length - 1 && t > p[i][0]) i++; const [a, u] = p[i - 1], [b, v] = p[i]; return u * Math.pow(v / u, Math.max(0, Math.min(1, (t - a) / (b - a)))); };   // [[秒, 値], …] の間を、なめらかに
+const fxNoise = (out, at, dur, env, hz, q, low) => {       // 雑音のうち、高さ hz のまわりだけ（low=それより下ぜんぶ）
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0, c = null; const o = Math.round(at * FX_SR), n = Math.min(Math.floor(dur * FX_SR), out.length - o);
+  for (let i = 0; i < n; i++) {
+    const t = i / FX_SR;
+    if (!(i & 31)) { const w = 2 * Math.PI * hz(t) / FX_SR, k = Math.cos(w), a = Math.sin(w) / (2 * q), A = 1 + a; c = (low ? [(1 - k) / 2, 1 - k, (1 - k) / 2] : [a, 0, -a]).concat(-2 * k, 1 - a).map(v => v / A); }
+    const x = Math.random() * 2 - 1, y = c[0] * x + c[1] * x1 + c[2] * x2 - c[3] * y1 - c[4] * y2;
+    x2 = x1; x1 = x; y2 = y1; y1 = y; out[o + i] += y * env(t);
+  }
+};
+const fxTone = (out, at, dur, env, hz, tri) => {
+  let ph = 0; const o = Math.round(at * FX_SR), n = Math.min(Math.floor(dur * FX_SR), out.length - o);
+  for (let i = 0; i < n; i++) { const t = i / FX_SR; ph += hz(t) / FX_SR; const f = ph % 1; out[o + i] += (tri ? 1 - 4 * Math.abs(f - 0.5) : Math.sin(2 * Math.PI * f)) * env(t); }
+};
+// かたい物が木に当たる音。高さのちがう短い響きを8つ重ねる（毎回すこしずつちがう）。v=強さ
+const fxKnock = (out, at, v) => {
+  const o = Math.round(at * FX_SR);
+  for (let k = 0; k < 8; k++) {
+    const f = 650 * Math.pow(14.6, k / 7) * RND(0.91, 1.09), d = 11 / (Math.PI * f) * FX_SR, g = v * RND(0.25, 1) * Math.pow(f / 1500, 0.3) * 0.35, w = 2 * Math.PI * f / FX_SR, r = Math.exp(-1 / d), p = RND(0, 0.6), n = Math.min(Math.ceil(d * 7), out.length - o);
+    let y1 = Math.sin(p - w) / r, y2 = Math.sin(p - 2 * w) / (r * r); const a = 2 * r * Math.cos(w), b = r * r;
+    for (let i = 0; i < n; i++) { const y = a * y1 - b * y2; y2 = y1; y1 = y; out[o + i] += y * g * Math.min(1, i / 11); }
+  }
+  let z = 0; for (let i = 0, n = Math.min(660, out.length - o); i < n; i++) { const x = (Math.random() * 2 - 1) * Math.exp(-i / 88); out[o + i] += (x - z) * v * 1.4 * Math.min(1, i / 11); z = x; }   // 当たった瞬間の「カッ」
+};
+const fxRoom = (out, g) => { const src = out.slice(); for (let k = 0; k < 14; k++) { const t = (0.004 + 0.05 * Math.pow(k / 13, 1.3)) * RND(0.95, 1.1), d = Math.round(t * FX_SR), a = g * Math.exp(-t / 0.02) * (Math.random() < 0.5 ? -0.6 : 0.6); for (let i = d; i < out.length; i++) out[i] += src[i - d] * a; } return out; };   // 部屋の響き
+const fxLoud = (out, g) => { let z = 0; for (let i = 0; i < out.length; i++) { const v = Math.tanh(out[i] * g); out[i] = (v * 0.62 + z * 0.3); z = v; } return fxWav(out); };   // 仕上げ。大きいところを丸めて、全体を大きくする（声と同じくらいに）
+const fxDice = (hits) => {                                 // hits = はねる時刻と強さ [[秒, 0〜1]]
+  const out = fxBuf(Math.max(...hits.map(h => h[0])) + 0.4);
+  hits.forEach(([at, v]) => { let t = at, a = Math.pow(v, 0.7); fxKnock(out, t, a); for (let k = Math.round(v * 4); k > 0; k--) { t += RND(0.022, 0.05); a *= RND(0.5, 0.72); fxKnock(out, t, a); } });   // 強く当たるほど、角がいくつも当たって「カラカラッ」と続く
+  return fxLoud(fxRoom(out, 0.5), 2.6);
+};
+const fxRiichi = (hit) => {                                // 棒が飛んでくる風の音 → 落ちた音と、きらっとした余韻
+  const out = fxBuf(hit + 1.05);
+  fxNoise(out, 0, hit + 0.06, fxRamp([0, 0.001], [hit - 0.03, 0.3], [hit + 0.05, 0.001]), fxRamp([0, 320], [hit, 2600]), 1.3);
+  fxTone(out, hit, 0.56, fxRamp([0, 0.75], [0.55, 0.001]), fxRamp([0, 165], [0.3, 44])); fxNoise(out, hit, 0.22, t => 0.5 * Math.pow(1 - t / 0.22, 2.4), () => 1500, 1, true); fxKnock(out, hit, 0.9);
+  [[1480, 0.05], [2217, 0.035], [2960, 0.022]].forEach(([f, v], i) => fxTone(out, hit, 1, fxRamp([0.02 + i * 0.03, 0.0001], [0.05 + i * 0.03, v], [0.95, 0.0001]), () => f, true));
+  return fxLoud(fxRoom(out, 0.35), 2);
+};
+const fxSlap = () => {                                     // 牌を倒す「パシッ」と、卓に響く低い音
+  const out = fxBuf(0.2);
+  fxNoise(out, 0, 0.085, t => 0.5 * Math.pow(0.002, t / 0.085) * Math.pow(1 - t / 0.085, 3.2), () => 2600, 0.9); fxTone(out, 0, 0.155, fxRamp([0, 0.26], [0.15, 0.001]), fxRamp([0, 190], [0.13, 85])); fxKnock(out, 0, 0.5);
+  return fxLoud(out, 1.9);
+};
+const fxMade = (key) => FX.made[key] || (FX.made[key] = key === "slap" ? fxSlap() : fxRiichi(RIICHI_HIT - 0.03));
+// 選んだ音を、はじめの8秒だけの音にする（長いときは、終わりを小さくしていく）
+const fxTrim = (b) => {
+  const n = Math.min(b.length, Math.floor(SFX_MAX * b.sampleRate)), cut = b.length > n ? Math.floor(0.7 * b.sampleRate) : 0;
+  return fxWav(Array.from({ length: Math.min(2, b.numberOfChannels) }, (_, c) => { const f = b.getChannelData(c).slice(0, n); for (let i = 0; i < n; i++) f[i] *= 0.9 * (cut && i > n - cut ? (n - i) / cut : 1); return f; }), b.sampleRate);
+};
 
 // ── 席決めの牌 ──
 // 3Dで描いた牌の絵（assets/tiles/）。wind.webp = 左から 裏・東・南・西・北。
@@ -4585,40 +4670,8 @@ function MahjongApp() {
   };
   // done を渡すと、読み上げが終わってから実行する（読み上げの途中で画面が変わらないように）。
   // 読み上げなし・音声が使えない端末では、待たずにその場で実行する
-  // 牌を倒す「パシッ」（Web Audioでその場で合成。音声ファイルは持たない）。
-  // 声だけだと読み上げに聞こえるので、手牌を倒す音を先に鳴らして実感を出す
-  const playTileSlap = () => {
-    try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      if (!audioCtxRef.current) audioCtxRef.current = new AC();
-      const ctx = audioCtxRef.current;
-      if (ctx.state === "suspended") ctx.resume();
-      const t0 = ctx.currentTime + 0.005;
-      // 牌がぶつかる高い音
-      const dur = 0.085;
-      const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
-      const d = buf.getChannelData(0);
-      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3.2);
-      const src = ctx.createBufferSource(); src.buffer = buf;
-      const bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 2600; bp.Q.value = 0.9;
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.5, t0);
-      g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-      src.connect(bp); bp.connect(g); g.connect(ctx.destination);
-      src.start(t0); src.stop(t0 + dur);
-      // 卓に響く低い音
-      const osc = ctx.createOscillator();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(190, t0);
-      osc.frequency.exponentialRampToValueAtTime(85, t0 + 0.13);
-      const og = ctx.createGain();
-      og.gain.setValueAtTime(0.26, t0);
-      og.gain.exponentialRampToValueAtTime(0.001, t0 + 0.15);
-      osc.connect(og); og.connect(ctx.destination);
-      osc.start(t0); osc.stop(t0 + 0.16);
-    } catch {}
-  };
+  // 声だけだと読み上げに聞こえるので、手牌を倒す「パシッ」を先に鳴らして実感を出す
+  const playTileSlap = () => fxPlay("slap", fxMade("slap"));
 
   // force は設定画面の試聴用（オフでも鳴らす） / sex = だれの声で（"f"=女性。sexOf(名前) で出す）
   const playVoice = (text, done, force, sex = "m") => {
@@ -9801,6 +9854,7 @@ input, select { padding: 10px 14px; }
   const [riichiFx, setRiichiFx] = useState(() => { try { return localStorage.getItem("mj_riichi_show") !== "0"; } catch { return true; } });
   const saveRiichiFx = (v) => { setRiichiFx(v); try { if (v) localStorage.removeItem("mj_riichi_show"); else localStorage.setItem("mj_riichi_show", "0"); } catch {} };
   React.useEffect(() => { if (view === "game" && riichiFx) { const i = new Image(); i.src = "assets/tiles/stick.webp"; } }, [view, riichiFx]);   // リーチ棒の絵を、先に取っておく
+  const diceEndRef = React.useRef(0);               // 演出が閉じた時刻
   const [diceShow, setDiceShow] = useState(null);   // 大きく見せる演出 { id, a, b, turn, done: 閉じたあとにすること }
   // サイコロの効果音（Web Audioでその場で合成。ファイル不要・オフラインOK）
   const [diceSoundOn, setDiceSoundOn] = useState(() => {
@@ -9810,97 +9864,39 @@ input, select { padding: 10px 14px; }
     setDiceSoundOn(on);
     try { localStorage.setItem("mj_dice_sound", on ? "1" : "0"); } catch {}
   };
-  const audioCtxRef = React.useRef(null);
-  // 画面を押したときに、音を出せる状態にしておく（iPhoneは、押した瞬間でないと始められない）
-  const wakeAudio = () => {
-    try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return null;
-      if (!audioCtxRef.current) audioCtxRef.current = new AC();
-      if (audioCtxRef.current.state !== "running") audioCtxRef.current.resume();
-      return audioCtxRef.current;
-    } catch { return null; }
-  };
   // リーチの効果音。自分で選んだ音があれば、それを鳴らす（演出を出さない設定でも）。無ければ、演出に合わせた音
   const [riichiSfxOn, setRiichiSfxOn] = useState(() => { try { const v = localStorage.getItem("mj_riichi_sfx"); return v === null ? voiceRiichiOn : v !== "0"; } catch { return true; } });   // 前の版で声を切っていた人は、音も鳴らさないまま
   const saveRiichiSfx = (v) => { setRiichiSfxOn(v); try { localStorage.setItem("mj_riichi_sfx", v ? "1" : "0"); } catch {} };
   const [mySfx, setMySfx] = useState(null);             // { name, sec }
   const [sfxNote, setSfxNote] = useState(null);         // { ok, text }
-  const sfxBuf = React.useRef(null), sfxSrc = React.useRef(null);
+  const sfxWav = React.useRef(null);                     // 自分で選んだ音（鳴らせる形にしたもの）
   React.useEffect(() => {
     let live = true;
-    (async () => { try { const v = await SND.get("riichi"); if (!v || !v.buf) return; const b = await decodeSound(v.buf); if (live) { sfxBuf.current = b; setMySfx({ name: v.name, sec: b.duration }); } } catch {} })();
+    (async () => { try { const v = await SND.get("riichi"); if (!v || !v.buf) return; const b = await decodeSound(v.buf); if (live) { sfxWav.current = fxTrim(b); setMySfx({ name: v.name, sec: b.duration }); } } catch {} })();
     return () => { live = false; };
   }, []);
-  const stopSfx = () => { const s = sfxSrc.current; sfxSrc.current = null; if (s) { try { s.stop(); } catch {} } };
   const pickSfx = async (file) => {
     setSfxNote(null);
     if (file.size > SFX_BYTES) { setSfxNote({ ok: false, text: "ファイルが大きすぎます（12MBまで）。|短い音を選んでください" }); return; }
     try {
       const buf = await file.arrayBuffer(), b = await decodeSound(buf), name = String(file.name || "選んだ音").slice(0, 60);
-      sfxBuf.current = b; setMySfx({ name, sec: b.duration }); saveRiichiSfx(true);
+      sfxWav.current = fxTrim(b); setMySfx({ name, sec: b.duration }); saveRiichiSfx(true);
       try { await SND.set("riichi", { name, buf }); setSfxNote({ ok: true, text: "リーチの音にしました" }); } catch { setSfxNote({ ok: false, text: "この端末には保存できませんでした。|アプリを閉じるまでは、この音が鳴ります" }); }
       playRiichiSound(true);
     } catch { setSfxNote({ ok: false, text: "この音は使えませんでした。|mp3・m4a・wav の|ファイルを選んでください" }); }
   };
-  const dropSfx = () => { stopSfx(); sfxBuf.current = null; setMySfx(null); setSfxNote({ ok: true, text: "はじめの音に戻しました" }); SND.del("riichi").catch(() => {}); };
-  // 棒が飛んでくる風の音 → 落ちた低い音と、きらっとした余韻
+  const dropSfx = () => { fxStop("riichi"); sfxWav.current = null; setMySfx(null); setSfxNote({ ok: true, text: "はじめの音に戻しました" }); SND.del("riichi").catch(() => {}); };
   const playRiichiSound = (force) => {
-    if (!force && (!riichiSfxOn || (!riichiFx && !sfxBuf.current))) return;
-    try {
-      const ctx = wakeAudio(); if (!ctx) return;
-      stopSfx();
-      const mine = sfxBuf.current;
-      if (mine) {
-        const s = ctx.createBufferSource(), g = ctx.createGain(), at = ctx.currentTime + 0.01, len = Math.min(mine.duration, SFX_MAX);
-        s.buffer = mine; g.gain.setValueAtTime(0.9, at);
-        if (mine.duration > SFX_MAX) { g.gain.setValueAtTime(0.9, at + len - 0.7); g.gain.linearRampToValueAtTime(0.0001, at + len); }
-        s.connect(g); g.connect(ctx.destination); s.start(at); s.stop(at + len + 0.02); sfxSrc.current = s;
-        return;
-      }
-      const t0 = ctx.currentTime + 0.01, hit = t0 + RIICHI_HIT, noise = (sec, pow) => { const b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * sec), ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, pow); const s = ctx.createBufferSource(); s.buffer = b; return s; };
-      const w = noise(RIICHI_HIT + 0.06, 0), bp = ctx.createBiquadFilter(), g = ctx.createGain(); bp.type = "bandpass"; bp.Q.value = 1.3; bp.frequency.setValueAtTime(320, t0); bp.frequency.exponentialRampToValueAtTime(2600, hit);
-      g.gain.setValueAtTime(0.001, t0); g.gain.exponentialRampToValueAtTime(0.3, hit - 0.03); g.gain.exponentialRampToValueAtTime(0.001, hit + 0.05); w.connect(bp); bp.connect(g); g.connect(ctx.destination); w.start(t0); w.stop(hit + 0.06);
-      const o = ctx.createOscillator(), og = ctx.createGain(); o.type = "sine"; o.frequency.setValueAtTime(165, hit); o.frequency.exponentialRampToValueAtTime(44, hit + 0.3); og.gain.setValueAtTime(0.75, hit); og.gain.exponentialRampToValueAtTime(0.001, hit + 0.55); o.connect(og); og.connect(ctx.destination); o.start(hit); o.stop(hit + 0.56);
-      const n = noise(0.22, 2.4), lp = ctx.createBiquadFilter(), ng = ctx.createGain(); lp.type = "lowpass"; lp.frequency.value = 1500; ng.gain.value = 0.5; n.connect(lp); lp.connect(ng); ng.connect(ctx.destination); n.start(hit);
-      [[1480, 0.05], [2217, 0.035], [2960, 0.022]].forEach(([f, v], i) => { const s = ctx.createOscillator(), sg = ctx.createGain(); s.type = "triangle"; s.frequency.value = f; sg.gain.setValueAtTime(0.0001, hit + 0.02 + i * 0.03); sg.gain.exponentialRampToValueAtTime(v, hit + 0.05 + i * 0.03); sg.gain.exponentialRampToValueAtTime(0.0001, hit + 0.95); s.connect(sg); sg.connect(ctx.destination); s.start(hit); s.stop(hit + 1); });
-    } catch {}
+    if (!force && (!riichiSfxOn || (!riichiFx && !sfxWav.current))) return;
+    fxPlay("riichi", sfxWav.current || fxMade("riichi"));
   };
-  // force は設定画面の試聴用（オフでも鳴らす） / hits = はねる時刻と強さ [[秒, 0〜1]]。演出のサイコロに合わせて鳴らす
-  const playDiceSound = (force, hits) => {
-    if (!diceSoundOn && !force) return;
-    try {
-      const ctx = wakeAudio(); if (!ctx) return;
-      const clack = (t, vol, freq) => {
-        const dur = 0.05;
-        const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
-        const d = buf.getChannelData(0);
-        for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2.2);
-        const src = ctx.createBufferSource(); src.buffer = buf;
-        const bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = freq; bp.Q.value = 1.1;
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(vol, t);
-        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-        src.connect(bp); bp.connect(g); g.connect(ctx.destination);
-        src.start(t); src.stop(t + dur);
-      };
-      const now = ctx.currentTime + 0.01;
-      if (hits) {
-        hits.forEach(([at, v]) => { clack(now + at, 0.12 + v * 0.42, 900 + v * 700 + Math.random() * 900); if (v > 0.6) clack(now + at + 0.028, v * 0.2, 2100 + Math.random() * 1200); });
-        return;
-      }
-      // 転がり: 速い連打から徐々に間隔が開く
-      let tt = now;
-      const hits = 9 + Math.floor(Math.random() * 3);
-      for (let i = 0; i < hits; i++) {
-        const prog = i / hits;
-        clack(tt, 0.22 + Math.random() * 0.16, 1500 + Math.random() * 2300);
-        tt += 0.028 + prog * 0.085 + Math.random() * 0.028;
-      }
-      // 着地: 低めの音で2回コトッ
-      clack(tt + 0.02, 0.5, 1050);
-      clack(tt + 0.11, 0.32, 850);
-    } catch {}
+  // 対局に入ったら、先に用意しておく（押したとき、すぐ鳴るように）
+  React.useEffect(() => { if (view === "game") { fxLoad("riichi", sfxWav.current || fxMade("riichi")); fxLoad("slap", fxMade("slap")); } }, [view, mySfx]);
+  // force は設定画面の試聴用（オフでも鳴らす） / hits = はねる時刻と強さ [[秒, 0〜1]]。演出のサイコロに合わせる / go = 音が出はじめたら呼ぶ
+  const playDiceSound = (force, hits, go) => {
+    if (!diceSoundOn && !force) { if (go) go(); return; }
+    let h = hits; if (!h) { const p = rollPlan(3, 5, 1.85); h = [...p.A.hits, ...p.B.hits].map(([t, v]) => [Math.max(0, t - 0.15), v]); }
+    fxPlay("dice", fxDice(h), go);
   };
   const [wallBlink, setWallBlink] = useState(false); // 山を割る人の点滅（サイコロの表示時間と同期して消える）
   const wallBlinkTimer = React.useRef(null);
@@ -10115,12 +10111,12 @@ input, select { padding: 10px 14px; }
   // 大きく見せて転がす。目は最初に決めておく。turn = 止まったあとに向く方向 / done = 閉じたあとにすること
   const throwDice = (turn, done) => {
     const a = 1 + Math.floor(Math.random() * 6), b = 1 + Math.floor(Math.random() * 6);
-    wakeAudio(); try { if (navigator.vibrate) navigator.vibrate(20); } catch {}
+    if (diceSoundOn) fxWake("dice"); try { if (navigator.vibrate) navigator.vibrate(20); } catch {}
     setDiceShow({ id: Date.now(), a, b, turn: turn(a + b), done: () => done(a, b) });
     return [a, b];
   };
   const rollDice = () => {
-    if (diceShow) return;
+    if (diceShow || Date.now() - diceEndRef.current < 800) return;   // 「タップで閉じる」が少し遅れただけで、振り直しにならないように
     // 卓では、合計が決まったら「山を割る人」の方へ向ける
     const turnTo = (sum) => (tableMode ? (PC === 3 ? [0, -90, 90] : [0, -90, 180, 90])[(dealerIdx + sum - 1 - seatRot + PC * 9) % PC] || 0 : 0);
     setDiceVals(throwDice(turnTo, () => diceLanded()));
@@ -10401,7 +10397,7 @@ input, select { padding: 10px 14px; }
   const sfxPicker = () => (
     <div data-sfx>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-        <label onPointerDown={() => wakeAudio()} style={{ flex: "1 1 150px", display: "flex", alignItems: "center", justifyContent: "center", minHeight: 44, padding: "6px 10px", boxSizing: "border-box", borderRadius: 10, border: `1.5px solid ${t.ac}`, color: t.ac, fontSize: 14, fontWeight: 800, cursor: "pointer", textAlign: "center" }}>
+        <label onClick={() => fxWake("riichi")} style={{ flex: "1 1 150px", display: "flex", alignItems: "center", justifyContent: "center", minHeight: 44, padding: "6px 10px", boxSizing: "border-box", borderRadius: 10, border: `1.5px solid ${t.ac}`, color: t.ac, fontSize: 14, fontWeight: 800, cursor: "pointer", textAlign: "center" }}>
           {mySfx ? "ほかの音に変える" : "音のファイルを選ぶ"}
           <input type="file" accept="audio/*,.mp3,.m4a,.aac,.wav" style={{ display: "none" }} onChange={(e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) pickSfx(f); }} />
         </label>
@@ -20082,7 +20078,7 @@ input, select { padding: 10px 14px; }
       <style>{globalStyle}</style>
       {/* サイコロの演出は、いちばん手前に出す */}
       {riichiShow && <RiichiShow key={riichiShow.id} name={riichiShow.name} turn={riichiShow.turn} onDone={() => setRiichiShow(null)} />}
-      {diceShow && <DiceShow key={diceShow.id} a={diceShow.a} b={diceShow.b} turn={diceShow.turn} onHits={(h) => playDiceSound(false, h)} onDone={() => { setDiceShow(null); diceShow.done(); }} />}
+      {diceShow && <DiceShow key={diceShow.id} a={diceShow.a} b={diceShow.b} turn={diceShow.turn} onHits={(h, go) => playDiceSound(false, h, go)} onDone={() => { diceEndRef.current = Date.now(); setDiceShow(null); diceShow.done(); }} />}
       <div style={{
         minHeight: "100vh", background: t.bg, color: t.tx,
         fontFamily: FONT,

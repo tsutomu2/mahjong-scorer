@@ -1058,10 +1058,14 @@ const rollPath = (value, half, side, from) => {
     s.t = t;
     t += s.d;
   });
+  const hits = seg.filter((s, k) => k > 0 && !s.spin && s.deg).map((s, k) => s.tip ? [s.t + s.d, 0.5] : [s.t, [1, 0.75, 0.55, 0.4][k] || 0.35]),
+    sp = seg.find(s => s.spin);
+  if (sp) for (let i = 0; i < 9; i++) hits.push([sp.t + sp.d * (1 - 0.7 * 0.72 ** i), 0.14 + i * 0.025]);
+  if (tail === "stop") hits.push([t, 0.25]);
   return {
     T: t,
     tail,
-    hits: seg.filter((s, k) => k > 0 && !s.spin && s.deg).map((s, k) => s.tip ? [s.t + s.d, 0.5] : [s.t, [1, 0.75, 0.55, 0.4][k] || 0.35]),
+    hits,
     at: x => {
       const s = seg.find(o => x < o.t + o.d) || seg[seg.length - 1],
         u = Math.max(0, Math.min(1, (x - s.t) / s.d));
@@ -1102,6 +1106,7 @@ const rollPlan = (a, b, half) => {
   }
   return best;
 };
+const DICE_STOP = [[0, 1], [0.07, 0.6]];
 function DiceShow({
   a,
   b,
@@ -1132,15 +1137,21 @@ function DiceShow({
     setLanded(true);
     st.current.id = setTimeout(close, 1500);
   };
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     const {
         A,
         B,
         T
       } = plan.current,
-      t0 = performance.now() + 120;
-    let raf = 0;
-    if (onHits) onHits([...A.hits, ...B.hits].map(([t, v]) => [t + 0.12, v]));
+      calm = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    let raf = 0,
+      t0 = 0;
+    const go = () => {
+      if (!t0) t0 = performance.now() + 20;
+    };
+    if (calm) st.current.skip = true;
+    if (onHits) onHits(calm ? DICE_STOP : [...A.hits, ...B.hits].map(([t, v]) => [t + 0.02, v]), go);else go();
+    const wait = setTimeout(go, 350);
     const draw = t => [A, B].forEach((p, i) => {
       const {
           x,
@@ -1158,19 +1169,19 @@ function DiceShow({
       s.style.opacity = 0.75 / (1 + h * 1.3);
     });
     const loop = now => {
-      const t = st.current.skip ? T : Math.max(0, (now - t0) / 1000);
+      const t = st.current.skip ? T : t0 ? Math.max(0, (now - t0) / 1000) : 0;
       draw(t);
       if (t >= T) land();else raf = requestAnimationFrame(loop);
     };
-    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) st.current.skip = true;
     draw(0);
     raf = requestAnimationFrame(loop);
     const guard = setTimeout(() => {
       draw(T);
       land();
-    }, T * 1000 + 700);
+    }, T * 1000 + 1050);
     return () => {
       cancelAnimationFrame(raf);
+      clearTimeout(wait);
       clearTimeout(guard);
       clearTimeout(st.current.id);
     };
@@ -1181,7 +1192,10 @@ function DiceShow({
     "aria-label": landed ? `サイコロの合計 ${a + b}` : "サイコロを振っています",
     onClick: e => {
       e.stopPropagation();
-      if (landed) close();else st.current.skip = true;
+      if (landed) close();else if (!st.current.skip) {
+        st.current.skip = true;
+        if (onHits) onHits(DICE_STOP);
+      }
     },
     style: {
       position: "fixed",
@@ -1941,6 +1955,216 @@ const decodeSound = buf => {
     const p = c.decodeAudioData(buf.slice(0), ok, ng);
     if (p && p.then) p.then(ok, ng);
   });
+};
+const FX_SR = 44100,
+  FX = {
+    el: {},
+    blob: {},
+    url: {},
+    on: {},
+    made: {}
+  };
+const fxWav = (ch, rate = FX_SR) => {
+  const c = Array.isArray(ch) ? ch : [ch],
+    k = c.length,
+    n = c[0].length,
+    b = new DataView(new ArrayBuffer(44 + n * k * 2)),
+    s = (o, x) => {
+      for (let i = 0; i < 4; i++) b.setUint8(o + i, x.charCodeAt(i));
+    };
+  s(0, "RIFF");
+  b.setUint32(4, 36 + n * k * 2, true);
+  s(8, "WAVE");
+  s(12, "fmt ");
+  b.setUint32(16, 16, true);
+  b.setUint16(20, 1, true);
+  b.setUint16(22, k, true);
+  b.setUint32(24, rate, true);
+  b.setUint32(28, rate * k * 2, true);
+  b.setUint16(32, k * 2, true);
+  b.setUint16(34, 16, true);
+  s(36, "data");
+  b.setUint32(40, n * k * 2, true);
+  for (let i = 0, o = 44; i < n; i++) for (let j = 0; j < k; j++, o += 2) b.setInt16(o, Math.max(-1, Math.min(1, c[j][i])) * 32767, true);
+  return new Blob([b], {
+    type: "audio/wav"
+  });
+};
+const fxLoad = (key, blob) => {
+  const a = FX.el[key] || (FX.el[key] = new Audio());
+  a.preload = "auto";
+  if (FX.blob[key] !== blob) {
+    if (FX.url[key]) URL.revokeObjectURL(FX.url[key]);
+    FX.blob[key] = blob;
+    a.src = FX.url[key] = URL.createObjectURL(blob);
+  }
+  return a;
+};
+const fxPlay = (key, blob, go) => {
+  let told = false;
+  const tell = () => {
+    if (!told) {
+      told = true;
+      if (go) go();
+    }
+  };
+  try {
+    const a = fxLoad(key, blob);
+    a.onplaying = tell;
+    if (a.currentTime) a.currentTime = 0;
+    const p = a.play();
+    if (p && p.then) p.then(() => {
+      FX.on[key] = true;
+    }, tell);
+  } catch {
+    tell();
+  }
+};
+const fxStop = key => {
+  const a = FX.el[key];
+  if (a) {
+    a.onplaying = null;
+    try {
+      a.pause();
+    } catch {}
+  }
+};
+const fxWake = key => {
+  if (!FX.on[key]) fxPlay(key, FX.made.hush || (FX.made.hush = fxWav(new Float32Array(2000))));
+};
+const fxBuf = sec => new Float32Array(Math.ceil(sec * FX_SR));
+const fxRamp = (...p) => t => {
+  let i = 1;
+  while (i < p.length - 1 && t > p[i][0]) i++;
+  const [a, u] = p[i - 1],
+    [b, v] = p[i];
+  return u * Math.pow(v / u, Math.max(0, Math.min(1, (t - a) / (b - a))));
+};
+const fxNoise = (out, at, dur, env, hz, q, low) => {
+  let x1 = 0,
+    x2 = 0,
+    y1 = 0,
+    y2 = 0,
+    c = null;
+  const o = Math.round(at * FX_SR),
+    n = Math.min(Math.floor(dur * FX_SR), out.length - o);
+  for (let i = 0; i < n; i++) {
+    const t = i / FX_SR;
+    if (!(i & 31)) {
+      const w = 2 * Math.PI * hz(t) / FX_SR,
+        k = Math.cos(w),
+        a = Math.sin(w) / (2 * q),
+        A = 1 + a;
+      c = (low ? [(1 - k) / 2, 1 - k, (1 - k) / 2] : [a, 0, -a]).concat(-2 * k, 1 - a).map(v => v / A);
+    }
+    const x = Math.random() * 2 - 1,
+      y = c[0] * x + c[1] * x1 + c[2] * x2 - c[3] * y1 - c[4] * y2;
+    x2 = x1;
+    x1 = x;
+    y2 = y1;
+    y1 = y;
+    out[o + i] += y * env(t);
+  }
+};
+const fxTone = (out, at, dur, env, hz, tri) => {
+  let ph = 0;
+  const o = Math.round(at * FX_SR),
+    n = Math.min(Math.floor(dur * FX_SR), out.length - o);
+  for (let i = 0; i < n; i++) {
+    const t = i / FX_SR;
+    ph += hz(t) / FX_SR;
+    const f = ph % 1;
+    out[o + i] += (tri ? 1 - 4 * Math.abs(f - 0.5) : Math.sin(2 * Math.PI * f)) * env(t);
+  }
+};
+const fxKnock = (out, at, v) => {
+  const o = Math.round(at * FX_SR);
+  for (let k = 0; k < 8; k++) {
+    const f = 650 * Math.pow(14.6, k / 7) * RND(0.91, 1.09),
+      d = 11 / (Math.PI * f) * FX_SR,
+      g = v * RND(0.25, 1) * Math.pow(f / 1500, 0.3) * 0.35,
+      w = 2 * Math.PI * f / FX_SR,
+      r = Math.exp(-1 / d),
+      p = RND(0, 0.6),
+      n = Math.min(Math.ceil(d * 7), out.length - o);
+    let y1 = Math.sin(p - w) / r,
+      y2 = Math.sin(p - 2 * w) / (r * r);
+    const a = 2 * r * Math.cos(w),
+      b = r * r;
+    for (let i = 0; i < n; i++) {
+      const y = a * y1 - b * y2;
+      y2 = y1;
+      y1 = y;
+      out[o + i] += y * g * Math.min(1, i / 11);
+    }
+  }
+  let z = 0;
+  for (let i = 0, n = Math.min(660, out.length - o); i < n; i++) {
+    const x = (Math.random() * 2 - 1) * Math.exp(-i / 88);
+    out[o + i] += (x - z) * v * 1.4 * Math.min(1, i / 11);
+    z = x;
+  }
+};
+const fxRoom = (out, g) => {
+  const src = out.slice();
+  for (let k = 0; k < 14; k++) {
+    const t = (0.004 + 0.05 * Math.pow(k / 13, 1.3)) * RND(0.95, 1.1),
+      d = Math.round(t * FX_SR),
+      a = g * Math.exp(-t / 0.02) * (Math.random() < 0.5 ? -0.6 : 0.6);
+    for (let i = d; i < out.length; i++) out[i] += src[i - d] * a;
+  }
+  return out;
+};
+const fxLoud = (out, g) => {
+  let z = 0;
+  for (let i = 0; i < out.length; i++) {
+    const v = Math.tanh(out[i] * g);
+    out[i] = v * 0.62 + z * 0.3;
+    z = v;
+  }
+  return fxWav(out);
+};
+const fxDice = hits => {
+  const out = fxBuf(Math.max(...hits.map(h => h[0])) + 0.4);
+  hits.forEach(([at, v]) => {
+    let t = at,
+      a = Math.pow(v, 0.7);
+    fxKnock(out, t, a);
+    for (let k = Math.round(v * 4); k > 0; k--) {
+      t += RND(0.022, 0.05);
+      a *= RND(0.5, 0.72);
+      fxKnock(out, t, a);
+    }
+  });
+  return fxLoud(fxRoom(out, 0.5), 2.6);
+};
+const fxRiichi = hit => {
+  const out = fxBuf(hit + 1.05);
+  fxNoise(out, 0, hit + 0.06, fxRamp([0, 0.001], [hit - 0.03, 0.3], [hit + 0.05, 0.001]), fxRamp([0, 320], [hit, 2600]), 1.3);
+  fxTone(out, hit, 0.56, fxRamp([0, 0.75], [0.55, 0.001]), fxRamp([0, 165], [0.3, 44]));
+  fxNoise(out, hit, 0.22, t => 0.5 * Math.pow(1 - t / 0.22, 2.4), () => 1500, 1, true);
+  fxKnock(out, hit, 0.9);
+  [[1480, 0.05], [2217, 0.035], [2960, 0.022]].forEach(([f, v], i) => fxTone(out, hit, 1, fxRamp([0.02 + i * 0.03, 0.0001], [0.05 + i * 0.03, v], [0.95, 0.0001]), () => f, true));
+  return fxLoud(fxRoom(out, 0.35), 2);
+};
+const fxSlap = () => {
+  const out = fxBuf(0.2);
+  fxNoise(out, 0, 0.085, t => 0.5 * Math.pow(0.002, t / 0.085) * Math.pow(1 - t / 0.085, 3.2), () => 2600, 0.9);
+  fxTone(out, 0, 0.155, fxRamp([0, 0.26], [0.15, 0.001]), fxRamp([0, 190], [0.13, 85]));
+  fxKnock(out, 0, 0.5);
+  return fxLoud(out, 1.9);
+};
+const fxMade = key => FX.made[key] || (FX.made[key] = key === "slap" ? fxSlap() : fxRiichi(RIICHI_HIT - 0.03));
+const fxTrim = b => {
+  const n = Math.min(b.length, Math.floor(SFX_MAX * b.sampleRate)),
+    cut = b.length > n ? Math.floor(0.7 * b.sampleRate) : 0;
+  return fxWav(Array.from({
+    length: Math.min(2, b.numberOfChannels)
+  }, (_, c) => {
+    const f = b.getChannelData(c).slice(0, n);
+    for (let i = 0; i < n; i++) f[i] *= 0.9 * (cut && i > n - cut ? (n - i) / cut : 1);
+    return f;
+  }), b.sampleRate);
 };
 const WIND_ART = {
   st: "",
@@ -11697,45 +11921,7 @@ function MahjongApp() {
     } catch {}
     if (sex !== "f") u.pitch = 0.7;
   };
-  const playTileSlap = () => {
-    try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      if (!audioCtxRef.current) audioCtxRef.current = new AC();
-      const ctx = audioCtxRef.current;
-      if (ctx.state === "suspended") ctx.resume();
-      const t0 = ctx.currentTime + 0.005;
-      const dur = 0.085;
-      const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
-      const d = buf.getChannelData(0);
-      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3.2);
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      const bp = ctx.createBiquadFilter();
-      bp.type = "bandpass";
-      bp.frequency.value = 2600;
-      bp.Q.value = 0.9;
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.5, t0);
-      g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-      src.connect(bp);
-      bp.connect(g);
-      g.connect(ctx.destination);
-      src.start(t0);
-      src.stop(t0 + dur);
-      const osc = ctx.createOscillator();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(190, t0);
-      osc.frequency.exponentialRampToValueAtTime(85, t0 + 0.13);
-      const og = ctx.createGain();
-      og.gain.setValueAtTime(0.26, t0);
-      og.gain.exponentialRampToValueAtTime(0.001, t0 + 0.15);
-      osc.connect(og);
-      og.connect(ctx.destination);
-      osc.start(t0);
-      osc.stop(t0 + 0.16);
-    } catch {}
-  };
+  const playTileSlap = () => fxPlay("slap", fxMade("slap"));
   const playVoice = (text, done, force, sex = "m") => {
     let called = false;
     const finish = () => {
@@ -22282,6 +22468,7 @@ input, select { padding: 10px 14px; }
       i.src = "assets/tiles/stick.webp";
     }
   }, [view, riichiFx]);
+  const diceEndRef = React.useRef(0);
   const [diceShow, setDiceShow] = useState(null);
   const [diceSoundOn, setDiceSoundOn] = useState(() => {
     try {
@@ -22295,18 +22482,6 @@ input, select { padding: 10px 14px; }
     try {
       localStorage.setItem("mj_dice_sound", on ? "1" : "0");
     } catch {}
-  };
-  const audioCtxRef = React.useRef(null);
-  const wakeAudio = () => {
-    try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return null;
-      if (!audioCtxRef.current) audioCtxRef.current = new AC();
-      if (audioCtxRef.current.state !== "running") audioCtxRef.current.resume();
-      return audioCtxRef.current;
-    } catch {
-      return null;
-    }
   };
   const [riichiSfxOn, setRiichiSfxOn] = useState(() => {
     try {
@@ -22324,8 +22499,7 @@ input, select { padding: 10px 14px; }
   };
   const [mySfx, setMySfx] = useState(null);
   const [sfxNote, setSfxNote] = useState(null);
-  const sfxBuf = React.useRef(null),
-    sfxSrc = React.useRef(null);
+  const sfxWav = React.useRef(null);
   React.useEffect(() => {
     let live = true;
     (async () => {
@@ -22334,7 +22508,7 @@ input, select { padding: 10px 14px; }
         if (!v || !v.buf) return;
         const b = await decodeSound(v.buf);
         if (live) {
-          sfxBuf.current = b;
+          sfxWav.current = fxTrim(b);
           setMySfx({
             name: v.name,
             sec: b.duration
@@ -22346,15 +22520,6 @@ input, select { padding: 10px 14px; }
       live = false;
     };
   }, []);
-  const stopSfx = () => {
-    const s = sfxSrc.current;
-    sfxSrc.current = null;
-    if (s) {
-      try {
-        s.stop();
-      } catch {}
-    }
-  };
   const pickSfx = async file => {
     setSfxNote(null);
     if (file.size > SFX_BYTES) {
@@ -22368,7 +22533,7 @@ input, select { padding: 10px 14px; }
       const buf = await file.arrayBuffer(),
         b = await decodeSound(buf),
         name = String(file.name || "選んだ音").slice(0, 60);
-      sfxBuf.current = b;
+      sfxWav.current = fxTrim(b);
       setMySfx({
         name,
         sec: b.duration
@@ -22398,8 +22563,8 @@ input, select { padding: 10px 14px; }
     }
   };
   const dropSfx = () => {
-    stopSfx();
-    sfxBuf.current = null;
+    fxStop("riichi");
+    sfxWav.current = null;
     setMySfx(null);
     setSfxNote({
       ok: true,
@@ -22408,134 +22573,26 @@ input, select { padding: 10px 14px; }
     SND.del("riichi").catch(() => {});
   };
   const playRiichiSound = force => {
-    if (!force && (!riichiSfxOn || !riichiFx && !sfxBuf.current)) return;
-    try {
-      const ctx = wakeAudio();
-      if (!ctx) return;
-      stopSfx();
-      const mine = sfxBuf.current;
-      if (mine) {
-        const s = ctx.createBufferSource(),
-          g = ctx.createGain(),
-          at = ctx.currentTime + 0.01,
-          len = Math.min(mine.duration, SFX_MAX);
-        s.buffer = mine;
-        g.gain.setValueAtTime(0.9, at);
-        if (mine.duration > SFX_MAX) {
-          g.gain.setValueAtTime(0.9, at + len - 0.7);
-          g.gain.linearRampToValueAtTime(0.0001, at + len);
-        }
-        s.connect(g);
-        g.connect(ctx.destination);
-        s.start(at);
-        s.stop(at + len + 0.02);
-        sfxSrc.current = s;
-        return;
-      }
-      const t0 = ctx.currentTime + 0.01,
-        hit = t0 + RIICHI_HIT,
-        noise = (sec, pow) => {
-          const b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * sec), ctx.sampleRate),
-            d = b.getChannelData(0);
-          for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, pow);
-          const s = ctx.createBufferSource();
-          s.buffer = b;
-          return s;
-        };
-      const w = noise(RIICHI_HIT + 0.06, 0),
-        bp = ctx.createBiquadFilter(),
-        g = ctx.createGain();
-      bp.type = "bandpass";
-      bp.Q.value = 1.3;
-      bp.frequency.setValueAtTime(320, t0);
-      bp.frequency.exponentialRampToValueAtTime(2600, hit);
-      g.gain.setValueAtTime(0.001, t0);
-      g.gain.exponentialRampToValueAtTime(0.3, hit - 0.03);
-      g.gain.exponentialRampToValueAtTime(0.001, hit + 0.05);
-      w.connect(bp);
-      bp.connect(g);
-      g.connect(ctx.destination);
-      w.start(t0);
-      w.stop(hit + 0.06);
-      const o = ctx.createOscillator(),
-        og = ctx.createGain();
-      o.type = "sine";
-      o.frequency.setValueAtTime(165, hit);
-      o.frequency.exponentialRampToValueAtTime(44, hit + 0.3);
-      og.gain.setValueAtTime(0.75, hit);
-      og.gain.exponentialRampToValueAtTime(0.001, hit + 0.55);
-      o.connect(og);
-      og.connect(ctx.destination);
-      o.start(hit);
-      o.stop(hit + 0.56);
-      const n = noise(0.22, 2.4),
-        lp = ctx.createBiquadFilter(),
-        ng = ctx.createGain();
-      lp.type = "lowpass";
-      lp.frequency.value = 1500;
-      ng.gain.value = 0.5;
-      n.connect(lp);
-      lp.connect(ng);
-      ng.connect(ctx.destination);
-      n.start(hit);
-      [[1480, 0.05], [2217, 0.035], [2960, 0.022]].forEach(([f, v], i) => {
-        const s = ctx.createOscillator(),
-          sg = ctx.createGain();
-        s.type = "triangle";
-        s.frequency.value = f;
-        sg.gain.setValueAtTime(0.0001, hit + 0.02 + i * 0.03);
-        sg.gain.exponentialRampToValueAtTime(v, hit + 0.05 + i * 0.03);
-        sg.gain.exponentialRampToValueAtTime(0.0001, hit + 0.95);
-        s.connect(sg);
-        sg.connect(ctx.destination);
-        s.start(hit);
-        s.stop(hit + 1);
-      });
-    } catch {}
+    if (!force && (!riichiSfxOn || !riichiFx && !sfxWav.current)) return;
+    fxPlay("riichi", sfxWav.current || fxMade("riichi"));
   };
-  const playDiceSound = (force, hits) => {
-    if (!diceSoundOn && !force) return;
-    try {
-      const ctx = wakeAudio();
-      if (!ctx) return;
-      const clack = (t, vol, freq) => {
-        const dur = 0.05;
-        const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
-        const d = buf.getChannelData(0);
-        for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2.2);
-        const src = ctx.createBufferSource();
-        src.buffer = buf;
-        const bp = ctx.createBiquadFilter();
-        bp.type = "bandpass";
-        bp.frequency.value = freq;
-        bp.Q.value = 1.1;
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(vol, t);
-        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-        src.connect(bp);
-        bp.connect(g);
-        g.connect(ctx.destination);
-        src.start(t);
-        src.stop(t + dur);
-      };
-      const now = ctx.currentTime + 0.01;
-      if (hits) {
-        hits.forEach(([at, v]) => {
-          clack(now + at, 0.12 + v * 0.42, 900 + v * 700 + Math.random() * 900);
-          if (v > 0.6) clack(now + at + 0.028, v * 0.2, 2100 + Math.random() * 1200);
-        });
-        return;
-      }
-      let tt = now;
-      const hits = 9 + Math.floor(Math.random() * 3);
-      for (let i = 0; i < hits; i++) {
-        const prog = i / hits;
-        clack(tt, 0.22 + Math.random() * 0.16, 1500 + Math.random() * 2300);
-        tt += 0.028 + prog * 0.085 + Math.random() * 0.028;
-      }
-      clack(tt + 0.02, 0.5, 1050);
-      clack(tt + 0.11, 0.32, 850);
-    } catch {}
+  React.useEffect(() => {
+    if (view === "game") {
+      fxLoad("riichi", sfxWav.current || fxMade("riichi"));
+      fxLoad("slap", fxMade("slap"));
+    }
+  }, [view, mySfx]);
+  const playDiceSound = (force, hits, go) => {
+    if (!diceSoundOn && !force) {
+      if (go) go();
+      return;
+    }
+    let h = hits;
+    if (!h) {
+      const p = rollPlan(3, 5, 1.85);
+      h = [...p.A.hits, ...p.B.hits].map(([t, v]) => [Math.max(0, t - 0.15), v]);
+    }
+    fxPlay("dice", fxDice(h), go);
   };
   const [wallBlink, setWallBlink] = useState(false);
   const wallBlinkTimer = React.useRef(null);
@@ -22785,7 +22842,7 @@ input, select { padding: 10px 14px; }
   const throwDice = (turn, done) => {
     const a = 1 + Math.floor(Math.random() * 6),
       b = 1 + Math.floor(Math.random() * 6);
-    wakeAudio();
+    if (diceSoundOn) fxWake("dice");
     try {
       if (navigator.vibrate) navigator.vibrate(20);
     } catch {}
@@ -22799,7 +22856,7 @@ input, select { padding: 10px 14px; }
     return [a, b];
   };
   const rollDice = () => {
-    if (diceShow) return;
+    if (diceShow || Date.now() - diceEndRef.current < 800) return;
     const turnTo = sum => tableMode ? (PC === 3 ? [0, -90, 90] : [0, -90, 180, 90])[(dealerIdx + sum - 1 - seatRot + PC * 9) % PC] || 0 : 0;
     setDiceVals(throwDice(turnTo, () => diceLanded()));
     setWallBlink(false);
@@ -23340,7 +23397,7 @@ input, select { padding: 10px 14px; }
       gap: 8
     }
   }, React.createElement("label", {
-    onPointerDown: () => wakeAudio(),
+    onClick: () => fxWake("riichi"),
     style: {
       flex: "1 1 150px",
       display: "flex",
@@ -42124,8 +42181,9 @@ input, select { padding: 10px 14px; }
     a: diceShow.a,
     b: diceShow.b,
     turn: diceShow.turn,
-    onHits: h => playDiceSound(false, h),
+    onHits: (h, go) => playDiceSound(false, h, go),
     onDone: () => {
+      diceEndRef.current = Date.now();
       setDiceShow(null);
       diceShow.done();
     }
