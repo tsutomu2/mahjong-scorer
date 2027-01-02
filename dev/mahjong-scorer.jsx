@@ -4182,8 +4182,8 @@ function MahjongApp() {
   const [winBy, setWinBy] = useState(() => { try { const v = localStorage.getItem("mj_win_by"); return v === "photo" || v === "hand" ? v : "both"; } catch { return "both"; } });
   const saveWinBy = (v) => { setWinBy(v); try { localStorage.setItem("mj_win_by", v); } catch {} };
   const byPhoto = winBy !== "hand", byHand = winBy !== "photo";
-  // 写真だけにしていても、2人同時のロンや圏外のときのために、手で入れる道は「📋 修正」の中に残す
-  const HAND_AT = byHand ? "「アガリ入力」" : "「📋 修正」の中の「アガリ入力」";
+  // 写真だけにしていても、2人同時のロンや圏外のときのために、手で入れる道は「⚙️ 設定」の中に残す
+  const HAND_AT = byHand ? "「アガリ入力」" : "「⚙️ 設定」の中の「アガリ入力」";
   const [photoApply, setPhotoApply] = useState(false);   // 写真の結果をスコアに反映する合図
   const [, setPhotoConfTick] = useState(0);              // APIキーを入れた・消したときに、設定の見出しを描き直す
   // 1回でも使ったことがあれば、押してすぐカメラを開く（初めてのときは撮り方の図を先に見せる）
@@ -8923,7 +8923,7 @@ input, select { padding: 10px 14px; }
     FRIEND_LINK(myCode),
   );
 
-  const [tmMenu, setTmMenu] = useState(false);               // 卓上の📋メニュー
+  const [tmMenu, setTmMenu] = useState(null);                // 卓の「⚙️ 設定」。null=閉じている / "top"=一覧 / "voice" など=その中の設定
   // 卓の上の「順位と点数の一覧」を出すか（この端末だけで覚える）
   const [rankOpen, setRankOpen] = useState(() => { try { return localStorage.getItem("mj_rank_list") !== "0"; } catch { return true; } });
   const toggleRank = () => { const v = !rankOpen; setRankOpen(v); try { localStorage.setItem("mj_rank_list", v ? "1" : "0"); } catch {} };
@@ -9217,7 +9217,7 @@ input, select { padding: 10px 14px; }
   }, []);
 
   // ── 直前の入力を取り消す ──
-  // アガリ・流局・チョンボを反映したあと、「修正」を開くと「直前の入力を取り消す」が出る（卓の画面には出さない）。
+  // アガリ・流局・チョンボを反映したあと、「⚙️ 設定 → 局の修正」を開くと「直前の入力を取り消す」が出る（卓の画面には出さない）。
   // 取り消すと、入力を始める前の局面（点数・局・本場・リーチ・供託）へまるごと戻す。
   // 入力の途中でない間は「いまの局面」を控え続け、局が増えた瞬間にその控えを取り消し用にする
   const stableSnapRef = React.useRef(null);
@@ -9691,6 +9691,28 @@ input, select { padding: 10px 14px; }
     </div>
     
   );
+  // アガリの入れ方（設定画面と、卓の「設定」で共用）
+  const winByPanel = () => (
+    <>
+      <div style={{ display: "grid", gap: 8 }}>
+        {[["both", "どちらも使える", "対局の画面に「写真でアガリ」と「アガリ入力」の両方を出します"],
+          ["photo", "写真でアガリだけ", "「アガリ入力」は卓の「⚙️ 設定」の中に入れます。2人同時のロンや、写真を使えないときに使ってください"],
+          ["hand", "アガリ入力だけ", "写真のボタンを出しません。つないだスマホからも、アガリの写真は送れなくなります"]].map(([v, l, d]) => (
+          <button key={v} data-winby={v} aria-pressed={winBy === v} onClick={() => saveWinBy(v)} style={{
+            display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "12px 12px", borderRadius: 11, cursor: "pointer",
+            border: `2px solid ${winBy === v ? t.ac : t.bd}`, background: winBy === v ? t.acS : "transparent", color: t.tx,
+          }}>
+            <span aria-hidden="true" style={{ flexShrink: 0, width: 20, height: 20, borderRadius: 10, border: `2px solid ${winBy === v ? t.ac : t.dm}`, display: "flex", alignItems: "center", justifyContent: "center" }}>{winBy === v && <span style={{ width: 10, height: 10, borderRadius: 5, background: t.ac }} />}</span>
+            <span style={{ minWidth: 0 }}>
+              <span style={{ display: "block", fontSize: 15, fontWeight: 800, lineHeight: 1.5 }}>{l}</span>
+              <span style={{ display: "block", fontSize: 12, color: t.dm, lineHeight: 1.6, textWrap: "pretty" }}>{d}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+      {winBy === "photo" && !photoRoute() && <div style={{ fontSize: 13, color: t.gd, lineHeight: 1.7, marginTop: 10 }}>写真を使うには、「写真で点数計算」でAPIキーを入れてください</div>}
+    </>
+  );
   const screenPanelCard = () => (
         <div style={{ ...card, padding: 16, marginTop: 4 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
@@ -9942,8 +9964,8 @@ input, select { padding: 10px 14px; }
             {ruleEditMode ? "✓ 変更を終える" : "✏️ ルールを変更する"}
           </button>
 
-          {/* 音・サイコロ・画面の設定（変更はすぐ保存される） */}
-          {!ruleEditMode && (
+          {/* 音・サイコロ・画面の設定（変更はすぐ保存される）。卓の画面では「⚙️ 設定」にあるので出さない */}
+          {!ruleEditMode && !tableMode && (
             <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${t.bd}` }}>
               <div style={{ fontSize: 12, fontWeight: 700, color: t.dm, letterSpacing: "0.05em" }}>
                 音・サイコロ・画面の設定
@@ -11682,23 +11704,7 @@ input, select { padding: 10px 14px; }
             {secHdr("winby", "🀄", "アガリの入れ方", { both: "どちらも使える", photo: "写真でアガリだけ", hand: "アガリ入力だけ" }[winBy])}
             {setOpen === "winby" && (
               <div style={{ ...card, padding: 16, marginTop: 4 }}>
-                <div style={{ display: "grid", gap: 8 }}>
-                  {[["both", "どちらも使える", "対局の画面に「写真でアガリ」と「アガリ入力」の両方を出します"],
-                    ["photo", "写真でアガリだけ", "「アガリ入力」は「📋 修正」の中に入れます。2人同時のロンや、写真を使えないときに使ってください"],
-                    ["hand", "アガリ入力だけ", "写真のボタンを出しません。つないだスマホからも、アガリの写真は送れなくなります"]].map(([v, l, d]) => (
-                    <button key={v} data-winby={v} aria-pressed={winBy === v} onClick={() => saveWinBy(v)} style={{
-                      display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "12px 12px", borderRadius: 11, cursor: "pointer",
-                      border: `2px solid ${winBy === v ? t.ac : t.bd}`, background: winBy === v ? t.acS : "transparent", color: t.tx,
-                    }}>
-                      <span aria-hidden="true" style={{ flexShrink: 0, width: 20, height: 20, borderRadius: 10, border: `2px solid ${winBy === v ? t.ac : t.dm}`, display: "flex", alignItems: "center", justifyContent: "center" }}>{winBy === v && <span style={{ width: 10, height: 10, borderRadius: 5, background: t.ac }} />}</span>
-                      <span style={{ minWidth: 0 }}>
-                        <span style={{ display: "block", fontSize: 15, fontWeight: 800, lineHeight: 1.5 }}>{l}</span>
-                        <span style={{ display: "block", fontSize: 12, color: t.dm, lineHeight: 1.6, textWrap: "pretty" }}>{d}</span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                {winBy === "photo" && !photoRoute() && <div style={{ fontSize: 13, color: t.gd, lineHeight: 1.7, marginTop: 10 }}>写真を使うには、下の「写真で点数計算」でAPIキーを入れてください</div>}
+                {winByPanel()}
               </div>
             )}
 
@@ -14770,70 +14776,88 @@ input, select { padding: 10px 14px; }
   // ── TABLE MODE (卓上モード) ──
   // 卓の中央にスマホを置き、各プレイヤーが自分の点数を正面から読める向きに回転
   // ══════════════════════════════════
-  // 卓上の📋メニュー。「局の修正」と「ルールの確認・変更」を選ばせる
+  // 卓の「⚙️ 設定」。この対局の直し（局の修正・ルール・チョンボ）と、アプリの設定（音・写真など）をまとめる
   const openHandWinRef = React.useRef(() => {});   // 卓の「アガリ入力」と同じ動き
   const TableMenuModal = () => {
     if (!tmMenu) return null;
-    const close = () => setTmMenu(false);
-    const canFix = rounds.length > 0;
+    const close = () => setTmMenu(null), canFix = rounds.length > 0, idle = !reviewing && fixIdx === null;
+    const head = (x) => <div style={{ fontSize: 12, fontWeight: 700, color: t.dm, letterSpacing: "0.05em", margin: "12px 0 7px" }}>{x}</div>;
     const item = (icon, label, hint, on, disabled) => (
       <button onClick={disabled ? undefined : on} disabled={!!disabled} style={{
-        width: "100%", textAlign: "left", cursor: disabled ? "default" : "pointer",
-        padding: "14px 14px", borderRadius: 12, marginBottom: 8, minHeight: 34,
+        width: "100%", textAlign: "left", cursor: disabled ? "default" : "pointer", boxSizing: "border-box",
+        padding: "9px 12px", borderRadius: 11, marginBottom: 7, minHeight: 54,
         border: `1px solid ${disabled ? t.bd : t.ac}55`,
         background: disabled ? t.sf : t.acS, opacity: disabled ? 0.5 : 1,
         display: "flex", alignItems: "center", gap: 11,
       }}>
-        <span style={{ fontSize: 20, flexShrink: 0 }}>{icon}</span>
+        <span style={{ fontSize: 19, flexShrink: 0 }}>{icon}</span>
         <span style={{ minWidth: 0 }}>
-          <span style={{ display: "block", fontSize: 15, fontWeight: 800, color: disabled ? t.dm : t.tx, textWrap: "balance" }}>{label}</span>
-          <span style={{ display: "block", fontSize: 11, color: t.dm, marginTop: 2, lineHeight: 1.6, textWrap: "balance" }}>{hint}</span>
+          <span style={{ display: "block", fontSize: 15, fontWeight: 800, lineHeight: 1.4, color: disabled ? t.dm : t.tx, textWrap: "balance" }}>{label}</span>
+          <span style={{ display: "block", fontSize: 11, color: t.dm, lineHeight: 1.5, textWrap: "balance" }}>{hint}</span>
         </span>
       </button>
     );
+    const SETS = [["voice", "🔊", "音の設定", () => voicePanelCard()], ["photo", "📷", "写真の読み取り", () => <ClaudeKeyPanel t={t} onSaved={() => setPhotoConfTick(n => n + 1)} />],
+      ["winby", "🀄", "アガリの入れ方", () => winByPanel()], ["dice", "🎲", "サイコロ", () => dicePanelCard()], ["screen", "💡", "画面", () => screenPanelCard()]];
+    const cur = SETS.find(x => x[0] === tmMenu);
     return (
-      <div style={{
+      <div data-tablemenu={tmMenu} style={{
         position: "fixed", inset: 0, background: "rgba(0,0,0,0.75)", zIndex: 120,
         display: "flex", alignItems: "flex-start", justifyContent: "center",
-        padding: "20px 16px",
-        paddingTop: "calc(env(safe-area-inset-top, 0px) + 20px)",
-        paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 20px)",
+        padding: "16px 16px",
+        paddingTop: "calc(env(safe-area-inset-top, 0px) + 16px)",
+        paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)",
         overflowY: "auto",
       }} onClick={close}>
         <div style={{
           ...card, maxWidth: 400, width: "100%", margin: 0,
         }} onClick={e => e.stopPropagation()}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-            <span style={{ fontSize: 16, fontWeight: 800, color: t.tx }}>メニュー</span>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ fontSize: 17, fontWeight: 800, color: t.tx }}>{cur ? `${cur[1]} ${cur[2]}` : "設定"}</span>
             <button aria-label="閉じる" style={{ background: "none", border: "none", color: t.dm, fontSize: 20, cursor: "pointer", lineHeight: 1, minWidth: 34, minHeight: 34, padding: "0 6px" }}
               onClick={close}>✕</button>
           </div>
-          {!byHand && !reviewing && fixIdx === null && item("🀄", "アガリ入力",
-            "2人同時のロンや、写真を使えないときに、手で入れます",
-            () => { setTmMenu(false); setTmDrawMode(false); openHandWinRef.current(); })}
-          {!byPhoto && !reviewing && fixIdx === null && item("🔍", "リーチの待ちを調べる",
-            "手牌の写真か、並べた牌から、待ち牌と点数を出します",
-            () => { setTmMenu(false); setPhotoUI({ mode: "wait", file: null }); })}
-          {item("✏️", "局の修正",
-            canFix ? "終わった局を選んで入力し直します" : "まだ終わった局がありません",
-            () => { setTmMenu(false); setEditingRoundIdx(null); setShowRoundEdit(true); },
-            !canFix)}
-          {item("📋", "ルールの確認・変更",
-            "この対局のルールを確認して、その場で変えられます",
-            () => { setTmMenu(false); setShowRuleCheck(true); })}
-          {/* 誤ロンなどは「アガリ入力」から探されることが多いので、ここにも入口を置く */}
-          {!reviewing && fixIdx === null && item("⚠️", "チョンボ",
-            "誤ロン・誤ツモなどの罰符を入れます（局はやり直し）",
-            () => { setTmMenu(false); setTmWinStep(null); setTmDrawMode(false); openChombo(); })}
-          {!reviewing && item("⏸", "対局を保留",
-            "メニューに戻ります。「対局のつづきを再開」から戻れます",
-            () => {
-              setTmMenu(false);
-              if (!window.confirm("対局を保留して、メニューに戻りますか？\n（メニューの「対局のつづきを再開」から戻れます）")) return;
-              setSuspendedGame(snapshotGame()); markPaused();
-              setGameStarted(false); setHomeCat(null); setView("title");
-            })}
-          <button style={{ ...actionBtn(), marginTop: 4 }} onClick={close}>閉じる</button>
+          {cur ? (
+            <>
+              <div style={{ margin: "10px 0 12px" }}>{cur[3]()}</div>
+              <button style={{ ...actionBtn(), marginBottom: 0 }} onClick={() => setTmMenu("top")}>← 戻る</button>
+            </>
+          ) : (
+            <>
+              {head("この対局")}
+              {!byHand && idle && item("🀄", "アガリ入力",
+                "2人同時のロンや、写真を使えないときに、手で入れます",
+                () => { close(); setTmDrawMode(false); openHandWinRef.current(); })}
+              {!byPhoto && idle && item("🔍", "リーチの待ちを調べる",
+                "手牌の写真か、並べた牌から、待ち牌と点数を出します",
+                () => { close(); setPhotoUI({ mode: "wait", file: null }); })}
+              {item("✏️", "局の修正",
+                canFix ? "終わった局を選んで入力し直します" : "まだ終わった局がありません",
+                () => { close(); setEditingRoundIdx(null); setShowRoundEdit(true); },
+                !canFix)}
+              {item("📋", "ルールの確認・変更",
+                "この対局のルールを確認して、その場で変えられます",
+                () => { close(); setShowRuleCheck(true); })}
+              {/* 誤ロンなどは「アガリ入力」から探されることが多いので、ここにも入口を置く */}
+              {idle && item("⚠️", "チョンボ",
+                "誤ロン・誤ツモなどの罰符を入れます（局はやり直し）",
+                () => { close(); setTmWinStep(null); setTmDrawMode(false); openChombo(); })}
+              {head("アプリの設定")}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: 7 }}>
+                {SETS.map(([id, icon, label], k) => (
+                  <button key={id} data-tset={id} onClick={() => setTmMenu(id)} style={{
+                    gridColumn: k < 2 ? "span 3" : "span 2", minHeight: 58, padding: "8px 3px", borderRadius: 11, cursor: "pointer", boxSizing: "border-box",
+                    border: `1px solid ${t.bd}`, background: t.sf, color: t.tx,
+                    display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3,
+                  }}>
+                    <span style={{ fontSize: 18, lineHeight: 1.1 }}>{icon}</span>
+                    <span style={{ fontSize: 12, fontWeight: 700, lineHeight: 1.3, textWrap: "balance" }}>{label}</span>
+                  </button>
+                ))}
+              </div>
+              <button style={{ ...actionBtn(), marginTop: 12, marginBottom: 0 }} onClick={close}>閉じる</button>
+            </>
+          )}
         </div>
       </div>
     );
@@ -15330,8 +15354,8 @@ input, select { padding: 10px 14px; }
           </div>
         ) : (
           <div style={{ display: "flex", gap: BAR_GAP }}>
-            <button aria-label="メニュー" style={barIcon()}
-              onClick={() => setTmMenu(true)}>{withLabel("📋", "修正")}</button>
+            <button aria-label="設定" data-tableset style={barIcon()}
+              onClick={() => setTmMenu("top")}>{withLabel("⚙️", "設定")}</button>
             {rankBtn()}
             {(byHand || fixIdx !== null) && <button style={barMain("p")} onClick={openHandWin}>アガリ入力</button>}
             <button style={barMain()} onClick={() => { setDrawTenpai(fixSeedTenpai()); setTmDrawMode(true); }}>流局</button>
@@ -18861,6 +18885,9 @@ input, select { padding: 10px 14px; }
     if (CAM.close) { CAM.close(); return true; }
     if (photoUI) { setPhotoUI(null); return true; }
     if (roomOpen) { setRoomOpen(false); return true; }
+    if (showRoundEdit) { setShowRoundEdit(false); setEditingRoundIdx(null); return true; }
+    if (showRuleCheck) { setShowRuleCheck(false); setRuleEditMode(false); setRcSet(null); return true; }
+    if (tmMenu) { setTmMenu(tmMenu === "top" ? null : "top"); return true; }
     if (qrOpen) { setQrOpen(false); return true; }
     if (sendPick) { setSendPick(null); setSendSel([]); return true; }
     if (showInstall) { setShowInstall(false); return true; }
