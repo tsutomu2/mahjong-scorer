@@ -11113,6 +11113,7 @@ input, select { padding: 10px 14px; }
         {sub && <span style={{ fontSize: 12, color: t.dm, whiteSpace: "nowrap" }}>{sub}</span>}
       </button>
     );
+    const lowH = window.innerHeight < 740;   // 背の低い画面では、題字の下の一言を出さず、メニューが1画面に収まるようにする
     // はじめて開いたときだけ名前を聞く。すでに記録がある人には出さない
     const needOnboard = !booting && !obDone && !myName && presetNames.length === 0;
     // 起動直後はタイトルだけを見せる。演出が終わったらメニューを順に出す。
@@ -11127,6 +11128,7 @@ input, select { padding: 10px 14px; }
     return (
       <div onClick={intro ? () => setBooting(false) : undefined} style={{
         ...body, minHeight: "100%", display: "flex", flexDirection: "column", justifyContent: "center", paddingTop: 8,
+        ...(lowH ? { paddingBottom: 14 } : null),
         position: "relative",
         background: intro
           ? "radial-gradient(circle at 50% 44%, rgba(22,74,50,0.55) 0%, rgba(10,15,20,0) 62%)"
@@ -11183,7 +11185,7 @@ input, select { padding: 10px 14px; }
 
         {/* ロゴ（演出中は少し下・少し大きく見せて、メニューが出るときに定位置へ収める） */}
         <div style={{
-          textAlign: "center", marginBottom: 22, position: "relative", zIndex: 1,
+          textAlign: "center", marginBottom: lowH ? 14 : 22, position: "relative", zIndex: 1,
           transform: intro ? "translateY(76px) scale(1.06)" : "translateY(0) scale(1)",
           transition: "transform 0.85s cubic-bezier(.2,.9,.3,1)",
         }}>
@@ -11232,7 +11234,7 @@ input, select { padding: 10px 14px; }
               }} />
             )}
           </div>
-          <div style={{
+          {!lowH && <><div style={{
             height: 2, width: 200, margin: "12px auto 9px",
             background: `linear-gradient(90deg, transparent, ${t.gd}, transparent)`,
             animation: intro ? "bootLine 0.7s 1.15s ease-out both" : undefined,
@@ -11241,7 +11243,7 @@ input, select { padding: 10px 14px; }
             fontSize: 14, color: "#c3d0e0", marginTop: 2,
             animation: intro ? "bootSub 0.8s 1.7s ease-out both" : undefined,
             opacity: intro ? undefined : 0.9,   // bootSub の終わりの値に合わせる
-          }}>卓の真ん中に置いて使えます</div>
+          }}>卓の真ん中に置いて使えます</div></>}
         </div>
 
         {/* はじめて開いたときだけ、名前を1つ聞く。演出が終わってから出す。
@@ -11344,6 +11346,23 @@ input, select { padding: 10px 14px; }
             })}
           </div>
         </div>
+        {/* 画面をスリープさせない（設定の「画面設定」と同じもの）。使えない端末では出さない */}
+        {wakeSupported && (
+          <button data-awake role="switch" aria-checked={keepAwake} onClick={() => saveKeepAwake(!keepAwake)} style={{
+            width: "100%", marginTop: 8, minHeight: 46, padding: "6px 12px", borderRadius: 13, cursor: "pointer",
+            border: `1px solid ${t.bd}`, background: t.card, color: t.tx, textAlign: "left",
+            display: "flex", alignItems: "center", gap: 9, ...reveal(5),
+          }}>
+            <span aria-hidden="true" style={{ fontSize: 17, lineHeight: 1, flexShrink: 0 }}>🔆</span>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ display: "block", fontSize: "clamp(11.5px, 4vw, 14px)", fontWeight: 800, whiteSpace: "nowrap" }}>画面をスリープさせない</span>
+              {keepAwake && wakeState === "failed" && <span style={{ display: "block", fontSize: 12, color: t.gd, lineHeight: 1.5 }}>{phrase("低電力モードのときは|使えません")}</span>}
+            </span>
+            <span aria-hidden="true" style={{ flexShrink: 0, width: 48, height: 26, borderRadius: 13, background: keepAwake ? t.ac : t.bd, position: "relative", transition: "background 0.2s" }}>
+              <span style={{ position: "absolute", top: 3, left: keepAwake ? 25 : 3, width: 20, height: 20, borderRadius: "50%", background: "#fff", transition: "left 0.2s" }} />
+            </span>
+          </button>
+        )}
 
         {/* 新しい版が届いたら知らせる。切り替えは押してもらってから
             （対局の途中で入れ替わらないようにする） */}
