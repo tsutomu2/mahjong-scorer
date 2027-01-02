@@ -488,7 +488,7 @@ const RateSetting = ({ t, rate, onChange, unit, onUnitChange }) => {
             ))}
           </div>
         </div>
-        <button onClick={() => onChange(on ? 0 : 0.1)} style={{
+        <button role="switch" aria-checked={on} aria-label="ポイント換算" onClick={() => onChange(on ? 0 : 0.1)} style={{
           // スイッチの見た目は48×28のまま、指で押せるよう当たり判定だけ縦に広げる
           width: 48, minHeight: 34, border: "none", padding: 0, cursor: "pointer",
           background: "transparent", flexShrink: 0,
@@ -543,6 +543,17 @@ const RateSetting = ({ t, rate, onChange, unit, onUnitChange }) => {
           {rateValid ? "0.001 〜 10 の範囲で入力（入力するとそのまま反映されます）" : "0.001 〜 10 の範囲で入力してください"}
         </div>
 
+        {/* 何点がいくつになるか。割合や単位を打ち直すと、その場で変わる */}
+        <div data-rateex style={{ marginTop: 14, padding: "10px 12px 6px", borderRadius: 10, background: t.sf, border: `1px solid ${t.bd}` }}>
+          <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 2 }}>換算の例</div>
+          {[1000, 5000, 10000, 30000].map((p, k) => (
+            <div key={p} style={{ display: "flex", alignItems: "baseline", gap: 6, padding: "7px 0", borderTop: k ? `1px solid ${t.bd}55` : "none", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+              <span style={{ flex: "0 0 68px", textAlign: "right", fontSize: 15, fontWeight: 700 }}>{p.toLocaleString()}点</span>
+              <span style={{ fontSize: 13, color: t.dm }}>＝</span>
+              <span style={{ fontSize: 17, fontWeight: 900, color: t.gd }}>{GOLD_LABEL(GOLD(p / 1000, rate))} {U}</span>
+            </div>
+          ))}
+        </div>
       </>)}
     </div>
   );
@@ -3624,7 +3635,7 @@ function MahjongApp() {
     kiriage: true,          // 切り上げ満貫（4翻30符・3翻60符を満貫扱い）
     doubleYakuman: false,   // ダブル役満（役満の複合を2倍・3倍で計算）
     honbaUnit: 300,         // 1本場の点数（三麻連盟ルールは600）
-    rate: 0,                // ポイント換算（1点あたりの単位）。0=なし
+    rate: 0.1,              // ポイント換算（1点あたりの単位）。0=なし
     rateUnit: "G",          // 換算の単位名（3文字以内。お金の単位は使わない）
     kazoeYakuman: true,     // 数え役満（OFFなら11翻以上は三倍満どまり）
     orasYame: true,         // オーラスで親がトップなら終了（アガリやめ・テンパイやめ）
@@ -3635,11 +3646,11 @@ function MahjongApp() {
     umaKey: "10-20",        // ウマ（順位点）
     uma: [20, 10, -10, -20],
   };
-  // これまでの初期ルール（30,000点持ち・30,000点返し・ウマなし・あがり連荘・切り上げ満貫なし）。
+  // これまでの初期ルール（30,000点持ち・30,000点返し・ウマなし・あがり連荘・切り上げ満貫なし・ポイント換算なし）。
   // すでに使っている人は、初期ルールを変えても今までどおり遊べるよう、こちらを保存しておく
   const PREV_FACTORY_RULES = {
     ...FACTORY_RULES,
-    tenpaiRenchan: false, agariRenchan: true, kiriage: false,
+    tenpaiRenchan: false, agariRenchan: true, kiriage: false, rate: 0,
     startPoints: 30000, returnPoints: 30000, umaKey: "none", uma: [0, 0, 0, 0],
   };
   const loadDefaultRules = () => {

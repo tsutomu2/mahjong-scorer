@@ -619,6 +619,9 @@ const RateSetting = ({
       display: "inline-block"
     }
   }, x)))), React.createElement("button", {
+    role: "switch",
+    "aria-checked": on,
+    "aria-label": "ポイント換算",
     onClick: () => onChange(on ? 0 : 0.1),
     style: {
       width: 48,
@@ -759,7 +762,51 @@ const RateSetting = ({
       color: rateValid ? t.dm : t.rd,
       marginTop: 6
     }
-  }, rateValid ? "0.001 〜 10 の範囲で入力（入力するとそのまま反映されます）" : "0.001 〜 10 の範囲で入力してください")));
+  }, rateValid ? "0.001 〜 10 の範囲で入力（入力するとそのまま反映されます）" : "0.001 〜 10 の範囲で入力してください"), React.createElement("div", {
+    "data-rateex": true,
+    style: {
+      marginTop: 14,
+      padding: "10px 12px 6px",
+      borderRadius: 10,
+      background: t.sf,
+      border: `1px solid ${t.bd}`
+    }
+  }, React.createElement("div", {
+    style: {
+      fontSize: 12,
+      fontWeight: 700,
+      marginBottom: 2
+    }
+  }, "換算の例"), [1000, 5000, 10000, 30000].map((p, k) => React.createElement("div", {
+    key: p,
+    style: {
+      display: "flex",
+      alignItems: "baseline",
+      gap: 6,
+      padding: "7px 0",
+      borderTop: k ? `1px solid ${t.bd}55` : "none",
+      fontVariantNumeric: "tabular-nums",
+      whiteSpace: "nowrap"
+    }
+  }, React.createElement("span", {
+    style: {
+      flex: "0 0 68px",
+      textAlign: "right",
+      fontSize: 15,
+      fontWeight: 700
+    }
+  }, p.toLocaleString(), "点"), React.createElement("span", {
+    style: {
+      fontSize: 13,
+      color: t.dm
+    }
+  }, "＝"), React.createElement("span", {
+    style: {
+      fontSize: 17,
+      fontWeight: 900,
+      color: t.gd
+    }
+  }, GOLD_LABEL(GOLD(p / 1000, rate)), " ", U))))));
 };
 const DIE_FACE_ROT = {
   1: {
@@ -8480,7 +8527,7 @@ function MahjongApp() {
     kiriage: true,
     doubleYakuman: false,
     honbaUnit: 300,
-    rate: 0,
+    rate: 0.1,
     rateUnit: "G",
     kazoeYakuman: true,
     orasYame: true,
@@ -8496,6 +8543,7 @@ function MahjongApp() {
     tenpaiRenchan: false,
     agariRenchan: true,
     kiriage: false,
+    rate: 0,
     startPoints: 30000,
     returnPoints: 30000,
     umaKey: "none",
