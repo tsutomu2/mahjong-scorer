@@ -14236,8 +14236,8 @@ input, select { padding: 10px 14px; }
                 ))}
               </div>
               <div style={{ fontSize: 11, color: t.dm, textAlign: "center", marginTop: 8, lineHeight: 1.7 }}>
-                東の <b style={{ color: t.gd }}>{players[0]}</b> さんが<b style={{ color: t.gd }}>仮親</b>です<br />
-                次のページでサイコロを振って親（起家）を決めます
+                <span style={{ display: "block", fontSize: 18, fontWeight: 800, color: t.tx, lineHeight: 1.6 }}>{phrase("東の |" + players[0] + " さんが|")}<b style={{ color: t.gd, fontSize: 24, fontWeight: 900, display: "inline-block", marginLeft: 4 }}>仮親</b>です</span>
+                {phrase("次のページで|サイコロを振って|親（起家）を決めます")}
               </div>
             </div>
           )}
@@ -14308,9 +14308,12 @@ input, select { padding: 10px 14px; }
         };
         return (
           <div style={card}>
-            <Back onClick={() => setSetupStep(1)} />
-            <Dots total={activeLeagueId ? 3 : 5} cur={activeLeagueId ? 1 : 3} />
-            <div style={question}>親決め</div>
+            {/* 戻るとページの点は1段にまとめる（仮親を大きく出しても、1画面に収まるように） */}
+            <div style={{ position: "relative" }}>
+              <Back onClick={() => setSetupStep(1)} />
+              <div aria-hidden="true" style={{ position: "absolute", left: window.innerWidth < 340 ? 88 : 0, right: 0, top: 20, pointerEvents: "none" }}><Dots total={activeLeagueId ? 3 : 5} cur={activeLeagueId ? 1 : 3} /></div>
+            </div>
+            <div style={{ ...question, margin: "0 0 14px" }}>親決め</div>
             {oyaDice?.sum > 0 && !oyaRolling ? (
               <div style={{
                 padding: "14px 12px", borderRadius: 14, marginBottom: 12, textAlign: "center",
@@ -14320,14 +14323,14 @@ input, select { padding: 10px 14px; }
                   出た目 <b style={{ color: t.gd, fontSize: 16 }}>{oyaDice.sum}</b>
                 </div>
                 <div style={{
-                  fontSize: 28, fontWeight: 900, color: t.gd, lineHeight: 1.3, margin: "2px 0 6px",
+                  fontSize: 34, fontWeight: 900, color: t.gd, lineHeight: 1.3, margin: "2px 0 4px",
                   animation: "oyaBlink 1.1s ease-in-out infinite",
                 }}>
                   {/* 名前の途中や「さん」だけで折り返さないようにする */}
                   <span style={{ display: "inline-block" }}>{players[newDealer]}</span>{" "}
                   <span style={{ display: "inline-block" }}>さん</span>
                 </div>
-                <div style={{ fontSize: 17, fontWeight: 800, color: t.tx }}>が起家（親）です</div>
+                <div style={{ fontSize: 22, fontWeight: 900, color: t.tx, lineHeight: 1.5 }}>が起家（親）です</div>
                 {newDealer > 0 && (
                   <div style={{ fontSize: 11, color: t.dm, marginTop: 8, lineHeight: 1.7 }}>
                     座る場所はそのままで、東南西北だけ割り当て直します
@@ -14341,21 +14344,21 @@ input, select { padding: 10px 14px; }
                   padding: "14px 12px", borderRadius: 14, marginBottom: 12, textAlign: "center",
                   background: t.acS, border: `2px solid ${t.ac}66`,
                 }}>
-                  <div style={{ fontSize: 12, color: t.dm, fontWeight: 700, letterSpacing: "0.08em" }}>仮親</div>
-                  <div style={{ fontSize: 28, fontWeight: 900, color: t.ac, lineHeight: 1.3, margin: "2px 0 6px" }}>
+                  <div data-kari style={{ fontSize: "clamp(34px, 11.5vw, 48px)", color: t.tx, fontWeight: 900, letterSpacing: "0.12em", marginRight: "-0.12em", lineHeight: 1.15 }}>仮親</div>
+                  <div style={{ fontSize: 30, fontWeight: 900, color: t.ac, lineHeight: 1.3, margin: "0 0 4px" }}>
                     <span style={{ display: "inline-block" }}>{players[0]}</span>{" "}
                     <span style={{ display: "inline-block" }}>さん</span>
                   </div>
-                  <div style={{ fontSize: 17, fontWeight: 800, color: t.tx, textWrap: "balance" }}>サイコロを振ってください</div>
+                  <div style={{ fontSize: 17, fontWeight: 800, color: t.tx }}>{phrase("サイコロを|振ってください")}</div>
                 </div>
                 <div style={{ fontSize: 11, color: t.dm, textAlign: "center", marginBottom: 12, lineHeight: 1.7 }}>
-                  仮親から反時計回りに数えて、出た目の席の人が起家（最初の親）になります
+                  {phrase("仮親から|反時計回りに|数えて、|出た目の席の人が|起家（最初の親）になります")}
                 </div>
               </>
             )}
 
             <button onClick={roll} disabled={oyaRolling} style={{
-              width: "100%", padding: "22px 12px", borderRadius: 16, cursor: oyaRolling ? "default" : "pointer",
+              width: "100%", padding: "14px 12px", borderRadius: 16, cursor: oyaRolling ? "default" : "pointer",
               border: `2px solid ${t.gd}55`, background: "linear-gradient(160deg, #1f5c3d, #14402b)",
               marginBottom: 12,
             }}>
@@ -19507,6 +19510,9 @@ input, select { padding: 10px 14px; }
     if (view === "game") return;
     try { window.scrollTo(0, 0); } catch {}
   }, [view, homeCat]);
+  React.useEffect(() => {
+    if (view === "game" && !gameStarted) { try { window.scrollTo(0, 0); } catch {} }
+  }, [setupStep]);
 
   // メニュー以外にいるあいだは、履歴を1つ積んでおく（戻るボタンをアプリで受け止めるため）
   const needBackGuard = !(view === "title" || (view === "home" && homeCat === null))
