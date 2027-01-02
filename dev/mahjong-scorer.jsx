@@ -931,12 +931,12 @@ const fxLoad = (key, blob) => {
   if (FX.blob[key] !== blob) { if (FX.url[key]) URL.revokeObjectURL(FX.url[key]); FX.blob[key] = blob; a.src = FX.url[key] = URL.createObjectURL(blob); }
   return a;
 };
-const fxPlay = (key, blob, go) => {                        // go = 音が出はじめたら（出せなかったときも）、1回だけ呼ぶ
-  let told = false; const tell = () => { if (!told) { told = true; if (go) go(); } };
+const fxPlay = (key, blob, go, ng) => {                    // go = 音が出はじめたら（出せなかったときも）、1回だけ呼ぶ / ng = 鳴らせなかったとき
+  let told = false; const tell = () => { if (!told) { told = true; if (go) go(); } }, bad = (e) => { tell(); if (ng && !(e && e.name === "AbortError")) ng(); };   // AbortError = すぐあとに、べつの音に替わっただけ
   try {
     const a = fxLoad(key, blob); a.onplaying = tell; if (a.currentTime) a.currentTime = 0;
-    const p = a.play(); if (p && p.then) p.then(() => { FX.on[key] = true; }, tell);
-  } catch { tell(); }
+    const p = a.play(); if (p && p.then) p.then(() => { FX.on[key] = true; }, bad);
+  } catch (e) { bad(e); }
 };
 const fxStop = (key) => { const a = FX.el[key]; if (a) { a.onplaying = null; try { a.pause(); } catch {} } };
 const fxWake = (key) => { if (!FX.on[key]) fxPlay(key, FX.made.hush || (FX.made.hush = fxWav(new Float32Array(2000)))); };
@@ -1010,6 +1010,184 @@ const fxTrim = (b) => {
   const n = Math.min(b.length, Math.floor(SFX_MAX * b.sampleRate)), cut = b.length > n ? Math.floor(0.7 * b.sampleRate) : 0;
   return fxWav(Array.from({ length: Math.min(2, b.numberOfChannels) }, (_, c) => { const f = b.getChannelData(c).slice(0, n); for (let i = 0; i < n; i++) f[i] *= 0.9 * (cut && i > n - cut ? (n - i) / cut : 1); return f; }), b.sampleRate);
 };
+
+// ── 満貫以上のアガリの演出 ──
+// 光の中から、3Dで描いた金属の字（assets/win/）が1つずつ叩きつけられ、牌と火花が飛び散る。格が上がるほど色と動きが派手になる（WIN_RANK）。
+// 重なる順: 後ろの光（WebGL。使えない端末は、ただの色）→ 牌と金箔（キャンバス）→ 字・名前・点数（ふつうの要素）→ 手前へ飛ぶ牌と火花（キャンバス）。
+// 画面が光るのは、最後の字が落ちたときの1回だけ（点滅させない）。押すと、すぐ閉じる
+const WIN_GLSL = `precision highp float;
+uniform vec2 uR; uniform float uA,uT,uB,uE,uL,uK; uniform vec3 uH,uC0,uC1,uC2;
+float h2(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float h3(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
+float v3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
+float fb(vec3 p){return .5*v3(p)+.25*v3(p*2.03+7.)+.125*v3(p*4.1+3.)+.0625*v3(p*8.3+1.);}
+float ring(float r,float d,float w){float v=clamp(d/.75,0.,1.),q=2.3*(1.-exp(-d*2.7));return d<0.||v>=1.?0.:exp(-pow((r-q)/(w+.05*d),2.))*(1.-v)*(1.-v);}
+void main(){
+  vec2 p=(gl_FragCoord.xy-.5*uR)/min(uR.x,uR.y)*2.; float cs=cos(uA),sn=sin(uA); p=mat2(cs,sn,-sn,cs)*p;
+  float r=length(p),d=uT-uB,q=clamp(uT/uB,0.,1.),on=step(0.,d); vec2 n=p/max(r,.001); vec3 c=uC0*.10*q*(1.2-.35*r);
+  // ためる: 外から真ん中へ集まる光の筋
+  float s=pow(v3(vec3(n*9.,r*1.6+uT*(3.+5.*q))),7.)*26.*q*q*(1.-on)*smoothstep(.02,.5,r); c+=mix(uC1,uC2,.5)*s; c+=uC2*exp(-r*(9.-5.*q))*q*q*q*(1.-on)*1.3;
+  if(d>0.){
+    float e=.5+1.1*exp(-d*1.5),b=.72+.28*exp(-d*2.),z=step(4.5,uL);
+    // 後ろの光の筋（ゆっくり回る）
+    float y=pow(v3(vec3(n*5.5,uT*.45)),2.6)*2.3+pow(v3(vec3(n*15.,uT*.7+9.)),3.4)*2.6; c+=mix(uC1,uC2,clamp(y*y*.34-.16*r,0.,1.))*y*e*exp(-r*(.72-.34*z))*(.92+.75*z);
+    // 炎のようにゆらぐ光
+    float f=fb(vec3(n*2.3,r*2.1-uT*1.9)+.7*fb(vec3(p*2.2,uT*.8))); f=smoothstep(.40,.90,f+.19*exp(-abs(r-.95)*1.5)); c+=mix(uC1*1.15,uC2,f*f*f*.75)*f*(.95+.5*exp(-d*2.)-.25*z)*exp(-r*.22);
+    c+=uC0*(1.35-.42*r)*(.8-.55*z); c+=mix(uC1,uC2,.55)*exp(-r*2.9)*.62*e; c*=b;
+  }
+  c+=uC2*(ring(r,uT-uH.x,.035)*.9+ring(r,uT-uH.y,.045)*1.2+(uH.z>0.?ring(r,uT-uH.z,.055)*1.6:0.)); c+=uC1*ring(r,uT-uB-.09,.11)*.9;
+  // 稲妻（跳満・三倍満・役満）
+  if(uK>0.){ float a=atan(p.y,p.x),z=floor(uT*11.); for(int i=0;i<4;i++){ float k=float(i),g=6.2832*h2(vec2(k*3.1,z+k)),w=(vn(vec2(r*5.,z*7.+k*31.))-.5)*1.1+(vn(vec2(r*17.,z*5.+k*17.))-.5)*.36,m=a-g-w*(.35+.3*r); m=abs(atan(sin(m),cos(m)))*r; float v=step(.42,h2(vec2(z,k*9.+2.)))*smoothstep(.0,.25,r)*uK*(d>0.?exp(-d*.55):q*q*.8); c+=(uC2*.011/(m+.006)+uC1*.02/(m+.05))*v; } }
+  // 役満: 光の輪
+  if(uL>4.5&&d>0.){ float o=.98+.03*sin(uT*2.),t=atan(p.y,p.x)+uT*.22,g=smoothstep(.55,1.,sin(t*36.))*smoothstep(.0,.06,r-o)*smoothstep(.26,.16,r-o); c+=uC2*(exp(-pow((r-o)*26.,2.))*1.6+exp(-pow((r-o*1.34)*40.,2.))*1.1+g*1.5)*smoothstep(0.,.5,d)*(.75+.25*vn(vec2(t*6.,uT))); }
+  // きらめく粒
+  for(int i=0;i<2;i++){ float k=float(i); vec2 u=p*(7.+k*6.)-n*uT*(.9+k*.7)*on*1.6+vec2(0.,uT*.4),i2=floor(u),g=fract(u)-.5; float a=h2(i2+k*40.); vec2 o=vec2(a-.5,h2(i2+9.)-.5)*.7; c+=uC2*step(.80,a)*smoothstep(.09,0.,length(g-o))*(.5+.5*sin(uT*9.+a*60.))*(on*.9+q*.4); }
+  c+=(uC2*.6+.5)*step(0.,d)*exp(-d*17.)*2.4;                                   // 落ちた瞬間の光（1回だけ）
+  c=1.-exp(-c*1.3); float lu=dot(c,vec3(.3,.55,.15)); c=clamp(mix(vec3(lu),c,1.24),0.,1.); c*=1.-.42*smoothstep(1.,2.5,r); float o=smoothstep(0.,.12,uT)*(1.-smoothstep(uE-.35,uE,uT)); gl_FragColor=vec4(c*o,o);
+}`;
+// 光の絵は1つを使い回す（作り直すと、そのつど引っかかる。iPhoneは、作れる数にも限りがある）
+let WIN_GL = null;
+const winGL = () => {
+  if (WIN_GL && !WIN_GL.lost()) return WIN_GL;
+  const cv = document.createElement("canvas"), g = cv.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: "high-performance" }); if (!g) return null;
+  const P = g.createProgram(), sh = (k, s) => { const x = g.createShader(k); g.shaderSource(x, s); g.compileShader(x); if (!g.getShaderParameter(x, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(x) || "shader"); g.attachShader(P, x); };
+  sh(g.VERTEX_SHADER, "attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}"); sh(g.FRAGMENT_SHADER, WIN_GLSL); g.bindAttribLocation(P, 0, "a"); g.linkProgram(P); if (!g.getProgramParameter(P, g.LINK_STATUS)) throw new Error("link"); g.useProgram(P);
+  g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
+  cv.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%"; const U = {};
+  return (WIN_GL = { cv, lost: () => g.isContextLost(), size: (w, h) => { cv.width = w; cv.height = h; g.viewport(0, 0, w, h); },
+    draw: (u) => { for (const k in u) { const l = U[k] || (U[k] = g.getUniformLocation(P, k)), v = u[k]; if (Array.isArray(v)) g["uniform" + v.length + "fv"](l, v); else g.uniform1f(l, v); } g.drawArrays(g.TRIANGLES, 0, 3); } });
+};
+// 格ごとの見た目。ch=字の絵 / hit=字が落ちる時刻（秒。最後のものが、いちばん大きい） / c=色（暗い・中・明るい） / k=稲妻の強さ
+const WIN_RANK = {
+  満貫: { lv: 1, ch: ["man", "gan"], hit: [0.44, 0.60], end: 2.7, k: 0, c: [[0.42, 0.004, 0.004], [1, 0.17, 0.015], [1, 0.74, 0.22]] },
+  跳満: { lv: 2, ch: ["hane", "man"], hit: [0.44, 0.60], end: 2.9, k: 1, c: [[0, 0.05, 0.42], [0.03, 0.34, 1], [0.62, 0.90, 1]] },
+  倍満: { lv: 3, ch: ["bai", "man"], hit: [0.52, 0.70], end: 3.2, k: 0, c: [[0.15, 0, 0.36], [0.55, 0.06, 1], [1, 0.66, 1]] },
+  三倍満: { lv: 4, ch: ["san", "bai", "man"], hit: [0.52, 0.68, 0.88], end: 3.6, k: 1, c: [[0.30, 0, 0.02], [1, 0.005, 0.05], [1, 0.58, 0.40]] },
+  役満: { lv: 5, ch: ["yaku", "man2"], hit: [1.30, 1.56], end: 5.6, k: 0.8, c: [[0.30, 0.11, 0], [1, 0.52, 0.03], [1, 0.92, 0.60]] },
+};
+const winRank = (name) => { const m = /^(ダブル|トリプル)/.exec(name || ""), key = /役満/.test(name || "") ? "役満" : name; return { ...(WIN_RANK[key] || WIN_RANK.満貫), key, mul: m ? m[1] : "" }; };   // 「ダブル役満」も、字は「役満」
+const WIN_KANJI = { man: "満", gan: "貫", hane: "跳", bai: "倍", san: "三", yaku: "役", man2: "満" };   // 絵が取れないときは、ふつうの字で出す
+// 絵と音は、対局に入ったら先に用意しておく
+const WIN_ART = {}, WIN_SND = { p: null, hit: null, call: null };
+const loadWinArt = () => Promise.all([...Object.keys(WIN_KANJI), "fly"].map(n => WIN_ART[n] || new Promise(ok => { const i = new Image(); i.onload = () => { WIN_ART[n] = i; if (i.decode) i.decode().then(ok, ok); else ok(); }; i.onerror = ok; i.src = `assets/win/${n}.webp`; })));
+const warmWin = () => { try { const g = winGL(); if (g) { g.size(8, 8); g.draw({ uR: [8, 8], uA: 0, uT: 1, uB: 0.5, uE: 3, uL: 5, uK: 1, uH: [0.3, 0.5, -9], uC0: [0, 0, 0], uC1: [0, 0, 0], uC2: [0, 0, 0] }); } } catch {} };   // はじめの1回の引っかかりを、ここで済ませる
+// 音: hit.mp3=効果音（太鼓・銅鑼・和音。格ごとに1つ、WIN_HIT_AT 秒から）/ call.mp3=「マンガン！」などの声（1.4秒ずつ。女性7つ・男性7つ）。鳴らす前に、1つに重ねる
+const WIN_HIT_AT = [0, 3.05, 6.3, 9.85, 13.8, 19.75], WIN_CALL = ["満貫", "跳満", "倍満", "三倍満", "役満", "ダブル役満", "トリプル役満"], WIN_SAY = 0.34;   // WIN_SAY = 最後の字が落ちてから声までの秒
+const loadWinSound = () => WIN_SND.p || (WIN_SND.p = Promise.all(["hit", "call"].map(n => fetch(`assets/win/${n}.mp3`).then(r => (r.ok ? r.arrayBuffer() : Promise.reject(r.status))).then(decodeSound).then(b => { WIN_SND[n] = b.getChannelData(0); }))).catch(() => { WIN_SND.p = null; }));
+const winSound = (rank, sex, calm) => {                    // calm = 動きを減らす設定。声だけにする
+  const Q = winRank(rank), { hit, call } = WIN_SND; if (!hit || !call) return null;
+  const at = (s) => Math.round(s * FX_SR), v0 = at((sex === "f" ? 0 : 7) * 1.4 + Math.max(0, WIN_CALL.indexOf(rank)) * 1.4), v = call.subarray(v0, v0 + at(1.4)), s = at(calm ? 0.25 : Q.hit[Q.hit.length - 1] + WIN_SAY);
+  const out = calm ? new Float32Array(s + v.length) : hit.slice(at(WIN_HIT_AT[Q.lv - 1]), at(WIN_HIT_AT[Q.lv] - 0.1));
+  const dn = at(0.09), up = at(0.25), e = s + at(0.95); if (!calm) for (let i = s - dn; i < e + up && i < out.length; i++) out[i] *= 1 - 0.6 * Math.min(1, (i - s + dn) / dn, (e + up - i) / up);   // 声のあいだは、効果音を小さくする
+  for (let i = 0; i < v.length && s + i < out.length; i++) out[s + i] += v[i];
+  for (let i = 0; i < out.length; i++) out[i] = Math.tanh(out[i] * 1.05) * 0.95;
+  return fxWav(out);
+};
+// 置き場所。見る人（turn だけ回した向き）から見た 横 A・縦 B の中で、字を大きく並べる（縦長なら縦書き、横長なら横書き）
+const winLayout = (W, H, turn, n, mul, h) => {             // mul=「ダブル」などの字（縦長なら字の上、横長なら字の左に置く） / h=役の段の高さ（k をかける前）
+  const side = Math.abs(turn || 0) === 90, A = side ? H : W, B = side ? W : H, tall = B > A * 1.15, m = tall ? 46 : 10, room = B - m * 2, k = Math.max(0.72, Math.min(1.15, (tall ? A / 402 : B / 402)));
+  const mf = (tall ? 42 : 56) * k, mw = mul ? mul.length * mf * 1.06 + 14 * k : 0, top = (mul && tall ? 92 : 48) * k, bot = (82 + h) * k, s = tall ? Math.min(A * 0.92, (room - top - bot) / (n * 0.86)) : Math.min((A - 110 - mw) / (n * 0.88), (room - top - bot) / 0.86), step = s * (tall ? 0.86 : 0.88), len = tall ? step * n : s * 0.86;
+  const y0 = -B / 2 + m + top + len / 2 + Math.max(0, room - top - bot - len) / 2, ptsY = y0 + len / 2 + 36 * k;   // y0 = 字のまとまりの真ん中
+  return { A, B, tall, k, s, y0, mf, pos: Array.from({ length: n }, (_, i) => { const u = (i - (n - 1) / 2) * step; return tall ? [0, y0 + u] : [u + mw / 2, y0]; }), nameY: y0 - len / 2 - top + 23 * k, mul: tall ? [0, y0 - len / 2 - 24 * k] : [-step * n / 2, y0], ptsY, yakuY: ptsY + (40 + h / 2) * k };
+};
+const FLY_FACE = [0, 1, 2, 3, 4, null, null, null, null, null, null, null, null, 5, 6, 7];   // 牌が1回転する16コマ。表が見えるのは8コマ、残りは3つの牌で同じ
+// 1コマを描く関数を返す。el = 画面の部品 { box, bk, fx, stage, ch:[], sh:[], name, mul, pts, num:[], yaku }
+const winScene = ({ W, H, turn, Q, L, pts, el, calm }) => {
+  const fly = WIN_ART.fly, n = Q.ch.length, big = Q.hit[n - 1], lv = Q.lv, end = calm ? 1.8 : Q.end, lim = (v) => Math.max(0, Math.min(1, v)), rnd = (a, b) => a + Math.random() * (b - a), out3 = (p) => 1 - Math.pow(1 - p, 3);
+  let gl = null, res = 1; try { gl = winGL(); if (gl) el.box.insertBefore(gl.cv, el.box.firstChild); } catch { gl = null; }
+  const fit = () => { if (gl) { const k = res * 1.25 * Math.min(1, 900 / Math.max(W, H)); gl.size(Math.round(W * k), Math.round(H * k)); } }; fit();
+  const dpr = Math.min(1.5, window.devicePixelRatio || 1), [bk, g] = [el.bk, el.fx].map(c => { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); return c.getContext("2d"); });   // 字の後ろ / 字の前
+  const rgb = (c, a) => `rgba(${c.map(v => Math.round(Math.min(1, v) * 255)).join()},${a})`, tilt = [-4, 3.5, -3];
+  const sparks = []; Q.hit.forEach((h, i) => { const last = i === n - 1, [cx, cy] = L.pos[i]; for (let j = 0; j < (last ? 60 + lv * 16 : 34); j++) { const a = rnd(0, Math.PI * 2), v = rnd(0.35, 1.7) * L.s * (last ? 4 : 2.8); sparks.push([h, cx + Math.cos(a) * L.s * 0.3, cy + Math.sin(a) * L.s * 0.3, Math.cos(a) * v, Math.sin(a) * v, rnd(0.35, 1.05), rnd(1.2, 3.6)]); } });
+  const NF = [3, 4, 4, 5, 6][lv - 1], N = NF + [10, 11, 12, 15, 18][lv - 1], unit = Math.min(L.A, L.B) * 0.17;   // はじめの NF 枚は、手前へ飛んで画面の外へ抜ける
+  const tiles = Array.from({ length: N }, (_, i) => {
+    const near = i < NF, m = near ? NF : N - NF, a = ((near ? i : i - NF) + rnd(0.15, 0.85)) / m * Math.PI * 2, far = near ? 1 : rnd(0.78, 1.1); let x = Math.cos(a) * L.A * 0.5 * far; const y = Math.sin(a) * L.B * 0.5 * far;
+    if (!near && (y > L.ptsY - 60 || y < L.nameY + 30) && Math.abs(x) < L.A * 0.4) x = (x < 0 ? -1 : 1) * L.A * rnd(0.40, 0.52);   // 名前と点数のところは空ける
+    return { near, x, y, z: near ? 1 : rnd(0.55, 1.15), r: rnd(0, 6.3), w: rnd(-0.9, 0.9), f: rnd(0, 16), v: rnd(5, 11) * (i % 2 ? 1 : -1), g: i % 3, s: unit * rnd(0.8, 1.15), t: near ? rnd(0, 0.05) : rnd(0, 0.06) };
+  });
+  const leaf = lv < 4 ? [] : Array.from({ length: lv > 4 ? 170 : 44 }, () => ({ x: rnd(-0.55, 0.55) * L.A, y: rnd(-1.5, 0.4) * L.B, v: rnd(80, 230), s: rnd(3, lv > 4 ? 13 : 9), p: rnd(0, 6.3), w: rnd(3, 9), a: rnd(10, 34), c: Math.random() }));
+  const num = (v) => v.toLocaleString(); let shown = "";
+  const draw = (t) => {
+    const d = t - big, fade = 1 - lim((t - (end - 0.35)) / 0.35);
+    if (gl && !gl.lost()) gl.draw({ uR: [gl.cv.width, gl.cv.height], uA: (turn || 0) * Math.PI / 180, uT: calm ? Math.max(t, 0.001) + 20 : t, uB: calm ? 0.01 : big, uE: calm ? end + 20 : end, uL: lv, uK: calm ? 0 : Q.k, uH: [Q.hit[0], Q.hit[1] || -9, Q.hit[2] || -9], uC0: Q.c[0], uC1: Q.c[1], uC2: Q.c[2] });
+    else { const a = lim(t / 0.15) * fade, q = d > 0 ? 1 : 0.25 * lim(t / big); el.box.style.background = `radial-gradient(circle, ${rgb(Q.c[2].map(v => v * q), a)} 0, ${rgb(Q.c[1].map(v => v * q * 0.8), a)} 26%, ${rgb(Q.c[0].map(v => v * q * 1.5), a)} 66%, rgba(5,2,3,${a}) 100%)`; }   // 3Dの描画が使えない端末
+    [bk, g].forEach(x => { x.setTransform(dpr, 0, 0, dpr, 0, 0); x.globalAlpha = 1; x.clearRect(0, 0, W, H); });
+    const sh = d >= 0 && d < 0.5 && !calm ? (1 - d / 0.5) * (5 + lv * 2.4) : 0, sx = Math.sin(d * 88) * sh, sy = Math.cos(d * 71) * sh;
+    [bk, g].forEach(x => { x.translate(W / 2 + sx, H / 2 + sy); x.rotate((turn || 0) * Math.PI / 180); }); const base = g.getTransform();
+    if (!calm) {
+      const tile = (x, o, f, px, py, rot, a, s) => { const c = FLY_FACE[f], u = c === null ? f - 5 : c, v = c === null ? 3 : o.g; x.setTransform(base); x.translate(px, py); x.rotate(rot); x.globalAlpha = a; x.drawImage(fly, u * 128, v * 128, 128, 128, -s, -s, s * 2, s * 2); };
+      if (fly && d > 0) tiles.forEach((o) => {             // 牌: ぱっと散って、そのあとゆっくり回りながら浮かぶ（字の後ろ）。手前へ飛んでくるものは、そのまま画面の外へ抜ける
+        const q = d - o.t; if (q <= 0) return; const e = 1 - Math.exp(-q * 3.6), sp = (v) => Math.floor(((o.f + o.v * v) % 16 + 16) % 16);
+        if (o.near) { const k = q * q * 10 + q * 1.6; if (k < 2.8) tile(g, o, sp(q * 3), o.x * k, o.y * k, o.r + o.w * q * 4, lim(q / 0.04), o.s * (0.5 + k * 1.25)); return; }
+        tile(bk, o, sp(1.6 * e + q * 0.55), o.x * e * (1 + q * 0.05), o.y * e * (1 + q * 0.05) + q * q * 4, o.r + o.w * (e * 1.4 + q * 0.4), lim(q / 0.05) * fade, o.s * o.z * (0.25 + 0.75 * e) * (1 + q * 0.07));
+      });
+      bk.setTransform(base); bk.globalAlpha = 1; g.setTransform(base); g.globalAlpha = 1;
+      if (d > 0) leaf.forEach((o, i) => { const c = i % 3 ? bk : g, y = o.y + o.v * d, x = o.x + Math.sin(d * 1.7 + o.p) * o.a, b = Math.abs(Math.cos(d * o.w + o.p)); if (y > L.B * 0.6) return; c.save(); c.translate(x, y); c.rotate(o.p + d * 1.3); c.scale(1, Math.max(0.12, b)); c.fillStyle = `rgba(255,${Math.round(168 + 80 * b)},${Math.round(40 + 170 * b * b)},${lim(d / 0.25) * fade * (0.7 + 0.3 * b)})`; c.fillRect(-o.s / 2, -o.s / 2, o.s, o.s * (0.7 + o.c * 0.6)); c.restore(); });
+      g.globalCompositeOperation = "lighter";
+      sparks.forEach(([h, x0, y0, vx, vy, life, w]) => { const e = t - h, q = e / life; if (e < 0 || q >= 1) return; const s = (1 - Math.exp(-e * 3.6)) / 3.6, x = x0 + vx * s, y = y0 + vy * s + 210 * e * e, k = 0.034 * (1 - q); g.strokeStyle = q < 0.3 ? rgb([1, 0.98, 0.9], 0.95) : rgb(Q.c[1].map((v, i) => v + (Q.c[2][i] - v) * (1 - q)), 1 - q); g.lineWidth = w; g.beginPath(); g.moveTo(x, y); g.lineTo(x - vx * k, y - vy * k); g.stroke(); });
+      g.globalCompositeOperation = "source-over";
+      if (d >= 0 && d < 0.16) { g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = `rgba(255,252,240,${0.85 * Math.pow(1 - d / 0.16, 2)})`; g.fillRect(0, 0, W, H); }
+    }
+    if (el.stage) el.stage.style.transform = `translate(${sx}px,${sy}px) rotate(${turn || 0}deg)`;
+    const hold = d > 0 ? 1 + 0.035 * d / Math.max(0.1, end - big) : 1;
+    Q.hit.forEach((h, i) => {
+      const x = el.ch[i]; if (!x) return; const e = t - h, q = lim((e + 0.19) / 0.19), b = e > 0 ? Math.exp(-e * 11) * Math.cos(e * 34) * -0.09 : 0, [px, py] = L.pos[i];
+      x.style.opacity = (calm ? lim(t / 0.2) : lim((e + 0.19) / 0.05)) * fade; x.style.transform = `translate(-50%,-50%) translate(${px * hold}px,${L.y0 + (py - L.y0) * hold}px) rotate(${calm ? 0 : tilt[i] + (1 - q) * (i % 2 ? 26 : -26)}deg) scale(${calm ? 1 : (q < 1 ? 1 + 2.9 * (1 - q * q) : 1 + b) * hold * (1 + 0.14 * (1 - fade))})`;
+      if (el.sh[i]) { const z = lim((d - 0.42 - i * 0.09) / 0.55); el.sh[i].style.opacity = z > 0 && z < 1 && !calm ? 1 : 0; el.sh[i].style.backgroundPosition = `${130 - 160 * z}% 0`; }
+    });
+    const pop = (x, from, y, at, dx, x0 = 0) => { if (!x) return; const q = calm ? 1 : out3(lim((d - at) / 0.26)); x.style.opacity = q * fade; x.style.transform = `translate(-50%,-50%) translate(${x0 + (1 - q) * dx}px,${y}px) scale(${from + (1 - from) * q})`; };
+    pop(el.name, 1, L.nameY, 0.12, L.A * 0.4); pop(el.mul, 2.2, L.mul[1], 0.06, 0, L.mul[0]); pop(el.pts, 1.7, L.ptsY, 0.26, 0); pop(el.yaku, 1, L.yakuY, 0.5, 0);
+    if (el.num) { const v = calm ? pts : Math.round(pts * out3(lim((d - 0.26) / 0.55)) / 100) * 100, s = num(v); if (s !== shown) { shown = s; el.num.forEach(x => { if (x) x.textContent = s; }); } }
+    return t < end;
+  };
+  return { draw, end, slow: () => { if (res > 0.4) { res *= 0.65; fit(); } }, free: () => { if (gl) { gl.size(8, 8); if (gl.cv.parentNode) gl.cv.parentNode.removeChild(gl.cv); } } };
+};
+const winWide = (s) => [...s].reduce((n, c) => n + (/[ -~]/.test(c) ? 0.6 : 1), 0);   // 字の幅（全角1文字を1とする）
+// rank=「満貫」など / pts=点数 / name・how=だれが・ツモかロンか / yaku=役の一行（無いこともある） / turn=だれの方を向けるか（度） / onSound=音を鳴らす。出はじめたら go を呼ぶ
+function WinShow({ rank, pts, name, how, yaku, turn, onSound, onDone }) {
+  const S = React.useMemo(() => {
+    const W = window.innerWidth, H = window.innerHeight, Q = winRank(rank), A = Math.abs(turn || 0) === 90 ? H : W, k0 = Math.max(0.72, Math.min(1.15, Math.min(W, H) / 402)), base = Q.lv > 4 ? 23 : 17, w = winWide(yaku || ""), fit = (A * 0.9 / k0 - 32), rows = w * base > fit ? 2 : 1, fs = Math.max(11, Math.min(base, fit * rows * (rows > 1 ? 0.92 : 1) / Math.max(1, w)));
+    return { W, H, Q, rows, yfs: fs, L: winLayout(W, H, turn, Q.ch.length, Q.mul, yaku ? rows * fs * 1.4 + 10 : 0) };
+  }, []), { W, H, Q, L } = S, k = L.k, nf = Math.min(26 * k, (L.A * 0.96 - 84 * k) / (winWide(name + how) + 0.5));
+  const box = React.useRef(null), el = React.useRef({ ch: [], sh: [], num: [] }), st = React.useRef({ at: Date.now() }), set = (key, i) => (x) => { if (i === undefined) el.current[key] = x; else el.current[key][i] = x; };
+  const close = () => { if (!st.current.done) { st.current.done = true; onDone(); } };
+  React.useLayoutEffect(() => {
+    const calm = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches), sc = winScene({ W, H, turn, Q, L, pts, el: { ...el.current, box: box.current }, calm });
+    let id = 0, t0 = 0, was = 0, late = 0, slow = 0, on = false;
+    const frame = (now) => {
+      t0 = t0 || now; if (was && now - was > 40) { if (++slow > 5) { slow = 0; sc.slow(); } } else slow = Math.max(0, slow - 0.5); was = now;   // 追いつかない端末では、光の絵を粗くする
+      if (sc.draw((now - t0) / 1000)) id = requestAnimationFrame(frame); else close();
+    };
+    const go = () => { if (on) return; on = true; clearTimeout(wait); id = requestAnimationFrame(frame); late = setTimeout(close, (sc.end + 1.5) * 1000); };   // 音が出はじめたら動かす。late=画面を離れていてコマが進まないときも、残らないように
+    const wait = setTimeout(go, 350); sc.draw(0); onSound(go, calm);
+    return () => { clearTimeout(wait); clearTimeout(late); cancelAnimationFrame(id); sc.free(); };
+  }, []);
+  const at0 = { position: "absolute", left: 0, top: 0, opacity: 0, whiteSpace: "nowrap", color: "#fff", fontWeight: 900, textAlign: "center" };
+  // 金色の字。ふち・白い線・金の3枚を重ねる
+  const gold = (fs, text, key) => [{ color: "#2a0802", WebkitTextStroke: `${fs * 0.2}px #2a0802`, textShadow: `0 ${fs * 0.06}px 0 #120200` }, { color: "#fff6d8", WebkitTextStroke: `${fs * 0.07}px #fff6d8` }, { color: "transparent", backgroundImage: "linear-gradient(180deg,#fff7c4 12%,#ffd24a 46%,#ff9a1f 66%,#ffe28a 92%)", WebkitBackgroundClip: "text", backgroundClip: "text" }]
+    .map((c, i) => <span key={i} ref={key ? set(key, i) : undefined} aria-hidden={i ? "true" : undefined} style={{ ...(i ? { position: "absolute", left: 0, top: 0 } : {}), ...c }}>{text}</span>);
+  return (
+    <div data-winshow={rank} role="status" aria-label={`${name}さん、${how}、${rank}、${pts.toLocaleString()}点`} onClick={(e) => { e.stopPropagation(); if (Date.now() - st.current.at > 450) close(); }} style={{ position: "fixed", inset: 0, zIndex: 400, overflow: "hidden", cursor: "pointer", userSelect: "none", WebkitUserSelect: "none", WebkitTapHighlightColor: "transparent" }}>
+      <div ref={box} style={{ position: "absolute", inset: 0 }} />
+      <canvas ref={set("bk")} style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%" }} />
+      <div ref={set("stage")} style={{ position: "absolute", left: "50%", top: "50%", width: 0, height: 0, transform: `rotate(${turn || 0}deg)` }}>
+        {Q.ch.map((c, i) => (
+          <div key={i} ref={set("ch", i)} style={{ position: "absolute", left: 0, top: 0, width: L.s, height: L.s, opacity: 0, willChange: "transform" }}>
+            {WIN_ART[c] ? <><img src={WIN_ART[c].src} alt="" style={{ display: "block", width: "100%", height: "100%" }} />
+              <div ref={set("sh", i)} style={{ position: "absolute", inset: 0, opacity: 0, background: "linear-gradient(112deg,transparent 40%,rgba(255,255,255,0.95) 50%,transparent 60%) 130% 0/300% 100% no-repeat", WebkitMaskImage: `url(${WIN_ART[c].src})`, maskImage: `url(${WIN_ART[c].src})`, WebkitMaskSize: "100% 100%", maskSize: "100% 100%" }} /></>
+              : <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", fontSize: L.s * 0.8, lineHeight: 1, fontWeight: 900 }}><span style={{ position: "relative" }}>{gold(L.s * 0.5, WIN_KANJI[c])}</span></div>}
+          </div>
+        ))}
+        <div ref={set("name")} style={{ ...at0, fontSize: nf, lineHeight: 1.3, textShadow: "0 2px 6px #000", padding: `${4 * k}px ${40 * k}px`, background: "linear-gradient(90deg,transparent,rgba(0,0,0,0.72) 20%,rgba(0,0,0,0.72) 80%,transparent)" }}>{name}<span style={{ marginLeft: 12 * k, color: "#ffd84d" }}>{how}</span></div>
+        {Q.mul && <div ref={set("mul")} style={{ ...at0, fontSize: L.mf, lineHeight: 1, letterSpacing: "0.06em" }}><span style={{ position: "relative", display: "inline-block" }}>{gold(L.mf, Q.mul)}</span></div>}
+        <div ref={set("pts")} style={{ ...at0, display: "flex", alignItems: "baseline", lineHeight: 1, fontSize: 62 * k }}><span style={{ position: "relative", display: "inline-block", fontVariantNumeric: "tabular-nums" }}>{gold(62 * k, "0", "num")}</span><span style={{ position: "relative", display: "inline-block", fontSize: 32 * k, marginLeft: 4 * k }}>{gold(32 * k, "点")}</span></div>
+        {yaku && <div ref={set("yaku")} style={{ ...at0, fontSize: S.yfs * k, lineHeight: 1.4, padding: `${5 * k}px ${16 * k}px`, borderRadius: 18 * k, background: "rgba(0,0,0,0.66)", ...(S.rows > 1 ? { whiteSpace: "normal", width: L.A * 0.9, boxSizing: "border-box", textWrap: "balance" } : {}) }}>{yaku.split("・").map((x, i, a) => <span key={i} style={{ display: "inline-block" }}>{x}{i < a.length - 1 ? "・" : ""}</span>)}</div>}
+      </div>
+      <canvas ref={set("fx")} style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%" }} />
+    </div>
+  );
+}
 
 // ── 席決めの牌 ──
 // 3Dで描いた牌の絵（assets/tiles/）。wind.webp = 左から 裏・東・南・西・北。
@@ -4787,10 +4965,14 @@ function MahjongApp() {
       return roundAudioRef.current[file];
     } catch { return null; }
   };
+  const roundBufRef = React.useRef({});   // 部品のMP3そのもの。取れないもの（ファイルを直接開いたときなど）は、部品ごとの <audio> で鳴らす
   React.useEffect(() => {
     [...Object.values(ROUND_WIND_FILES), "kyoku1.mp3", "kyoku2.mp3", "kyoku3.mp3", "kyoku4.mp3",
-      "oorasu.mp3", ...Array.from({ length: 10 }, (_, i) => `honba${i + 1}.mp3`)].forEach(roundAudioFor);
+      "oorasu.mp3", ...Array.from({ length: 10 }, (_, i) => `honba${i + 1}.mp3`)].forEach(f => {
+      try { fetch(ROUND_DIR + f).then(r => (r.ok ? r.arrayBuffer() : Promise.reject(r.status))).then(b => { roundBufRef.current[f] = b; }).catch(() => roundAudioFor(f)); } catch { roundAudioFor(f); }
+    });
   }, []);
+  const roundClip = (files) => (files.every(f => roundBufRef.current[f]) ? new Blob(files.map(f => roundBufRef.current[f]), { type: "audio/mpeg" }) : null);   // どれも同じ形式なので、並べるだけで1本になる
   const playRoundVoice = (wind, dealer, honba2, force) => {
     if (!force && !voiceRoundOn) return;
     // 最終局は「オーラス」と読む
@@ -4804,9 +4986,12 @@ function MahjongApp() {
 
     // 前の読み上げが残っていたら止めて、新しい列を順に再生する
     const seq = ++roundSeqRef.current;
-    Object.values(roundAudioRef.current).forEach(a => { try { a.pause(); } catch {} });
+    Object.values(roundAudioRef.current).forEach(a => { try { a.pause(); } catch {} }); fxStop("round");
     let failed = false;
     const fail = () => { if (!failed && seq === roundSeqRef.current) { failed = true; speakRound(wind, dealer, honba2); } };
+    // ふだんは、部品を1本につないで、<audio> 1つで鳴らす（iPhoneは、押したときに一度鳴らした <audio> でないと、あとから鳴らせない）
+    const clip = roundClip(files);
+    if (clip) { fxPlay("round", clip, null, fail); return; }
     let i = 0;
     const next = () => {
       if (seq !== roundSeqRef.current || i >= files.length) return;
@@ -4831,10 +5016,11 @@ function MahjongApp() {
     if (!file) { speakJa(kana); return; }
     // 局の読み上げが残っていたら止めてから鳴らす
     const seq = ++roundSeqRef.current;
-    Object.values(roundAudioRef.current).forEach(a => { try { a.pause(); } catch {} });
+    Object.values(roundAudioRef.current).forEach(a => { try { a.pause(); } catch {} }); fxStop("round");
+    const fail = () => { if (seq === roundSeqRef.current) speakJa(kana); }, clip = roundClip([file]);
+    if (clip) { fxPlay("round", clip, null, fail); return; }
     const a = roundAudioFor(file);
     if (!a) { speakJa(kana); return; }
-    const fail = () => { if (seq === roundSeqRef.current) speakJa(kana); };
     try {
       a.currentTime = 0;
       a.onended = null;          // 局の読み上げでつないだ続きが残らないように
@@ -4949,6 +5135,7 @@ function MahjongApp() {
   // 写真だけにしていても、2人同時のロンや圏外のときのために、手で入れる道は「⚙️ 設定」の中に残す
   const HAND_AT = byHand ? "「アガリ入力」" : "「⚙️ 設定」の中の「アガリ入力」";
   const [photoApply, setPhotoApply] = useState(false);   // 写真の結果をスコアに反映する合図
+  const winFxRef = React.useRef(() => {}), winBusy = React.useRef(false), winNext = React.useRef(null);   // 満貫以上の演出: 出す関数 / 出ているあいだ true / 終わったらすること
   const [, setPhotoConfTick] = useState(0);              // APIキーを入れた・消したときに、設定の見出しを描き直す
   // 1回でも使ったことがあれば、押してすぐカメラを開く（初めてのときは撮り方の図を先に見せる）
   const photoButton = (mode, style, label) => (
@@ -5448,6 +5635,7 @@ function MahjongApp() {
       const entry = { winner: gWinner, han: gHan, fu: gHan >= 5 ? null : gFu, result: gResult, limitName: gLimit, yaku: gYaku };
       const done = [...multiRon.done, entry];
       const queue = multiRon.queue.slice(1);
+      winFxRef.current(entry);
       if (queue.length > 0) {
         setMultiRon({ ...multiRon, done, queue });
         setGWinner(queue[0]);
@@ -5484,6 +5672,7 @@ function MahjongApp() {
     }
     setScores(ns);
     setTmCorrectBackup(null);
+    winFxRef.current({ winner: gWinner, result: gResult, limitName: gLimit, yaku: gYaku, han: gHan, fu: gFu, tsumo: gTsumo });
     // この局でリーチした人（ウィザードでの入力＋卓上で宣言済みの人）
     const roundRiichi = [0, 1, 2, 3].map(i => !!(gRiichi[i] || declaredRiichi[i]));
     const newRounds = [...rounds, { id: rounds.length + 1, wind: roundWind, dealer: dealerIdx, honba, winner: gWinner, loser: gLoser, han: gHan, fu: gHan >= 5 ? null : gFu, score: gResult.total, tsumo: gTsumo, limitName: gLimit, ...(gYaku && gYaku.length ? { yaku: gYaku } : {}), riichi: roundRiichi, pool: totalRiichiPool }];
@@ -5652,15 +5841,18 @@ function MahjongApp() {
     prevRoundKey.current = key;
     // 過去の局を修正しているときは出さない
     if (reviewing || fixIdx !== null) return;
-    setStartSplash({
-      league: null, matchType,
-      date: gameConfig?.date || gameDate,
-      seats: [],
-      round: { wind: roundWind, dealer: dealerIdx, honba },
-    });
-    if (splashTimer.current) clearTimeout(splashTimer.current);
-    splashTimer.current = setTimeout(() => setStartSplash(null), 2200);
-    playRoundVoice(roundWind, dealerIdx, honba);
+    const show = () => {
+      setStartSplash({
+        league: null, matchType,
+        date: gameConfig?.date || gameDate,
+        seats: [],
+        round: { wind: roundWind, dealer: dealerIdx, honba },
+      });
+      if (splashTimer.current) clearTimeout(splashTimer.current);
+      splashTimer.current = setTimeout(() => setStartSplash(null), 2200);
+      playRoundVoice(roundWind, dealerIdx, honba);
+    };
+    if (winBusy.current) winNext.current = show; else show();   // 満貫以上の演出が出ているあいだは、終わるのを待つ
   }, [roundWind, dealerIdx, honba, gameStarted, gameFinished]);
 
   // ── Theme ──
@@ -9873,6 +10065,32 @@ input, select { padding: 10px 14px; }
   const [riichiFx, setRiichiFx] = useState(() => { try { return localStorage.getItem("mj_riichi_show") !== "0"; } catch { return true; } });
   const saveRiichiFx = (v) => { setRiichiFx(v); try { if (v) localStorage.removeItem("mj_riichi_show"); else localStorage.setItem("mj_riichi_show", "0"); } catch {} };
   React.useEffect(() => { if (view === "game" && riichiFx) { const i = new Image(); i.src = "assets/tiles/stick.webp"; } }, [view, riichiFx]);   // リーチ棒の絵を、先に取っておく
+  // 満貫以上のアガリの演出（WinShow）。「スコアに反映」を押したときに、あがった人の方を向けて出す
+  const [winShow, setWinShow] = useState(null), onOff = (k) => { try { return localStorage.getItem(k) !== "0"; } catch { return true; } }, saveOnOff = (k, set) => (v) => { set(v); try { if (v) localStorage.removeItem(k); else localStorage.setItem(k, "0"); } catch {} };
+  const [winFx, setWinFx] = useState(() => onOff("mj_win_show")), [winSfxOn, setWinSfxOn] = useState(() => onOff("mj_win_sfx")), saveWinFx = saveOnOff("mj_win_show", setWinFx), saveWinSfx = saveOnOff("mj_win_sfx", setWinSfxOn);
+  const prepWin = () => Promise.all([loadWinArt(), loadWinSound()]);
+  React.useEffect(() => { if (view !== "game" || !winFx) return; prepWin(); const id = setTimeout(warmWin, 1500); return () => clearTimeout(id); }, [view, winFx]);
+  winFxRef.current = (e) => {
+    if (!winFx || !e.limitName) return;
+    const how = e.tsumo ? "ツモ" : "ロン", yaku = e.yaku && e.yaku.length ? e.yaku.join("・") : e.han >= 13 ? "" : e.han >= 5 ? `${e.han}翻` : `${e.han}翻${e.fu}符`;
+    winBusy.current = true; winNext.current = null;
+    setWinShow({ id: Date.now(), rank: e.limitName, pts: e.result.total, name: players[e.winner], how, yaku, turn: tableMode ? (PC === 3 ? [0, -90, 90] : [0, -90, 180, 90])[(e.winner - seatRot + PC) % PC] || 0 : 0 });
+    try { const h = winRank(e.limitName).hit; if (navigator.vibrate) navigator.vibrate(h.flatMap((x, i) => [Math.round((x - (i ? h[i - 1] : 0)) * 1000) - (i ? 40 : 0), i === h.length - 1 ? 120 : 40])); } catch {}
+  };
+  const endWin = () => { fxStop("win"); winBusy.current = false; setWinShow(null); const f = winNext.current; winNext.current = null; if (f) f(); };
+  const playWin = (rank, name, go, calm) => { const b = winSfxOn ? winSound(rank, sexOf(name), calm) : null; if (b) fxPlay("win", b, go); else if (go) go(); };
+  // 設定の「見てみる」と、音だけの試聴。はじめてのときは、絵と音が届くのを少し待つ
+  const tryWin = (rank, soundOnly) => {
+    const me = myName || (players[0] || "").trim() || "プレーヤー"; fxWake("win");
+    Promise.race([prepWin(), new Promise(ok => setTimeout(ok, 4000))]).then(() => {
+      if (soundOnly) { const b = winSound(rank, sexOf(me)); if (b) fxPlay("win", b); return; }
+      const [pts, how, yaku] = { 満貫: [8000, "ロン", "リーチ・ピンフ・タンヤオ・ドラ2"], 跳満: [12000, "ツモ", "リーチ・一発・ツモ・ピンフ・ドラ2"], 倍満: [16000, "ロン", "リーチ・清一色・ドラ2"], 三倍満: [24000, "ツモ", "リーチ・ツモ・清一色・ピンフ・ドラ2"], 役満: [32000, "ツモ", "国士無双"] }[rank];
+      winBusy.current = true; setWinShow({ id: Date.now(), rank, pts, name: me, how, yaku, turn: 0 });
+    });
+  };
+  // iPhoneは、押したときに一度鳴らした <audio> だけ、あとから鳴らせる。対局の画面で最初に押したときに、あとから鳴らすもの（局の読み上げ・満貫以上の音）を用意する
+  const wakeRef = React.useRef([]); wakeRef.current = view === "game" ? [voiceRoundOn && "round", winFx && winSfxOn && "win"] : [];
+  React.useEffect(() => { const f = () => wakeRef.current.forEach(k => { if (k && !FX.on[k]) fxWake(k); }); document.addEventListener("click", f, true); return () => document.removeEventListener("click", f, true); }, []);
   const diceEndRef = React.useRef(0);               // 演出が閉じた時刻
   const [diceShow, setDiceShow] = useState(null);   // 大きく見せる演出 { id, a, b, turn, done: 閉じたあとにすること }
   // サイコロの効果音（Web Audioでその場で合成。ファイル不要・オフラインOK）
@@ -10409,7 +10627,14 @@ input, select { padding: 10px 14px; }
       <div data-riichifx style={{ marginTop: 14, paddingTop: 6, borderTop: `1px solid ${t.bd}55` }}>
         {toggleRow("リーチの演出を出す", riichiFx, () => saveRiichiFx(!riichiFx))}
         <div style={{ fontSize: 11, color: t.dm, lineHeight: 1.7 }}>リーチを押すと、リーチ棒が飛んできて、大きな字が出ます（約2秒。押すとすぐ閉じます）。効果音は「音の設定」で、自分の音に変えられます</div>
-        <button onClick={() => { playRiichiSound(true); setRiichiShow({ id: Date.now(), name: (players[0] || "").trim() || myName || "プレーヤー", turn: 0 }); setTimeout(() => playVoice("リーチ", null, true, sexOf((players[0] || "").trim() || myName)), RIICHI_HIT * 1000 - 20); }} style={{ marginTop: 8, minHeight: 38, padding: "8px 14px", borderRadius: 9, cursor: "pointer", border: `1px solid ${t.bd}`, background: "transparent", color: t.ac, fontSize: 13, fontWeight: 700 }}>▶ 見てみる</button>
+        <button onClick={() => { playRiichiSound(true); setRiichiShow({ id: Date.now(), name: myName || (players[0] || "").trim() || "プレーヤー", turn: 0 }); setTimeout(() => playVoice("リーチ", null, true, sexOf(myName || (players[0] || "").trim())), RIICHI_HIT * 1000 - 20); }} style={{ marginTop: 8, minHeight: 38, padding: "8px 14px", borderRadius: 9, cursor: "pointer", border: `1px solid ${t.bd}`, background: "transparent", color: t.ac, fontSize: 13, fontWeight: 700 }}>▶ 見てみる</button>
+      </div>
+      <div data-winfx style={{ marginTop: 14, paddingTop: 6, borderTop: `1px solid ${t.bd}55` }}>
+        {toggleRow("満貫以上の演出を出す", winFx, () => saveWinFx(!winFx))}
+        <div style={{ fontSize: 11, color: t.dm, lineHeight: 1.7 }}>対局で「スコアに反映」を押したときに出ます（約3秒、役満は約6秒。押すとすぐ閉じます）。下のボタンで見られます</div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 7, marginTop: 8 }}>
+          {Object.keys(WIN_RANK).map(x => <button key={x} onClick={() => tryWin(x)} style={{ flex: "1 1 30%", minHeight: 40, padding: "6px 4px", borderRadius: 9, cursor: "pointer", border: `1px solid ${t.bd}`, background: "transparent", color: t.ac, fontSize: 13, fontWeight: 700, whiteSpace: "nowrap" }}>▶ {x}</button>)}
+        </div>
       </div>
     </div>
     
@@ -10439,6 +10664,8 @@ input, select { padding: 10px 14px; }
           on: voiceRiichiOn, save: saveVoiceRiichi, preview: () => playVoice("リーチ", null, true, sexOf(myName)) },
         { label: "💥 リーチの効果音", desc: mySfx ? `自分で選んだ音：${mySfx.name}` : "リーチ棒が飛んでくる音。自分の音にも変えられます",
           on: riichiSfxOn, save: saveRiichiSfx, preview: () => playRiichiSound(true), more: sfxPicker },
+        { label: "🎆 満貫以上の音", desc: "太鼓の音と「マンガン！」などの声",
+          on: winSfxOn, save: saveWinSfx, preview: () => tryWin("満貫", true) },
         { label: "✋ ツモの声", desc: "ツモを選んだときに「ツモ！」",
           on: voiceTsumoOn, save: saveVoiceTsumo, preview: () => playVoice("ツモ", null, true, sexOf(myName)) },
         { label: "📢 局の読み上げ", desc: "局の変わり目に「東一局」と読み上げます",
@@ -10482,7 +10709,7 @@ input, select { padding: 10px 14px; }
         </div>
       ))}
       <div style={{ display: "grid", gap: 5, fontSize: 12, color: t.dm, marginTop: 12, paddingTop: 12, borderTop: `1px solid ${t.bd}33`, lineHeight: 1.7 }}>
-        {["リーチ・ロン・ツモと、|役・点数は、|その人の声で鳴ります。|女性・男性の声は、|メニューの「メンバー」で|1人ずつ選べます", "女性の声と、|役・点数の読み上げは、|合成音声です。|再生できない端末では、|端末の読み上げで|代わりに読みます", "音が出ないときは、|本体の消音（マナーモード）と、|音量を確かめてください"]
+        {["リーチ・ロン・ツモと、|役・点数は、|その人の声で鳴ります。|女性・男性の声は、|メニューの「メンバー」で|1人ずつ選べます", "女性の声、|満貫以上の声、|役・点数の読み上げは、|合成音声です。|再生できない端末では、|端末の読み上げで|代わりに読みます", "音が出ないときは、|本体の消音（マナーモード）と、|音量を確かめてください"]
           .map((x, i) => <div key={i} style={{ display: "flex", gap: 4 }}><span style={{ flexShrink: 0 }}>・</span><span>{phrase(x)}</span></div>)}
       </div>
     </div>
@@ -10769,8 +10996,8 @@ input, select { padding: 10px 14px; }
               </div>
               {[
                 ["voice", "🔊", "音の設定",
-                  `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn, voiceCalcOn].filter(Boolean).length}/8 がオン`],
-                ["dice", "🎲", "サイコロ・リーチの演出", `サイコロの表示時間 ${diceHoldSec}秒・リーチの演出 ${riichiFx ? "オン" : "オフ"}`],
+                  `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn, winSfxOn, voiceCalcOn].filter(Boolean).length}/9 がオン`],
+                ["dice", "🎲", "サイコロ・リーチ・アガリの演出", `リーチ ${riichiFx ? "オン" : "オフ"}・満貫以上 ${winFx ? "オン" : "オフ"}・サイコロ ${diceHoldSec}秒`],
                 ["screen", "💡", "画面設定", "開いている間のスリープ防止"],
               ].map(([id, icon, title, sub]) => (
                 <React.Fragment key={id}>
@@ -12544,11 +12771,11 @@ input, select { padding: 10px 14px; }
               </div>
             )}
 
-            {secHdr("dice", "🎲", "サイコロ・リーチの演出", "サイコロの表示時間・リーチの演出")}
+            {secHdr("dice", "🎲", "サイコロ・リーチ・アガリの演出", "サイコロの表示時間・満貫以上の演出など")}
             {setOpen === "dice" && dicePanelCard()}
 
             {secHdr("voice", "🔊", "音の設定",
-              `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn, voiceCalcOn].filter(Boolean).length}/8 がオン`)}
+              `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn, winSfxOn, voiceCalcOn].filter(Boolean).length}/9 がオン`)}
             {setOpen === "voice" && voicePanelCard()}
 
             {secHdr("screen", "💡", "画面設定", "開いている間のスリープ防止")}
@@ -15148,11 +15375,11 @@ input, select { padding: 10px 14px; }
             </div>
           )}
 
-          {gsHdr("dice", "🎲", "サイコロ・リーチの演出", "サイコロの表示時間・リーチの演出")}
+          {gsHdr("dice", "🎲", "サイコロ・リーチ・アガリの演出", "サイコロの表示時間・満貫以上の演出など")}
           {gsOpen === "dice" && dicePanelCard()}
 
           {gsHdr("voice", "🔊", "音の設定",
-            `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn, voiceCalcOn].filter(Boolean).length}/8 がオン`)}
+            `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn, winSfxOn, voiceCalcOn].filter(Boolean).length}/9 がオン`)}
           {gsOpen === "voice" && voicePanelCard()}
 
           {gsHdr("screen", "💡", "画面設定", "開いている間のスリープ防止")}
@@ -19710,6 +19937,7 @@ input, select { padding: 10px 14px; }
     // 開いている小さな画面を先に閉じる
     if (diceShow) { const e = document.querySelector("[data-diceshow]"); if (e) e.click(); return true; }
     if (riichiShow) { setRiichiShow(null); return true; }
+    if (winShow) { endWin(); return true; }
     if (CAM.close) { CAM.close(); return true; }
     if (photoUI) { setPhotoUI(null); return true; }
     if (subDemo) { setSubDemo(false); return true; }
@@ -20099,6 +20327,7 @@ input, select { padding: 10px 14px; }
       <style>{globalStyle}</style>
       {/* サイコロの演出は、いちばん手前に出す */}
       {riichiShow && <RiichiShow key={riichiShow.id} name={riichiShow.name} turn={riichiShow.turn} onDone={() => setRiichiShow(null)} />}
+      {winShow && <WinShow key={winShow.id} {...winShow} onSound={(go, calm) => playWin(winShow.rank, winShow.name, go, calm)} onDone={endWin} />}
       {diceShow && <DiceShow key={diceShow.id} a={diceShow.a} b={diceShow.b} turn={diceShow.turn} onHits={(h, go) => playDiceSound(false, h, go)} onDone={() => { diceEndRef.current = Date.now(); setDiceShow(null); diceShow.done(); }} />}
       <div style={{
         minHeight: "100vh", background: t.bg, color: t.tx,
