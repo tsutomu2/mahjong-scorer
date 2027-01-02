@@ -2222,12 +2222,12 @@ const solid = (tone, { rot = 0, u = "px", h = 3, side, glow } = {}) => {
 };
 // ── ポイント換算の表示 ──
 const GOLD_SIGN = (g) => (g > 0 ? "+" : g === 0 ? "±" : "") + GOLD_LABEL(g);
-// 「点数｜園」の切り替え（卓のすみと、終局の画面）
-function GoldSwitch({ t, on, unit, onSet, dark }) {
+// 「点数｜G」の切り替え（対局中は上の一覧、終局の画面では結果の上）。dark=対局中の見た目 / tall=一覧の右に、縦に並べる
+function GoldSwitch({ t, on, unit, onSet, dark, tall }) {
   return (
-    <div data-goldswitch role="group" aria-label="点数とポイント換算の切り替え" style={{ display: "flex", flexShrink: 0, borderRadius: 10, overflow: "hidden", border: `1px solid ${dark ? "#0a111b" : t.bd}`, background: t.sf, ...(dark ? { background: "#141d2b", boxShadow: "inset 0 2px 5px rgba(0,0,0,0.85), 0 1px 0 rgba(255,255,255,0.22), 0 4px 9px rgba(0,0,0,0.5)" } : null) }}>
+    <div data-goldswitch={tall ? "tall" : "flat"} role="group" aria-label="点数とポイント換算の切り替え" style={{ display: "flex", flexDirection: tall ? "column" : "row", flexShrink: 0, ...(tall ? { flex: "2 1 64px" } : {}), borderRadius: 10, overflow: "hidden", border: `1px solid ${dark ? "#0a111b" : t.bd}`, background: t.sf, ...(dark ? { background: "#141d2b", boxShadow: "inset 0 2px 5px rgba(0,0,0,0.85), 0 1px 0 rgba(255,255,255,0.22), 0 4px 9px rgba(0,0,0,0.5)" } : null) }}>
       {[["点数", false], [unit, true]].map(([l, v]) => (
-        <button key={String(v)} data-goldset={v ? 1 : 0} aria-pressed={on === v} onClick={(e) => { e.stopPropagation(); onSet(v); }} style={{ minWidth: dark ? "clamp(32px, 12cqmin, 48px)" : 48, minHeight: 34, padding: dark ? "4px 2px" : "4px 10px", border: "none", fontFamily: "inherit", fontSize: dark ? "clamp(10px, 3.7cqmin, 13px)" : 13, fontWeight: 900, lineHeight: 1.3, whiteSpace: "nowrap", cursor: "pointer", background: on !== v ? "transparent" : v ? t.gd : t.acB, color: on !== v ? (dark ? "#dbe6f2" : t.dm) : v ? "#1a1a1a" : "#fff", ...(dark && on === v ? solid(v ? "gd" : "bl", { h: 2 }) : null) }}>{l}</button>
+        <button key={String(v)} data-goldset={v ? 1 : 0} aria-pressed={on === v} onClick={(e) => { e.stopPropagation(); onSet(v); }} style={{ ...(tall ? { flex: "1 1 0", minHeight: 0, padding: 0 } : { minWidth: dark ? 40 : 48, minHeight: 34, padding: dark ? "4px 8px" : "4px 10px" }), border: "none", fontFamily: "inherit", fontSize: 13, fontWeight: 900, lineHeight: 1.3, whiteSpace: "nowrap", cursor: "pointer", background: on !== v ? "transparent" : v ? t.gd : t.acB, color: on !== v ? (dark ? "#dbe6f2" : t.dm) : v ? "#1a1a1a" : "#fff", ...(dark && on === v ? solid(v ? "gd" : "bl", { h: 2 }) : null) }}>{l}</button>
       ))}
     </div>
   );
@@ -2279,18 +2279,25 @@ const rankRows = (scores, names) => {
 };
 // 卓の上に出す、いまの順位と点数の一覧。form: rows=1人1行 / grid=2列（縦が足りない端末） / side=卓の左（横長の画面）
 // gold = ポイント換算で見せるときの、席ごとの増減（点数で見せるときは null）
-function RankList({ t, rows, form, rowH, width, open, onToggle, gold, unit }) {
-  const grid = form === "grid", side = form === "side";
+// onGold = 点数とポイント換算を切り替える（換算しないルールのときは null）。切り替えは一覧の右に置く。高さが足りない端末では、一覧の下に横に並べる
+function RankList({ t, rows, form, rowH, width, gap, open, onToggle, gold, unit, onGold }) {
+  const grid = form === "grid", side = form === "side", tall = !grid && rows.length * rowH + 6 >= 102;
+  const sw = onGold && <GoldSwitch t={t} on={!!gold} unit={unit} onSet={onGold} dark tall={open && tall} />;
+  const note = (o) => gold && <span data-goldnote style={{ fontSize: 11, fontWeight: 700, lineHeight: "12px", color: "#c3d1e4", ...o }}>{phrase("いま終わった|場合の増減")}</span>;
   const tog = { border: "1px solid #4a5d7c", borderRadius: 10, ...solid("key"), color: "#c3d1e4", fontFamily: "inherit", fontWeight: 800, cursor: "pointer", boxSizing: "border-box", whiteSpace: "nowrap", lineHeight: 1.3 };
   if (!open) return (
-    <div data-ranklist="off" style={{ flexShrink: 0, display: "flex", justifyContent: "flex-end", ...(side ? { position: "absolute", top: 0, left: 0, zIndex: 1 } : { marginBottom: 8 }) }}>
-      <button data-ranktoggle aria-expanded={false} onClick={onToggle} style={{ ...tog, minHeight: 34, padding: "6px 12px", fontSize: 12 }}>順位と点数を表示</button>
+    <div data-ranklist="off" style={{ flexShrink: 0, display: "flex", gap: 8, ...(side ? { position: "absolute", top: 0, left: 0, zIndex: 1, flexDirection: "column-reverse", alignItems: "flex-start" } : { marginBottom: 8, justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap" }) }}>
+      {note({ textAlign: side ? "left" : "right", flex: side ? "none" : "0 1 auto" })}
+      {sw}
+      <button data-ranktoggle aria-expanded={false} onClick={onToggle} style={{ ...tog, minHeight: 36, padding: "6px 12px", fontSize: 12 }}>順位と点数を表示</button>
     </div>
   );
   // 字の大きさは、行の高さと幅の小さいほうに合わせる（4文字の名前と6けたの点数が並ぶ幅）
   const z = Math.min(rowH, (width - 96) / 4.6), fs = (a) => Math.max(11, Math.round(z * a)), tight = window.innerWidth < 350;
+  const hide = <button data-ranktoggle aria-expanded={true} aria-label="順位と点数を隠す" onClick={onToggle} style={{ ...tog, flex: sw && tall ? "1 1 32px" : "0 0 40px", padding: 0, fontSize: 12 }}>隠す</button>;
   return (
-    <div data-ranklist={form} style={{ flexShrink: 0, display: "flex", alignItems: "stretch", gap: 6, ...(side ? { width, alignSelf: "center", marginRight: 10 } : { marginBottom: 8 }) }}>
+    <div style={{ flexShrink: 0, position: "relative", ...(side ? { width, alignSelf: "center", marginRight: 10 } : { marginBottom: 8 }) }}>
+    <div data-ranklist={form} style={{ display: "flex", alignItems: "stretch", gap: 6 }}>
       <div style={{ flex: "1 1 0", minWidth: 0, boxSizing: "border-box", display: "grid", gridTemplateColumns: grid ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)", columnGap: grid ? (tight ? 10 : 20) : 0, padding: grid ? (tight ? "2px 7px" : "2px 10px") : "2px 14px", borderRadius: 12, border: "1px solid #4a5d7c", ...solid("base") }}>
         {rows.map((r, k) => (
           <div key={r.i} data-rankrow={r.i} style={{ position: "relative", display: "flex", alignItems: "center", gap: grid ? 5 : 10, minWidth: 0, height: rowH, lineHeight: 1.2 }}>
@@ -2301,7 +2308,10 @@ function RankList({ t, rows, form, rowH, width, open, onToggle, gold, unit }) {
           </div>
         ))}
       </div>
-      <button data-ranktoggle aria-expanded={true} aria-label="順位と点数を隠す" onClick={onToggle} style={{ ...tog, flex: "0 0 40px", padding: 0, fontSize: 12 }}>隠す</button>
+      {sw && tall ? <div style={{ flex: "0 0 46px", display: "flex", flexDirection: "column", gap: 6 }}>{sw}{hide}</div> : hide}
+    </div>
+    {sw && (tall ? note({ position: "absolute", left: 14, top: `calc(100% + ${Math.max(0, Math.min(7, (gap - 12) / 2))}px)`, whiteSpace: "nowrap" })
+      : <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, marginTop: 5 }}>{note({ textAlign: "right" })}{sw}</div>)}
     </div>
   );
 }
@@ -2321,7 +2331,7 @@ function TableArea({ pc, list, hold, children }) {
   }, []);
   const w = box ? box.w : 0, h = box ? box.h : 0, side = w - h >= 260, free = side ? h : h - w, rowH = Math.min(40, Math.floor((free - 22) / pc));
   const form = side ? "side" : rowH >= 24 ? "rows" : "grid";
-  if (box && !(hold && last.current && last.current.w === w)) last.current = { w, look: { form, rowH: form === "grid" ? 23 : Math.max(20, rowH), width: side ? Math.min(290, Math.max(240, Math.round(w * 0.32))) : w } };
+  if (box && !(hold && last.current && last.current.w === w)) last.current = { w, look: { form, rowH: form === "grid" ? 23 : Math.max(20, rowH), gap: side ? 30 : 8 + (free - rowH * pc - 14) / 2, width: side ? Math.min(290, Math.max(240, Math.round(w * 0.32))) : w } };
   return (
     <div ref={ref} style={{ position: "relative", flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: side ? "row" : "column" }}>
       {box && list && list(last.current.look)}
@@ -16487,7 +16497,7 @@ input, select { padding: 10px 14px; }
         {RuleCheckModal()}
         {TableMenuModal()}
         {RonRuleWarnModal()}
-        <TableArea pc={PC} hold={!!tmWinStep || tmDrawMode} list={!nowShown ? null : (o) => <RankList t={t} rows={ranks} open={rankOpen} onToggle={toggleRank} gold={gold} unit={goldUnit} {...o} />}>
+        <TableArea pc={PC} hold={!!tmWinStep || tmDrawMode} list={!nowShown ? null : (o) => <RankList t={t} rows={ranks} open={rankOpen} onToggle={toggleRank} gold={gold} unit={goldUnit} onGold={goldNow ? setGoldView : null} {...o} />}>
         <div style={{
           position: "relative", flexShrink: 0,
           width: "min(100cqw, 100cqh)", height: "min(100cqw, 100cqh)",
@@ -16517,13 +16527,6 @@ input, select { padding: 10px 14px; }
             </>
           )}
 
-          {/* 卓の右下のすみ: 点数とポイント換算の切り替え */}
-          {goldNow && !tmWinStep && !tmDrawMode && (
-            <div style={{ position: "absolute", right: "max(3px, 4.6cqmin - 8px)", bottom: "max(3px, 4.6cqmin - 8px)", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3 }}>
-              {gold && <span data-goldnote style={{ fontSize: 10, fontWeight: 800, lineHeight: 1.35, color: "#fff", textAlign: "right", textShadow: "0 1px 4px rgba(0,0,0,0.9)" }}>いま終わった<br />場合の増減</span>}
-              <GoldSwitch t={t} on={goldView} unit={goldUnit} onSet={setGoldView} dark />
-            </div>
-          )}
           {/* 中央: 局情報 + サイコロ */}
           <div style={{
             position: "absolute", top: "50%", left: "50%", transform: "translate(-50%,-50%)",

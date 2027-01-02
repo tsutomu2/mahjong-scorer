@@ -5088,15 +5088,20 @@ function GoldSwitch({
   on,
   unit,
   onSet,
-  dark
+  dark,
+  tall
 }) {
   return React.createElement("div", {
-    "data-goldswitch": true,
+    "data-goldswitch": tall ? "tall" : "flat",
     role: "group",
     "aria-label": "点数とポイント換算の切り替え",
     style: {
       display: "flex",
+      flexDirection: tall ? "column" : "row",
       flexShrink: 0,
+      ...(tall ? {
+        flex: "2 1 64px"
+      } : {}),
       borderRadius: 10,
       overflow: "hidden",
       border: `1px solid ${dark ? "#0a111b" : t.bd}`,
@@ -5115,12 +5120,18 @@ function GoldSwitch({
       onSet(v);
     },
     style: {
-      minWidth: dark ? "clamp(32px, 12cqmin, 48px)" : 48,
-      minHeight: 34,
-      padding: dark ? "4px 2px" : "4px 10px",
+      ...(tall ? {
+        flex: "1 1 0",
+        minHeight: 0,
+        padding: 0
+      } : {
+        minWidth: dark ? 40 : 48,
+        minHeight: 34,
+        padding: dark ? "4px 8px" : "4px 10px"
+      }),
       border: "none",
       fontFamily: "inherit",
-      fontSize: dark ? "clamp(10px, 3.7cqmin, 13px)" : 13,
+      fontSize: 13,
       fontWeight: 900,
       lineHeight: 1.3,
       whiteSpace: "nowrap",
@@ -5295,13 +5306,34 @@ function RankList({
   form,
   rowH,
   width,
+  gap,
   open,
   onToggle,
   gold,
-  unit
+  unit,
+  onGold
 }) {
   const grid = form === "grid",
-    side = form === "side";
+    side = form === "side",
+    tall = !grid && rows.length * rowH + 6 >= 102;
+  const sw = onGold && React.createElement(GoldSwitch, {
+    t: t,
+    on: !!gold,
+    unit: unit,
+    onSet: onGold,
+    dark: true,
+    tall: open && tall
+  });
+  const note = o => gold && React.createElement("span", {
+    "data-goldnote": true,
+    style: {
+      fontSize: 11,
+      fontWeight: 700,
+      lineHeight: "12px",
+      color: "#c3d1e4",
+      ...o
+    }
+  }, phrase("いま終わった|場合の増減"));
   const tog = {
     border: "1px solid #4a5d7c",
     borderRadius: 10,
@@ -5319,23 +5351,31 @@ function RankList({
     style: {
       flexShrink: 0,
       display: "flex",
-      justifyContent: "flex-end",
+      gap: 8,
       ...(side ? {
         position: "absolute",
         top: 0,
         left: 0,
-        zIndex: 1
+        zIndex: 1,
+        flexDirection: "column-reverse",
+        alignItems: "flex-start"
       } : {
-        marginBottom: 8
+        marginBottom: 8,
+        justifyContent: "flex-end",
+        alignItems: "center",
+        flexWrap: "wrap"
       })
     }
-  }, React.createElement("button", {
+  }, note({
+    textAlign: side ? "left" : "right",
+    flex: side ? "none" : "0 1 auto"
+  }), sw, React.createElement("button", {
     "data-ranktoggle": true,
     "aria-expanded": false,
     onClick: onToggle,
     style: {
       ...tog,
-      minHeight: 34,
+      minHeight: 36,
       padding: "6px 12px",
       fontSize: 12
     }
@@ -5343,13 +5383,22 @@ function RankList({
   const z = Math.min(rowH, (width - 96) / 4.6),
     fs = a => Math.max(11, Math.round(z * a)),
     tight = window.innerWidth < 350;
+  const hide = React.createElement("button", {
+    "data-ranktoggle": true,
+    "aria-expanded": true,
+    "aria-label": "順位と点数を隠す",
+    onClick: onToggle,
+    style: {
+      ...tog,
+      flex: sw && tall ? "1 1 32px" : "0 0 40px",
+      padding: 0,
+      fontSize: 12
+    }
+  }, "隠す");
   return React.createElement("div", {
-    "data-ranklist": form,
     style: {
       flexShrink: 0,
-      display: "flex",
-      alignItems: "stretch",
-      gap: 6,
+      position: "relative",
       ...(side ? {
         width,
         alignSelf: "center",
@@ -5357,6 +5406,13 @@ function RankList({
       } : {
         marginBottom: 8
       })
+    }
+  }, React.createElement("div", {
+    "data-ranklist": form,
+    style: {
+      display: "flex",
+      alignItems: "stretch",
+      gap: 6
     }
   }, React.createElement("div", {
     style: {
@@ -5426,18 +5482,29 @@ function RankList({
       fontSize: "0.7em",
       marginLeft: 2
     }
-  }, unit))))), React.createElement("button", {
-    "data-ranktoggle": true,
-    "aria-expanded": true,
-    "aria-label": "順位と点数を隠す",
-    onClick: onToggle,
+  }, unit))))), sw && tall ? React.createElement("div", {
     style: {
-      ...tog,
-      flex: "0 0 40px",
-      padding: 0,
-      fontSize: 12
+      flex: "0 0 46px",
+      display: "flex",
+      flexDirection: "column",
+      gap: 6
     }
-  }, "隠す"));
+  }, sw, hide) : hide), sw && (tall ? note({
+    position: "absolute",
+    left: 14,
+    top: `calc(100% + ${Math.max(0, Math.min(7, (gap - 12) / 2))}px)`,
+    whiteSpace: "nowrap"
+  }) : React.createElement("div", {
+    style: {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "flex-end",
+      gap: 8,
+      marginTop: 5
+    }
+  }, note({
+    textAlign: "right"
+  }), sw)));
 }
 function TableArea({
   pc,
@@ -5477,6 +5544,7 @@ function TableArea({
     look: {
       form,
       rowH: form === "grid" ? 23 : Math.max(20, rowH),
+      gap: side ? 30 : 8 + (free - rowH * pc - 14) / 2,
       width: side ? Math.min(290, Math.max(240, Math.round(w * 0.32))) : w
     }
   };
@@ -35745,6 +35813,7 @@ input, select { padding: 10px 14px; }
         onToggle: toggleRank,
         gold: gold,
         unit: goldUnit,
+        onGold: goldNow ? setGoldView : null,
         ...o
       })
     }, React.createElement("div", {
@@ -35789,33 +35858,7 @@ input, select { padding: 10px 14px; }
     }, 180), vSlot((1 + seatRot) % 4, "right", -90), vSlot((3 + seatRot) % 4, "left", 90), hSlot((0 + seatRot) % 4, {
       bottom: PGAP,
       left: "50%"
-    }, 0)), goldNow && !tmWinStep && !tmDrawMode && React.createElement("div", {
-      style: {
-        position: "absolute",
-        right: "max(3px, 4.6cqmin - 8px)",
-        bottom: "max(3px, 4.6cqmin - 8px)",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "flex-end",
-        gap: 3
-      }
-    }, gold && React.createElement("span", {
-      "data-goldnote": true,
-      style: {
-        fontSize: 10,
-        fontWeight: 800,
-        lineHeight: 1.35,
-        color: "#fff",
-        textAlign: "right",
-        textShadow: "0 1px 4px rgba(0,0,0,0.9)"
-      }
-    }, "いま終わった", React.createElement("br", null), "場合の増減"), React.createElement(GoldSwitch, {
-      t: t,
-      on: goldView,
-      unit: goldUnit,
-      onSet: setGoldView,
-      dark: true
-    })), React.createElement("div", {
+    }, 0)), React.createElement("div", {
       style: {
         position: "absolute",
         top: "50%",
