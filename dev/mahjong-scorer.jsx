@@ -567,20 +567,27 @@ const QMAT = ([w, x, y, z]) => [1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 
 const M3D = (m) => `matrix3d(${m[0]},${m[1]},${m[2]},0,${m[3]},${m[4]},${m[5]},0,${m[6]},${m[7]},${m[8]},0,0,0,0,1)`;
 // 面の配置: 前=1 / 後=6 / 上=2 / 下=5 / 右=3 / 左=4（向かい合う面の和が7）。DIE_TOP = その目を正面に向ける回し方
 const DIE_N = { 1: [0, 0, 1], 6: [0, 0, -1], 2: [0, -1, 0], 5: [0, 1, 0], 3: [1, 0, 0], 4: [-1, 0, 0] };
+// 8つの角を落とした三角の面。面の角を丸めたところ（半径0.16）にできるすき間を、これでぴったりふさぐ（向こうが透けないように）。
+// すぐ内側に同じ向きの面を重ねてふさぐ方法は、iPhoneのブラウザで前後が入れ替わり、目が消えるので使わない。0.35 = 中心から、角を落とし始めるところまで
+const DIE_CAP = [0, 1, 2, 3, 4, 5, 6, 7].map(i => {
+  const g = [i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1], n = g.map(v => v / Math.sqrt(3)), c = g.map(v => v * (1 + 0.35) / 3), e = [g[0] * 0.5 - c[0], g[1] * 0.5 - c[1], g[2] * 0.35 - c[2]], r = Math.hypot(...e), x = e.map(v => v / r);
+  DIE_N["c" + i] = n;
+  return { k: "c" + i, r, m: [...x, n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0], ...n], c };
+});
 const DIE_TOP = { 1: [0, 0], 6: [0, 180], 2: [-90, 0], 5: [90, 0], 3: [0, -90], 4: [0, 90] };
 const dieTop = (v) => { const [x, y] = DIE_TOP[v] || DIE_TOP[1]; return QM(QR(1, 0, 0, x), QR(0, 1, 0, y)); };
 const DIE_TILT = QR(1, 0, 0, 23);                // 見おろす角度。真上からだと平らに見えるので、手前の側面が少し見えるように傾ける
 // 面の暗さ（0〜0.55）。光は左上の手前から。m = 傾けたあとの向き
 const dieShade = (m, n) => { const d = DIE_N[n], x = m[0] * d[0] + m[3] * d[1] + m[6] * d[2], y = m[1] * d[0] + m[4] * d[1] + m[7] * d[2], z = m[2] * d[0] + m[5] * d[1] + m[8] * d[2]; return Math.max(0, Math.min(0.55, 0.4 * (1 + 0.3 * x + 0.55 * y - 0.78 * z) - 0.03)); };
-// 立方体。角の丸い面のすき間から向こうが透けないよう、中に一回り小さい箱を入れてある。mat = 動かさないときの向き
+// 立方体。面は、となりの面とのつなぎ目に細い線が出ないよう、ほんの少しだけ大きくして重ねる。mat = 動かさないときの向き。面の角を丸めると、角にすき間ができて向こうが透けるので、角の三角の面（DIE_CAP）でふさぐ
 const DieCube = React.forwardRef(({ size, mat }, ref) => {
   const h = size / 2, L = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
   const turn = { 1: "", 6: "rotateY(180deg) ", 2: "rotateX(90deg) ", 5: "rotateX(-90deg) ", 3: "rotateY(90deg) ", 4: "rotateY(-90deg) " };
   return (
     <div ref={ref} style={{ position: "absolute", left: 0, top: 0, width: size, height: size, transformStyle: "preserve-3d", ...(mat ? { transform: M3D(mat) } : { willChange: "transform" }) }}>
-      {[1, 2, 3, 4, 5, 6].map(n => <div key={"i" + n} style={{ position: "absolute", inset: size * 0.06, borderRadius: size * 0.12, background: "#b9b09d", backfaceVisibility: "hidden", transform: `${turn[n]}translateZ(${h * 0.9}px)` }} />)}
+      {DIE_CAP.map(({ k, r, m, c }) => <div key={k} data-f={k} style={{ position: "absolute", left: h - r * size, top: h - r * size, width: 2 * r * size, height: 2 * r * size, clipPath: "polygon(100% 50%, 25% 93.3%, 25% 6.7%)", background: "#f4efe4", backfaceVisibility: "hidden", transform: `translate3d(${c[0] * size}px, ${c[1] * size}px, ${c[2] * size}px) ${M3D(m)}` }}><b style={{ position: "absolute", inset: 0, background: "#2a1f10", opacity: mat ? dieShade(mat, k) : 0 }} /></div>)}
       {[1, 2, 3, 4, 5, 6].map(n => (
-        <div key={n} data-f={n} style={{ position: "absolute", inset: 0, borderRadius: size * 0.16, background: "linear-gradient(145deg, #fffef9, #f5f1e8 60%, #e9e3d6)", boxShadow: `inset 0 0 ${size * 0.08}px rgba(120,105,80,0.4)`, boxSizing: "border-box", padding: size * 0.13, display: "grid", gridTemplate: "repeat(3, 1fr) / repeat(3, 1fr)", backfaceVisibility: "hidden", transform: `${turn[n]}translateZ(${h}px)` }}>
+        <div key={n} data-f={n} style={{ position: "absolute", inset: -0.5 - size * 0.003, borderRadius: size * 0.16, background: "linear-gradient(145deg, #fffef9, #f5f1e8 60%, #e9e3d6)", boxShadow: `inset 0 0 ${size * 0.08}px rgba(120,105,80,0.4)`, boxSizing: "border-box", padding: size * 0.13, display: "grid", gridTemplate: "repeat(3, 1fr) / repeat(3, 1fr)", backfaceVisibility: "hidden", transform: `${turn[n]}translateZ(${h}px)` }}>
           {Array.from({ length: 9 }, (_, i) => <i key={i} style={{ placeSelf: "center", width: size * (n === 1 ? 0.26 : 0.18), height: size * (n === 1 ? 0.26 : 0.18), borderRadius: "50%", visibility: L[n].includes(i) ? "visible" : "hidden", background: n === 1 ? "radial-gradient(circle at 42% 68%, #e8604d, #ab2216)" : n === 4 ? "radial-gradient(circle at 42% 68%, #d84f3e, #9d2115)" : "radial-gradient(circle at 42% 68%, #525a63, #101316)", boxShadow: `inset 0 ${size * 0.02}px ${size * 0.03}px rgba(0,0,0,0.5)` }} />)}
           <b style={{ position: "absolute", inset: 0, borderRadius: size * 0.16, background: "#2a1f10", opacity: mat ? dieShade(mat, n) : 0 }} />
         </div>
@@ -589,8 +596,10 @@ const DieCube = React.forwardRef(({ size, mat }, ref) => {
   );
 });
 // 止まっているサイコロ（卓の真ん中・親決めなど）
+// 影は filter では付けない（iPhoneのブラウザは、filter の中の立体を正しい前後で描かない。面が欠けて見える）
 const Die = ({ value, size = 68 }) => (
-  <div data-die-cube={value} style={{ position: "relative", width: size, height: size, perspective: size * 7, filter: `drop-shadow(0 ${size * 0.13}px ${size * 0.11}px rgba(0,0,0,0.6))` }}>
+  <div data-die-cube={value} style={{ position: "relative", width: size, height: size, perspective: size * 7 }}>
+    <i style={{ position: "absolute", left: -size * 0.2, top: size * 0.18, width: size * 1.4, height: size * 1.2, background: "radial-gradient(closest-side, rgba(0,0,0,0.75) 45%, rgba(0,0,0,0.3) 75%, rgba(0,0,0,0))" }} />
     <DieCube size={size} mat={QMAT(QM(DIE_TILT, dieTop(value)))} />
   </div>
 );
@@ -1358,14 +1367,31 @@ function FitLine({ children, style }) {
     </span>
   );
 }
+// ── 立体の見た目（卓の画面） ──
+// 大きさは変えずに、面の明るさ・ふちの光・下に出る側面・影だけで、盛り上がった板やボタンに見せる。
+// 光はいつも画面の上から。rot 度回して置いてある枠でも同じ向きに見えるよう、回した分を戻して書く。
+// tone = [面の上, 中, 下, 側面の上, 側面の下] / u = 長さの単位（卓の中は cqmin） / h = 側面の厚み
+const TONE = {
+  base: ["#3a4a66", "#253148", "#1a2335", "#0d1420", "#070b12"], key: ["#40516f", "#2b3953", "#202b41", "#0c121d", "#070b12"],
+  gd: ["#ffe3a3", "#f2c14e", "#d89a28", "#94681a", "#5f420b"], bl: ["#70a9ff", "#2f6fd6", "#2057b3", "#163d7e", "#0c2450"], rd: ["#ff9a8f", "#e4574e", "#b8362f", "#7a201c", "#4a1210"],
+  rdP: ["#66323c", "#452129", "#2f171e", "#6b1f22", "#3a1012"], blP: ["#35578f", "#234273", "#182f54", "#16376a", "#0b1f40"], gdP: ["#6b5a33", "#4a3d21", "#332a17", "#7d5814", "#4c350a"], gnP: ["#27594a", "#1a3d33", "#122b24", "#0c3d2a", "#062317"],
+};
+const solid = (tone, { rot = 0, u = "px", h = 3, side, glow } = {}) => {
+  const [a, b, c, d, e] = TONE[tone], [s1, s2] = side ? TONE[side].slice(3) : [d, e], r = rot * Math.PI / 180, co = Math.cos(r), si = Math.sin(r);
+  const at = (y, blur, color, inside) => `${inside ? "inset " : ""}${(y * si).toFixed(2)}${u} ${(y * co).toFixed(2)}${u} ${blur.toFixed(2)}${u} ${color}`;
+  return {
+    background: `linear-gradient(${180 - rot}deg, ${a}, ${b} 42%, ${c})`,
+    boxShadow: [at(h * 0.3, h * 0.12, "rgba(255,255,255,0.34)", 1), at(-h * 0.34, h * 0.3, "rgba(0,0,0,0.42)", 1), at(h * 0.34, 0, s1), at(h * 0.67, 0, s1), at(h, 0, s2), at(h * 1.7, h * 1.5, "rgba(0,0,0,0.55)"), glow].filter(Boolean).join(", "),
+  };
+};
 // ── ポイント換算の表示 ──
 const GOLD_SIGN = (g) => (g > 0 ? "+" : g === 0 ? "±" : "") + GOLD_LABEL(g);
 // 「点数｜園」の切り替え（卓のすみと、終局の画面）
 function GoldSwitch({ t, on, unit, onSet, dark }) {
   return (
-    <div data-goldswitch role="group" aria-label="点数とポイント換算の切り替え" style={{ display: "flex", flexShrink: 0, borderRadius: 10, overflow: "hidden", border: `1px solid ${dark ? "rgba(255,255,255,0.35)" : t.bd}`, background: dark ? "rgba(8,14,20,0.72)" : t.sf }}>
+    <div data-goldswitch role="group" aria-label="点数とポイント換算の切り替え" style={{ display: "flex", flexShrink: 0, borderRadius: 10, overflow: "hidden", border: `1px solid ${dark ? "#0a111b" : t.bd}`, background: t.sf, ...(dark ? { background: "#141d2b", boxShadow: "inset 0 2px 5px rgba(0,0,0,0.85), 0 1px 0 rgba(255,255,255,0.22), 0 4px 9px rgba(0,0,0,0.5)" } : null) }}>
       {[["点数", false], [unit, true]].map(([l, v]) => (
-        <button key={String(v)} data-goldset={v ? 1 : 0} aria-pressed={on === v} onClick={(e) => { e.stopPropagation(); onSet(v); }} style={{ minWidth: dark ? "clamp(32px, 12cqmin, 48px)" : 48, minHeight: 34, padding: dark ? "4px 2px" : "4px 10px", border: "none", fontFamily: "inherit", fontSize: dark ? "clamp(10px, 3.7cqmin, 13px)" : 13, fontWeight: 900, lineHeight: 1.3, whiteSpace: "nowrap", cursor: "pointer", background: on !== v ? "transparent" : v ? t.gd : t.acB, color: on !== v ? (dark ? "#dbe6f2" : t.dm) : v ? "#1a1a1a" : "#fff" }}>{l}</button>
+        <button key={String(v)} data-goldset={v ? 1 : 0} aria-pressed={on === v} onClick={(e) => { e.stopPropagation(); onSet(v); }} style={{ minWidth: dark ? "clamp(32px, 12cqmin, 48px)" : 48, minHeight: 34, padding: dark ? "4px 2px" : "4px 10px", border: "none", fontFamily: "inherit", fontSize: dark ? "clamp(10px, 3.7cqmin, 13px)" : 13, fontWeight: 900, lineHeight: 1.3, whiteSpace: "nowrap", cursor: "pointer", background: on !== v ? "transparent" : v ? t.gd : t.acB, color: on !== v ? (dark ? "#dbe6f2" : t.dm) : v ? "#1a1a1a" : "#fff", ...(dark && on === v ? solid(v ? "gd" : "bl", { h: 2 }) : null) }}>{l}</button>
       ))}
     </div>
   );
@@ -1419,7 +1445,7 @@ const rankRows = (scores, names) => {
 // gold = ポイント換算で見せるときの、席ごとの増減（点数で見せるときは null）
 function RankList({ t, rows, form, rowH, width, open, onToggle, gold, unit }) {
   const grid = form === "grid", side = form === "side";
-  const tog = { border: `1px solid ${t.bd}`, borderRadius: 10, background: t.sf, color: t.dm, fontFamily: "inherit", fontWeight: 800, cursor: "pointer", boxSizing: "border-box", whiteSpace: "nowrap", lineHeight: 1.3 };
+  const tog = { border: "1px solid #4a5d7c", borderRadius: 10, ...solid("key"), color: "#c3d1e4", fontFamily: "inherit", fontWeight: 800, cursor: "pointer", boxSizing: "border-box", whiteSpace: "nowrap", lineHeight: 1.3 };
   if (!open) return (
     <div data-ranklist="off" style={{ flexShrink: 0, display: "flex", justifyContent: "flex-end", ...(side ? { position: "absolute", top: 0, left: 0, zIndex: 1 } : { marginBottom: 8 }) }}>
       <button data-ranktoggle aria-expanded={false} onClick={onToggle} style={{ ...tog, minHeight: 34, padding: "6px 12px", fontSize: 12 }}>順位と点数を表示</button>
@@ -1429,10 +1455,10 @@ function RankList({ t, rows, form, rowH, width, open, onToggle, gold, unit }) {
   const z = Math.min(rowH, (width - 96) / 4.6), fs = (a) => Math.max(11, Math.round(z * a)), tight = window.innerWidth < 350;
   return (
     <div data-ranklist={form} style={{ flexShrink: 0, display: "flex", alignItems: "stretch", gap: 6, ...(side ? { width, alignSelf: "center", marginRight: 10 } : { marginBottom: 8 }) }}>
-      <div style={{ flex: "1 1 0", minWidth: 0, boxSizing: "border-box", display: "grid", gridTemplateColumns: grid ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)", columnGap: grid ? (tight ? 10 : 20) : 0, padding: grid ? (tight ? "2px 7px" : "2px 10px") : "2px 14px", borderRadius: 12, border: `1px solid ${t.bd}`, background: t.card }}>
+      <div style={{ flex: "1 1 0", minWidth: 0, boxSizing: "border-box", display: "grid", gridTemplateColumns: grid ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)", columnGap: grid ? (tight ? 10 : 20) : 0, padding: grid ? (tight ? "2px 7px" : "2px 10px") : "2px 14px", borderRadius: 12, border: "1px solid #4a5d7c", ...solid("base") }}>
         {rows.map((r, k) => (
           <div key={r.i} data-rankrow={r.i} style={{ position: "relative", display: "flex", alignItems: "center", gap: grid ? 5 : 10, minWidth: 0, height: rowH, lineHeight: 1.2 }}>
-            {k >= (grid ? 2 : 1) && <i style={{ position: "absolute", top: 0, left: 0, right: 0, height: 1, background: t.bd }} />}
+            {k >= (grid ? 2 : 1) && <i style={{ position: "absolute", top: 0, left: 0, right: 0, height: 2, background: "linear-gradient(rgba(0,0,0,0.5) 50%, rgba(255,255,255,0.13) 50%)" }} />}
             <span data-rank style={{ flexShrink: 0, minWidth: grid ? 0 : "1.9em", fontSize: grid ? 11 : fs(0.43), fontWeight: 900, whiteSpace: "nowrap", color: r.rank === 1 ? t.gd : t.dm }}>{r.rank ? `${r.rank}位` : "―"}</span>
             <FitLine style={{ flex: "1 1 0", fontSize: grid ? 12 : fs(0.49), fontWeight: 700, color: t.tx, lineHeight: 1.3 }}>{r.name}</FitLine>
             <span data-rankpt style={{ flexShrink: 0, fontSize: grid ? 13 : fs(0.55), fontWeight: 900, fontVariantNumeric: "tabular-nums", letterSpacing: "-0.01em", whiteSpace: "nowrap", color: gold ? (gold[r.i] > 0 ? t.gd : gold[r.i] < 0 ? t.rd : t.tx) : r.v < 0 ? t.rd : t.tx }}>{gold ? GOLD_SIGN(gold[r.i]) : r.v.toLocaleString()}{gold && !grid && GOLD_SIGN(gold[r.i]).length < 8 && <span style={{ fontSize: "0.7em", marginLeft: 2 }}>{unit}</span>}</span>
@@ -1451,13 +1477,19 @@ function TableArea({ pc, list, hold, children }) {
     const f = () => { const e = ref.current; if (e) setBox(b => (b && b.w === e.clientWidth && b.h === e.clientHeight ? b : { w: e.clientWidth, h: e.clientHeight })); };
     f(); return onSize(ref.current, f);
   }, []);
+  // --fit = 小さな卓（短い辺が285pxより小さい）で、真ん中のサイコロを縮める割合
+  const inn = React.useRef(null);
+  React.useLayoutEffect(() => {
+    const e = inn.current, f = () => e.style.setProperty("--fit", String(Math.min(1, Math.min(e.clientWidth, e.clientHeight) / 285)));
+    f(); return onSize(e, f);
+  }, []);
   const w = box ? box.w : 0, h = box ? box.h : 0, side = w - h >= 260, free = side ? h : h - w, rowH = Math.min(40, Math.floor((free - 22) / pc));
   const form = side ? "side" : rowH >= 24 ? "rows" : "grid";
   if (box && !(hold && last.current && last.current.w === w)) last.current = { w, look: { form, rowH: form === "grid" ? 23 : Math.max(20, rowH), width: side ? Math.min(290, Math.max(240, Math.round(w * 0.32))) : w } };
   return (
     <div ref={ref} style={{ position: "relative", flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: side ? "row" : "column" }}>
       {box && list && list(last.current.look)}
-      <div style={{ flex: "1 1 0", minWidth: 0, minHeight: 0, containerType: "size", display: "flex", alignItems: "center", justifyContent: "center" }}>{children}</div>
+      <div ref={inn} style={{ flex: "1 1 0", minWidth: 0, minHeight: 0, containerType: "size", display: "flex", alignItems: "center", justifyContent: "center" }}>{children}</div>
     </div>
   );
 }
@@ -6643,6 +6675,8 @@ input, select { padding: 10px 14px; }
   0%, 100% { opacity: 0.45; }
   50% { opacity: 1; }
 }
+/* 卓の画面のボタンは、押すと少し沈む */
+[data-solid] button:active, [data-solid] label:active { transform: translateY(2px); filter: brightness(0.9); }
 /* 卓の中央の「対局中」。進行中だとひと目で分かるようゆっくり点滅させる */
 @keyframes playingBlink {
   0%, 100% { opacity: 1; }
@@ -14934,7 +14968,8 @@ input, select { padding: 10px 14px; }
     const nowShown = !reviewing && fixIdx === null && correctingDrawIdx === null;
     const goldNow = nowShown ? goldOf(scores.slice(0, PC), gameConfig?.rules) : null, gold = goldView ? goldNow : null, goldUnit = SAFE_UNIT(gameConfig?.rules?.rateUnit);
     const panelInner = (i) => {
-      const isDealer = i === dealerIdx;
+      const isDealer = i === dealerIdx, rot = rotOf(i);
+      const lift = (tone, h = 1.3, o) => solid(tone, { rot, u: "cqmin", h, ...o });   // この枠の向きに合わせた立体
       const seatWind = SEAT_WINDS[(i - dealerIdx + PC) % PC];
       const score = scores[i];
       const isRiichi = declaredRiichi[i];
@@ -14946,8 +14981,8 @@ input, select { padding: 10px 14px; }
           // はみ出さずに収まる幅を確保するため（横 3.5→2.4 / 縦 3→0.9）
           padding: (tmWinStep || tmDrawMode) ? "2cqmin" : "0.7cqmin 2.4cqmin", borderRadius: "3.5cqmin",
           // 親は外枠だけ黄色に。背景は他家と同じ
-          background: (tmWinStep || tmDrawMode) ? "transparent" : isRiichi ? "rgba(220,60,60,0.16)" : t.card,
-          border: (tmWinStep || tmDrawMode) ? "2px solid transparent" : `2px solid ${isRiichi ? t.rd : isDealer ? t.gd : t.bd}`,
+          ...((tmWinStep || tmDrawMode) ? { background: "transparent" } : lift(isRiichi ? "rdP" : "base", 1.5, isRiichi ? { glow: "0 0 3.4cqmin rgba(255,90,80,0.45)" } : isDealer ? { side: "gd" } : null)),
+          border: (tmWinStep || tmDrawMode) ? "2px solid transparent" : `2px solid ${isRiichi ? t.rd : isDealer ? t.gd : "#4c5f80"}`,
           textAlign: "center", boxSizing: "border-box",
           // 段間も詰める。リーチボタンが 32px 必要になった分、
           // 狭い画面で3段が枠のふちに貼りつかないよう縦を空けている（1.5→0.2）
@@ -14964,8 +14999,8 @@ input, select { padding: 10px 14px; }
             return (
             <button disabled={lockR} onClick={() => { if (lockR) return; const n = [...drawTenpai]; n[i] = !n[i]; setDrawTenpai(n); }} style={{
               width: "100%", height: "100%", borderRadius: 10, cursor: lockR ? "default" : "pointer", padding: "2cqmin", boxSizing: "border-box", overflow: "hidden",
-              border: `2px solid ${lockR ? t.rd : drawTenpai[i] ? t.gn : t.bd}`,
-              background: lockR ? "rgba(220,60,60,0.14)" : drawTenpai[i] ? t.gnS : t.card,
+              border: `2px solid ${lockR ? t.rd : drawTenpai[i] ? t.gn : "#4c5f80"}`,
+              ...lift(lockR ? "rdP" : drawTenpai[i] ? "gnP" : "base"),
               display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "0.8cqmin",
             }}>
               <div style={{
@@ -15005,7 +15040,7 @@ input, select { padding: 10px 14px; }
                 }} style={{
                   width: "100%", height: "100%", borderRadius: 10, cursor: "pointer", padding: "2cqmin", boxSizing: "border-box", overflow: "hidden",
                   border: `2px solid ${picked ? t.gd : t.ac}`,
-                  background: picked ? t.gdS : t.acS,
+                  ...lift(picked ? "gdP" : "blP"),
                   display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "0.9cqmin",
                 }}>
                   <div style={{
@@ -15015,10 +15050,10 @@ input, select { padding: 10px 14px; }
                     border: `1px solid ${isDealer ? t.gd : t.bd}`,
                     borderRadius: "1.6cqmin", padding: "1.1cqmin 2.2cqmin",
                   }}>{seatWind}</div>
-                  <div style={{ fontSize: nameFont(players[i], 4.6), fontWeight: 900, color: picked ? t.gd : t.ac, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "95%", lineHeight: 1.35, flexShrink: 0 }}>
+                  <div style={{ fontSize: nameFont(players[i], 4.6), fontWeight: 900, color: picked ? t.gd : "#dceaff", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "95%", lineHeight: 1.35, flexShrink: 0 }}>
                     {players[i]}
                   </div>
-                  <div style={{ fontSize: "max(10px, 2.7cqmin)", color: picked ? t.gd : t.dm, whiteSpace: "nowrap", lineHeight: 1.3, flexShrink: 0 }}>
+                  <div style={{ fontSize: "max(10px, 2.7cqmin)", color: picked ? t.gd : "#b9cff0", whiteSpace: "nowrap", lineHeight: 1.3, flexShrink: 0 }}>
                     {picked ? "✓ アガリ" : "タップで選択"}
                   </div>
                 </button>
@@ -15028,8 +15063,8 @@ input, select { padding: 10px 14px; }
             ronPick.includes(i) ? (
               /* 和了者本人 */
               <div style={{
-                width: "100%", height: "100%", borderRadius: 10, padding: "8px 6px",
-                border: `2px solid ${t.gd}`, background: t.gdS,
+                width: "100%", height: "100%", borderRadius: 10,
+                border: `2px solid ${t.gd}`, ...lift("gdP"),
                 display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "0.8cqmin",
                 padding: "2cqmin", boxSizing: "border-box", overflow: "hidden",
               }}>
@@ -15048,7 +15083,7 @@ input, select { padding: 10px 14px; }
               <button onClick={() => { if (ronLoserPick === null) confirmRonLoser(i); }} style={{
                 width: "100%", height: "100%", borderRadius: 10, cursor: "pointer", padding: "2cqmin",
                 border: `2px solid ${sel ? t.rd : dim ? "rgba(255,255,255,0.55)" : t.rd}`,
-                background: sel ? "rgba(239,68,68,0.32)" : dim ? "rgba(255,255,255,0.06)" : t.rdS,
+                ...lift(dim ? "base" : "rdP"),
                 display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "0.8cqmin",
                 overflow: "hidden",
               }}>
@@ -15090,14 +15125,14 @@ input, select { padding: 10px 14px; }
                   <span style={{
                     fontSize: "4cqmin", fontWeight: 900, lineHeight: 1,
                     color: isDealer ? "#1a1a1a" : t.tx,
-                    background: isDealer ? t.gd : t.sf,
-                    border: `1px solid ${isDealer ? t.gd : t.bd}`,
+                    ...lift(isDealer ? "gd" : "key", 0.55),
+                    border: `1px solid ${isDealer ? "#ffe09a" : "#55698b"}`,
                     borderRadius: "1.6cqmin", padding: "0.5cqmin 1cqmin", flexShrink: 0,
                   }}>{seatWind}</span>
                   {gold ? <FitLine style={{ flex: "0 1 auto", fontSize: "5.4cqmin", fontWeight: 900, lineHeight: 1.28, letterSpacing: "-0.02em", fontVariantNumeric: "tabular-nums", color: gold[i] > 0 ? t.gd : gold[i] < 0 ? t.rd : t.tx }}>{GOLD_SIGN(gold[i]) + goldUnit}</FitLine> : <span style={{
                     // 10万点台・マイナス1万点台は1文字長いので、枠の内側に収まる大きさにする
                     fontSize: score.toLocaleString().length >= 7 ? "5.4cqmin" : "6cqmin", fontWeight: 900, lineHeight: 1.15, flexShrink: 0, letterSpacing: "-0.02em",
-                    color: score < 0 ? t.rd : t.tx, fontVariantNumeric: "tabular-nums",
+                    color: score < 0 ? "#ff8a80" : "#fff", fontVariantNumeric: "tabular-nums", textShadow: "0 0 1.2cqmin rgba(0,0,0,0.85)",
                   }}>{score.toLocaleString()}</span>}
                 </div>
                 {/* ハコ下（0未満）が卓の上でも分かるようにする */}
@@ -15117,14 +15152,14 @@ input, select { padding: 10px 14px; }
                 // 余白を足した分だけ縦に潰されて文字が枠に貼りつかないよう、
                 // このボタンだけは縮まないようにしている
                 minHeight: "32px", flexShrink: 0, boxSizing: "border-box",
-                border: `1px solid ${isRiichi ? t.rd : t.bd}`,
-                background: isRiichi ? t.rd : "transparent",
-                color: isRiichi ? "#fff" : t.dm,
+                border: `1px solid ${isRiichi ? "#ff9a8f" : "#55698b"}`,
+                ...lift(isRiichi ? "rd" : "key", 0.85),
+                color: isRiichi ? "#fff" : "#c9d6e8",
                 // 「リーチ中・取消」は長いので、狭い画面でも枠に収まる大きさにする
                 fontSize: isRiichi ? "max(10.5px, 3.2cqmin)" : "max(12px, 3.4cqmin)",
-                fontWeight: 800, letterSpacing: isRiichi ? 0 : "0.04em", whiteSpace: "nowrap",
+                fontWeight: 800, letterSpacing: isRiichi ? 0 : "0.04em", lineHeight: 1.15, whiteSpace: isRiichi ? "normal" : "nowrap",
               }}>
-                {isRiichi ? "リーチ中・取消" : "リーチ"}
+                {isRiichi ? <><span style={{ display: "inline-block" }}>リーチ中</span><span style={{ display: "inline-block" }}>・取消</span></> : "リーチ"}
               </button>
             </>
           )}
@@ -15159,11 +15194,13 @@ input, select { padding: 10px 14px; }
       );
     };
 
+    const fitDice = { transform: "scale(var(--fit, 1))" };   // 小さな卓では、真ん中のサイコロも卓に合わせて縮める
+
     // 操作ボタン列（卓の下、手前の人の向きだけ）
     const smallBtn = (v) => ({
       width: "100%", padding: "11px 6px", border: "none", borderRadius: 10,
       fontSize: 13, fontWeight: 700, cursor: "pointer", boxSizing: "border-box", lineHeight: 1.4,
-      ...(v === "p" ? { background: t.acB, color: "#fff" } : { background: t.sf, color: t.tx, border: `1px solid ${t.bd}` }),
+      ...(v === "p" ? { ...solid("bl"), color: "#fff", textShadow: "0 1px 2px rgba(0,0,0,0.45)" } : { ...solid("key"), color: t.tx, border: "1px solid #4a5d7c" }),
     });
     // 操作バーは端末によって文字の出方が変わり、固定サイズだと横にはみ出す。
     // すき間・アイコン幅・文字を画面幅に合わせて縮め、さらに文字ボタンは
@@ -15178,7 +15215,7 @@ input, select { padding: 10px 14px; }
     const withLabel = (icon, label) => (
       <span style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 3, lineHeight: 1 }}>
         <span style={{ lineHeight: 1.1 }}>{icon}</span>
-        <span style={{ fontSize: "max(10px, 2.6vw)", fontWeight: 700, color: t.dm, whiteSpace: "nowrap", lineHeight: 1.15 }}>{label}</span>
+        <span style={{ fontSize: "clamp(10px, 2.6vw, 13px)", fontWeight: 700, color: t.dm, whiteSpace: "nowrap", lineHeight: 1.15 }}>{label}</span>
       </span>
     );
     // basis を中身の幅にしておくと、余った幅を分け合っても
@@ -15320,7 +15357,7 @@ input, select { padding: 10px 14px; }
         height: "calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 8px)",
         overflow: "hidden",
         display: "flex", flexDirection: "column", justifyContent: "center",
-      }}>
+      }} data-solid>
         {/* いまどの局を直しているか（入力はふだんどおり下のボタンから） */}
         {fixIdx !== null && (
           <div style={{
@@ -15362,8 +15399,12 @@ input, select { padding: 10px 14px; }
           backgroundImage: `url(${TABLE_IMG})`,
           backgroundSize: "100% 100%", backgroundColor: "#103526",
           borderRadius: 18, overflow: "hidden",
-          boxShadow: "0 10px 30px rgba(0,0,0,0.5)",
+          // 卓の厚み（下に見える側面）と、床に落ちる影
+          boxShadow: "0 0.8cqmin 0 #6d3419, 0 1.5cqmin 0 #4f2410, 0 2.1cqmin 0 #331607, 0 5cqmin 9cqmin rgba(0,0,0,0.7)",
         }}>
+          {/* 布に当たる光と、ふちの丸み・ふちが布に落とす影 */}
+          <div aria-hidden="true" style={{ position: "absolute", inset: 0, borderRadius: "inherit", pointerEvents: "none", background: "radial-gradient(circle at 50% 16%, rgba(255,255,255,0.17), rgba(255,255,255,0) 50%), radial-gradient(circle at 50% 46%, rgba(0,0,0,0) 50%, rgba(0,0,0,0.42))", boxShadow: "inset 0 2px 1px rgba(255,222,186,0.6), inset 0 -3px 4px rgba(0,0,0,0.5), inset 2px 0 1px rgba(255,214,170,0.2)" }} />
+          <div aria-hidden="true" style={{ position: "absolute", inset: "2.7cqmin", borderRadius: "1.8cqmin", pointerEvents: "none", boxShadow: "inset 0 1.7cqmin 2.8cqmin rgba(0,0,0,0.66), inset 0 0 1.4cqmin rgba(0,0,0,0.6), 0 1px 0 rgba(255,212,168,0.28)" }} />
           {PC === 3 ? (
             <>
               {/* 三人麻雀: 上家がいないので 下・右・左 の3席 */}
@@ -15391,8 +15432,9 @@ input, select { padding: 10px 14px; }
           <div style={{
             position: "absolute", top: "50%", left: "50%", transform: "translate(-50%,-50%)",
             width: "25cqmin", height: "25cqmin", boxSizing: "border-box",
-            background: "rgba(0,0,0,0.45)", borderRadius: 18, transition: "width 0.25s, height 0.25s",
-            border: "1px solid rgba(255,255,255,0.1)",
+            background: "radial-gradient(circle at 50% 70%, #0d4a30, #06291a 75%)", borderRadius: 18, transition: "width 0.25s, height 0.25s",
+            border: "1px solid rgba(0,0,0,0.65)",
+            boxShadow: "inset 0 1.3cqmin 2.4cqmin rgba(0,0,0,0.9), inset 0 0 1cqmin rgba(0,0,0,0.75), 0 0.45cqmin 0 rgba(255,255,255,0.2), 0 -0.3cqmin 0 rgba(0,0,0,0.4)",   // 布をくりぬいたくぼみ
             display: "flex", flexDirection: "column",
             alignItems: "center", justifyContent: "center",
             padding: 6, textAlign: "center",
@@ -15404,7 +15446,7 @@ input, select { padding: 10px 14px; }
             {tmDrawMode && (
               <button onClick={(e) => { e.stopPropagation(); applyDraw(); setTmDrawMode(false); }} style={{
                 padding: "2.6cqmin 4cqmin", minHeight: 36, borderRadius: 12, cursor: "pointer",
-                border: "none", background: t.acB, color: "#fff",
+                border: "none", ...solid("bl"), color: "#fff",
                 fontSize: "max(13px, 5.2cqmin)", fontWeight: 900, letterSpacing: "0.05em", whiteSpace: "nowrap",
               }}>確定</button>
             )}
@@ -15417,7 +15459,7 @@ input, select { padding: 10px 14px; }
                   setTmWinStep("how");
                 }} style={{
                   padding: "2.4cqmin 3cqmin", borderRadius: 12, cursor: "pointer",
-                  border: "none", background: t.acB, color: "#fff",
+                  border: "none", ...solid("bl"), color: "#fff",
                   fontSize: "max(12px, 4.4cqmin)", fontWeight: 900, lineHeight: 1.4, whiteSpace: "nowrap",
                 }}>{ronPick.length}人<br />で確定</button>
               ) : (
@@ -15454,7 +15496,7 @@ input, select { padding: 10px 14px; }
                   confirmRonLoser(ronLoserPick);
                 }} style={{
                   width: "100%", height: "100%", borderRadius: 16, cursor: "pointer",
-                  border: "none", background: t.acB, color: "#fff",
+                  border: "none", ...solid("bl"), color: "#fff",
                   display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "1cqmin",
                   padding: "2cqmin", boxSizing: "border-box", overflow: "hidden",
                 }}>
@@ -15472,7 +15514,7 @@ input, select { padding: 10px 14px; }
                   });
                 }} style={{
                   width: "100%", height: "100%", borderRadius: 16, cursor: "pointer",
-                  border: `2px solid ${t.gn}`, background: t.gnS,
+                  border: `2px solid ${t.gn}`, ...solid("gnP"),
                   display: "flex", alignItems: "center", justifyContent: "center",
                   padding: "2cqmin", boxSizing: "border-box", overflow: "hidden",
                 }}>
@@ -15494,7 +15536,7 @@ input, select { padding: 10px 14px; }
                       transition: "transform 0.45s cubic-bezier(.3,1.2,.4,1)",
                       textAlign: "center", whiteSpace: "nowrap",
                     }}>
-                      <div style={{ display: "flex", gap: 8, justifyContent: "center", height: 25, marginBottom: 8 }}>
+                      <div style={{ display: "flex", gap: 8, justifyContent: "center", height: 25, marginBottom: 8, ...fitDice }}>
                         {!diceRolling && <><Die value={diceVals[0]} size={25} /><Die value={diceVals[1]} size={25} /></>}
                       </div>
                       {diceSettled && (
@@ -15531,10 +15573,10 @@ input, select { padding: 10px 14px; }
                         animation: "playingBlink 1.8s ease-in-out infinite",
                       }}>対局中</span>
                     ) : (
-                      <>
+                      <span style={{ display: "flex", gap: 7, ...fitDice }}>
                         <Die value={diceVals[0]} size={25} />
                         <Die value={diceVals[1]} size={25} />
-                      </>
+                      </span>
                     )}
                   </button>
                 );
@@ -15555,7 +15597,7 @@ input, select { padding: 10px 14px; }
                 <>
                   {/* サイコロの上: 何局 */}
                   <div style={posBase(-8.5)}>
-                    <span style={{ fontSize: "3.9cqmin", fontWeight: 900, color: "#fff" }}>
+                    <span style={{ fontSize: "max(10px, 3.9cqmin)", fontWeight: 900, color: "#fff" }}>
                       {roundWind}{dealerIdx + 1}局
                     </span>
                   </div>
@@ -15595,12 +15637,12 @@ input, select { padding: 10px 14px; }
             {byPhoto && photoButton("win", {
               display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box", flex: "1 1 0", minWidth: 0,
               minHeight: 46, padding: "10px 8px", borderRadius: 12, border: "none", cursor: "pointer", whiteSpace: "nowrap",
-              background: t.gd, color: "#1a1a1a", fontSize: "clamp(15px, 4.4vw, 17px)", fontWeight: 900, lineHeight: 1.4,
+              ...solid("gd"), color: "#1a1a1a", fontSize: "clamp(15px, 4.4vw, 17px)", fontWeight: 900, lineHeight: 1.4,
             }, "📷 写真でアガリ")}
             {/* みんなのスマホをつなぐ（あがった人が自分のスマホで撮れるようになる） */}
             {Net.enabled() && <button data-roombtn aria-label="スマホをつなぐ" onClick={() => setRoomOpen(true)} style={{
               flex: byPhoto ? "0 0 auto" : "1 1 0", minHeight: 46, padding: "8px 12px", borderRadius: 12, cursor: "pointer", whiteSpace: "nowrap",
-              border: `1.5px solid ${roomId ? (roomErr ? t.rd : t.gn) : t.bd}`, background: t.sf, color: roomId ? (roomErr ? t.rd : t.gn) : t.tx, fontSize: 14, fontWeight: 800, lineHeight: 1.4,
+              border: `1.5px solid ${roomId ? (roomErr ? t.rd : t.gn) : "#4a5d7c"}`, ...solid("key"), color: roomId ? (roomErr ? t.rd : t.gn) : t.tx, fontSize: 14, fontWeight: 800, lineHeight: 1.4,
             }}>📱 {!roomId ? (byPhoto ? "つなぐ" : "スマホをつなぐ") : `${roomSeats.length}台${byPhoto ? "" : " つながっています"}`}</button>}
           </div>
         )}

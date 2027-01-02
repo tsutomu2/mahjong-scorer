@@ -825,6 +825,21 @@ const DIE_N = {
   3: [1, 0, 0],
   4: [-1, 0, 0]
 };
+const DIE_CAP = [0, 1, 2, 3, 4, 5, 6, 7].map(i => {
+  const g = [i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1],
+    n = g.map(v => v / Math.sqrt(3)),
+    c = g.map(v => v * (1 + 0.35) / 3),
+    e = [g[0] * 0.5 - c[0], g[1] * 0.5 - c[1], g[2] * 0.35 - c[2]],
+    r = Math.hypot(...e),
+    x = e.map(v => v / r);
+  DIE_N["c" + i] = n;
+  return {
+    k: "c" + i,
+    r,
+    m: [...x, n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0], ...n],
+    c
+  };
+});
 const DIE_TOP = {
   1: [0, 0],
   6: [0, 180],
@@ -881,22 +896,38 @@ const DieCube = React.forwardRef(({
         willChange: "transform"
       })
     }
-  }, [1, 2, 3, 4, 5, 6].map(n => React.createElement("div", {
-    key: "i" + n,
+  }, DIE_CAP.map(({
+    k,
+    r,
+    m,
+    c
+  }) => React.createElement("div", {
+    key: k,
+    "data-f": k,
     style: {
       position: "absolute",
-      inset: size * 0.06,
-      borderRadius: size * 0.12,
-      background: "#b9b09d",
+      left: h - r * size,
+      top: h - r * size,
+      width: 2 * r * size,
+      height: 2 * r * size,
+      clipPath: "polygon(100% 50%, 25% 93.3%, 25% 6.7%)",
+      background: "#f4efe4",
       backfaceVisibility: "hidden",
-      transform: `${turn[n]}translateZ(${h * 0.9}px)`
+      transform: `translate3d(${c[0] * size}px, ${c[1] * size}px, ${c[2] * size}px) ${M3D(m)}`
     }
-  })), [1, 2, 3, 4, 5, 6].map(n => React.createElement("div", {
+  }, React.createElement("b", {
+    style: {
+      position: "absolute",
+      inset: 0,
+      background: "#2a1f10",
+      opacity: mat ? dieShade(mat, k) : 0
+    }
+  }))), [1, 2, 3, 4, 5, 6].map(n => React.createElement("div", {
     key: n,
     "data-f": n,
     style: {
       position: "absolute",
-      inset: 0,
+      inset: -0.5 - size * 0.003,
       borderRadius: size * 0.16,
       background: "linear-gradient(145deg, #fffef9, #f5f1e8 60%, #e9e3d6)",
       boxShadow: `inset 0 0 ${size * 0.08}px rgba(120,105,80,0.4)`,
@@ -939,10 +970,18 @@ const Die = ({
     position: "relative",
     width: size,
     height: size,
-    perspective: size * 7,
-    filter: `drop-shadow(0 ${size * 0.13}px ${size * 0.11}px rgba(0,0,0,0.6))`
+    perspective: size * 7
   }
-}, React.createElement(DieCube, {
+}, React.createElement("i", {
+  style: {
+    position: "absolute",
+    left: -size * 0.2,
+    top: size * 0.18,
+    width: size * 1.4,
+    height: size * 1.2,
+    background: "radial-gradient(closest-side, rgba(0,0,0,0.75) 45%, rgba(0,0,0,0.3) 75%, rgba(0,0,0,0))"
+  }
+}), React.createElement(DieCube, {
   size: size,
   mat: QMAT(QM(DIE_TILT, dieTop(value)))
 }));
@@ -2444,6 +2483,35 @@ function FitLine({
     }
   }, children));
 }
+const TONE = {
+  base: ["#3a4a66", "#253148", "#1a2335", "#0d1420", "#070b12"],
+  key: ["#40516f", "#2b3953", "#202b41", "#0c121d", "#070b12"],
+  gd: ["#ffe3a3", "#f2c14e", "#d89a28", "#94681a", "#5f420b"],
+  bl: ["#70a9ff", "#2f6fd6", "#2057b3", "#163d7e", "#0c2450"],
+  rd: ["#ff9a8f", "#e4574e", "#b8362f", "#7a201c", "#4a1210"],
+  rdP: ["#66323c", "#452129", "#2f171e", "#6b1f22", "#3a1012"],
+  blP: ["#35578f", "#234273", "#182f54", "#16376a", "#0b1f40"],
+  gdP: ["#6b5a33", "#4a3d21", "#332a17", "#7d5814", "#4c350a"],
+  gnP: ["#27594a", "#1a3d33", "#122b24", "#0c3d2a", "#062317"]
+};
+const solid = (tone, {
+  rot = 0,
+  u = "px",
+  h = 3,
+  side,
+  glow
+} = {}) => {
+  const [a, b, c, d, e] = TONE[tone],
+    [s1, s2] = side ? TONE[side].slice(3) : [d, e],
+    r = rot * Math.PI / 180,
+    co = Math.cos(r),
+    si = Math.sin(r);
+  const at = (y, blur, color, inside) => `${inside ? "inset " : ""}${(y * si).toFixed(2)}${u} ${(y * co).toFixed(2)}${u} ${blur.toFixed(2)}${u} ${color}`;
+  return {
+    background: `linear-gradient(${180 - rot}deg, ${a}, ${b} 42%, ${c})`,
+    boxShadow: [at(h * 0.3, h * 0.12, "rgba(255,255,255,0.34)", 1), at(-h * 0.34, h * 0.3, "rgba(0,0,0,0.42)", 1), at(h * 0.34, 0, s1), at(h * 0.67, 0, s1), at(h, 0, s2), at(h * 1.7, h * 1.5, "rgba(0,0,0,0.55)"), glow].filter(Boolean).join(", ")
+  };
+};
 const GOLD_SIGN = g => (g > 0 ? "+" : g === 0 ? "±" : "") + GOLD_LABEL(g);
 function GoldSwitch({
   t,
@@ -2461,8 +2529,12 @@ function GoldSwitch({
       flexShrink: 0,
       borderRadius: 10,
       overflow: "hidden",
-      border: `1px solid ${dark ? "rgba(255,255,255,0.35)" : t.bd}`,
-      background: dark ? "rgba(8,14,20,0.72)" : t.sf
+      border: `1px solid ${dark ? "#0a111b" : t.bd}`,
+      background: t.sf,
+      ...(dark ? {
+        background: "#141d2b",
+        boxShadow: "inset 0 2px 5px rgba(0,0,0,0.85), 0 1px 0 rgba(255,255,255,0.22), 0 4px 9px rgba(0,0,0,0.5)"
+      } : null)
     }
   }, [["点数", false], [unit, true]].map(([l, v]) => React.createElement("button", {
     key: String(v),
@@ -2484,7 +2556,10 @@ function GoldSwitch({
       whiteSpace: "nowrap",
       cursor: "pointer",
       background: on !== v ? "transparent" : v ? t.gd : t.acB,
-      color: on !== v ? dark ? "#dbe6f2" : t.dm : v ? "#1a1a1a" : "#fff"
+      color: on !== v ? dark ? "#dbe6f2" : t.dm : v ? "#1a1a1a" : "#fff",
+      ...(dark && on === v ? solid(v ? "gd" : "bl", {
+        h: 2
+      }) : null)
     }
   }, l)));
 }
@@ -2658,10 +2733,10 @@ function RankList({
   const grid = form === "grid",
     side = form === "side";
   const tog = {
-    border: `1px solid ${t.bd}`,
+    border: "1px solid #4a5d7c",
     borderRadius: 10,
-    background: t.sf,
-    color: t.dm,
+    ...solid("key"),
+    color: "#c3d1e4",
     fontFamily: "inherit",
     fontWeight: 800,
     cursor: "pointer",
@@ -2723,8 +2798,8 @@ function RankList({
       columnGap: grid ? tight ? 10 : 20 : 0,
       padding: grid ? tight ? "2px 7px" : "2px 10px" : "2px 14px",
       borderRadius: 12,
-      border: `1px solid ${t.bd}`,
-      background: t.card
+      border: "1px solid #4a5d7c",
+      ...solid("base")
     }
   }, rows.map((r, k) => React.createElement("div", {
     key: r.i,
@@ -2744,8 +2819,8 @@ function RankList({
       top: 0,
       left: 0,
       right: 0,
-      height: 1,
-      background: t.bd
+      height: 2,
+      background: "linear-gradient(rgba(0,0,0,0.5) 50%, rgba(255,255,255,0.13) 50%)"
     }
   }), React.createElement("span", {
     "data-rank": true,
@@ -2814,6 +2889,13 @@ function TableArea({
     f();
     return onSize(ref.current, f);
   }, []);
+  const inn = React.useRef(null);
+  React.useLayoutEffect(() => {
+    const e = inn.current,
+      f = () => e.style.setProperty("--fit", String(Math.min(1, Math.min(e.clientWidth, e.clientHeight) / 285)));
+    f();
+    return onSize(e, f);
+  }, []);
   const w = box ? box.w : 0,
     h = box ? box.h : 0,
     side = w - h >= 260,
@@ -2838,6 +2920,7 @@ function TableArea({
       flexDirection: side ? "row" : "column"
     }
   }, box && list && list(last.current.look), React.createElement("div", {
+    ref: inn,
     style: {
       flex: "1 1 0",
       minWidth: 0,
@@ -14369,6 +14452,8 @@ input, select { padding: 10px 14px; }
   0%, 100% { opacity: 0.45; }
   50% { opacity: 1; }
 }
+/* 卓の画面のボタンは、押すと少し沈む */
+[data-solid] button:active, [data-solid] label:active { transform: translateY(2px); filter: brightness(0.9); }
 /* 卓の中央の「対局中」。進行中だとひと目で分かるようゆっくり点滅させる */
 @keyframes playingBlink {
   0%, 100% { opacity: 1; }
@@ -30452,7 +30537,14 @@ input, select { padding: 10px 14px; }
       gold = goldView ? goldNow : null,
       goldUnit = SAFE_UNIT(gameConfig?.rules?.rateUnit);
     const panelInner = i => {
-      const isDealer = i === dealerIdx;
+      const isDealer = i === dealerIdx,
+        rot = rotOf(i);
+      const lift = (tone, h = 1.3, o) => solid(tone, {
+        rot,
+        u: "cqmin",
+        h,
+        ...o
+      });
       const seatWind = SEAT_WINDS[(i - dealerIdx + PC) % PC];
       const score = scores[i];
       const isRiichi = declaredRiichi[i];
@@ -30463,8 +30555,14 @@ input, select { padding: 10px 14px; }
           height: PH,
           padding: tmWinStep || tmDrawMode ? "2cqmin" : "0.7cqmin 2.4cqmin",
           borderRadius: "3.5cqmin",
-          background: tmWinStep || tmDrawMode ? "transparent" : isRiichi ? "rgba(220,60,60,0.16)" : t.card,
-          border: tmWinStep || tmDrawMode ? "2px solid transparent" : `2px solid ${isRiichi ? t.rd : isDealer ? t.gd : t.bd}`,
+          ...(tmWinStep || tmDrawMode ? {
+            background: "transparent"
+          } : lift(isRiichi ? "rdP" : "base", 1.5, isRiichi ? {
+            glow: "0 0 3.4cqmin rgba(255,90,80,0.45)"
+          } : isDealer ? {
+            side: "gd"
+          } : null)),
+          border: tmWinStep || tmDrawMode ? "2px solid transparent" : `2px solid ${isRiichi ? t.rd : isDealer ? t.gd : "#4c5f80"}`,
           textAlign: "center",
           boxSizing: "border-box",
           display: "flex",
@@ -30492,8 +30590,8 @@ input, select { padding: 10px 14px; }
             padding: "2cqmin",
             boxSizing: "border-box",
             overflow: "hidden",
-            border: `2px solid ${lockR ? t.rd : drawTenpai[i] ? t.gn : t.bd}`,
-            background: lockR ? "rgba(220,60,60,0.14)" : drawTenpai[i] ? t.gnS : t.card,
+            border: `2px solid ${lockR ? t.rd : drawTenpai[i] ? t.gn : "#4c5f80"}`,
+            ...lift(lockR ? "rdP" : drawTenpai[i] ? "gnP" : "base"),
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
@@ -30563,7 +30661,7 @@ input, select { padding: 10px 14px; }
             boxSizing: "border-box",
             overflow: "hidden",
             border: `2px solid ${picked ? t.gd : t.ac}`,
-            background: picked ? t.gdS : t.acS,
+            ...lift(picked ? "gdP" : "blP"),
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
@@ -30585,7 +30683,7 @@ input, select { padding: 10px 14px; }
           style: {
             fontSize: nameFont(players[i], 4.6),
             fontWeight: 900,
-            color: picked ? t.gd : t.ac,
+            color: picked ? t.gd : "#dceaff",
             overflow: "hidden",
             textOverflow: "ellipsis",
             whiteSpace: "nowrap",
@@ -30596,7 +30694,7 @@ input, select { padding: 10px 14px; }
         }, players[i]), React.createElement("div", {
           style: {
             fontSize: "max(10px, 2.7cqmin)",
-            color: picked ? t.gd : t.dm,
+            color: picked ? t.gd : "#b9cff0",
             whiteSpace: "nowrap",
             lineHeight: 1.3,
             flexShrink: 0
@@ -30607,9 +30705,8 @@ input, select { padding: 10px 14px; }
           width: "100%",
           height: "100%",
           borderRadius: 10,
-          padding: "8px 6px",
           border: `2px solid ${t.gd}`,
-          background: t.gdS,
+          ...lift("gdP"),
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
@@ -30659,7 +30756,7 @@ input, select { padding: 10px 14px; }
             cursor: "pointer",
             padding: "2cqmin",
             border: `2px solid ${sel ? t.rd : dim ? "rgba(255,255,255,0.55)" : t.rd}`,
-            background: sel ? "rgba(239,68,68,0.32)" : dim ? "rgba(255,255,255,0.06)" : t.rdS,
+            ...lift(dim ? "base" : "rdP"),
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
@@ -30769,8 +30866,8 @@ input, select { padding: 10px 14px; }
           fontWeight: 900,
           lineHeight: 1,
           color: isDealer ? "#1a1a1a" : t.tx,
-          background: isDealer ? t.gd : t.sf,
-          border: `1px solid ${isDealer ? t.gd : t.bd}`,
+          ...lift(isDealer ? "gd" : "key", 0.55),
+          border: `1px solid ${isDealer ? "#ffe09a" : "#55698b"}`,
           borderRadius: "1.6cqmin",
           padding: "0.5cqmin 1cqmin",
           flexShrink: 0
@@ -30792,8 +30889,9 @@ input, select { padding: 10px 14px; }
           lineHeight: 1.15,
           flexShrink: 0,
           letterSpacing: "-0.02em",
-          color: score < 0 ? t.rd : t.tx,
-          fontVariantNumeric: "tabular-nums"
+          color: score < 0 ? "#ff8a80" : "#fff",
+          fontVariantNumeric: "tabular-nums",
+          textShadow: "0 0 1.2cqmin rgba(0,0,0,0.85)"
         }
       }, score.toLocaleString())), score < 0 && React.createElement("div", {
         style: {
@@ -30818,15 +30916,24 @@ input, select { padding: 10px 14px; }
           minHeight: "32px",
           flexShrink: 0,
           boxSizing: "border-box",
-          border: `1px solid ${isRiichi ? t.rd : t.bd}`,
-          background: isRiichi ? t.rd : "transparent",
-          color: isRiichi ? "#fff" : t.dm,
+          border: `1px solid ${isRiichi ? "#ff9a8f" : "#55698b"}`,
+          ...lift(isRiichi ? "rd" : "key", 0.85),
+          color: isRiichi ? "#fff" : "#c9d6e8",
           fontSize: isRiichi ? "max(10.5px, 3.2cqmin)" : "max(12px, 3.4cqmin)",
           fontWeight: 800,
           letterSpacing: isRiichi ? 0 : "0.04em",
-          whiteSpace: "nowrap"
+          lineHeight: 1.15,
+          whiteSpace: isRiichi ? "normal" : "nowrap"
         }
-      }, isRiichi ? "リーチ中・取消" : "リーチ")));
+      }, isRiichi ? React.createElement(React.Fragment, null, React.createElement("span", {
+        style: {
+          display: "inline-block"
+        }
+      }, "リーチ中"), React.createElement("span", {
+        style: {
+          display: "inline-block"
+        }
+      }, "・取消")) : "リーチ")));
     };
     const hSlot = (i, pos, rot) => React.createElement("div", {
       key: i,
@@ -30861,6 +30968,9 @@ input, select { padding: 10px 14px; }
         }
       }, panelInner(i)));
     };
+    const fitDice = {
+      transform: "scale(var(--fit, 1))"
+    };
     const smallBtn = v => ({
       width: "100%",
       padding: "11px 6px",
@@ -30872,12 +30982,13 @@ input, select { padding: 10px 14px; }
       boxSizing: "border-box",
       lineHeight: 1.4,
       ...(v === "p" ? {
-        background: t.acB,
-        color: "#fff"
+        ...solid("bl"),
+        color: "#fff",
+        textShadow: "0 1px 2px rgba(0,0,0,0.45)"
       } : {
-        background: t.sf,
+        ...solid("key"),
         color: t.tx,
-        border: `1px solid ${t.bd}`
+        border: "1px solid #4a5d7c"
       })
     });
     const BAR_GAP = "clamp(4px, 1.6vw, 8px)";
@@ -30904,7 +31015,7 @@ input, select { padding: 10px 14px; }
       }
     }, icon), React.createElement("span", {
       style: {
-        fontSize: "max(10px, 2.6vw)",
+        fontSize: "clamp(10px, 2.6vw, 13px)",
         fontWeight: 700,
         color: t.dm,
         whiteSpace: "nowrap",
@@ -31137,7 +31248,8 @@ input, select { padding: 10px 14px; }
         display: "flex",
         flexDirection: "column",
         justifyContent: "center"
-      }
+      },
+      "data-solid": true
     }, fixIdx !== null && React.createElement("div", {
       style: {
         display: "flex",
@@ -31228,9 +31340,28 @@ input, select { padding: 10px 14px; }
         backgroundColor: "#103526",
         borderRadius: 18,
         overflow: "hidden",
-        boxShadow: "0 10px 30px rgba(0,0,0,0.5)"
+        boxShadow: "0 0.8cqmin 0 #6d3419, 0 1.5cqmin 0 #4f2410, 0 2.1cqmin 0 #331607, 0 5cqmin 9cqmin rgba(0,0,0,0.7)"
       }
-    }, PC === 3 ? React.createElement(React.Fragment, null, vSlot((1 + seatRot) % 3, "right", -90), vSlot((2 + seatRot) % 3, "left", 90), hSlot((0 + seatRot) % 3, {
+    }, React.createElement("div", {
+      "aria-hidden": "true",
+      style: {
+        position: "absolute",
+        inset: 0,
+        borderRadius: "inherit",
+        pointerEvents: "none",
+        background: "radial-gradient(circle at 50% 16%, rgba(255,255,255,0.17), rgba(255,255,255,0) 50%), radial-gradient(circle at 50% 46%, rgba(0,0,0,0) 50%, rgba(0,0,0,0.42))",
+        boxShadow: "inset 0 2px 1px rgba(255,222,186,0.6), inset 0 -3px 4px rgba(0,0,0,0.5), inset 2px 0 1px rgba(255,214,170,0.2)"
+      }
+    }), React.createElement("div", {
+      "aria-hidden": "true",
+      style: {
+        position: "absolute",
+        inset: "2.7cqmin",
+        borderRadius: "1.8cqmin",
+        pointerEvents: "none",
+        boxShadow: "inset 0 1.7cqmin 2.8cqmin rgba(0,0,0,0.66), inset 0 0 1.4cqmin rgba(0,0,0,0.6), 0 1px 0 rgba(255,212,168,0.28)"
+      }
+    }), PC === 3 ? React.createElement(React.Fragment, null, vSlot((1 + seatRot) % 3, "right", -90), vSlot((2 + seatRot) % 3, "left", 90), hSlot((0 + seatRot) % 3, {
       bottom: PGAP,
       left: "50%"
     }, 0)) : React.createElement(React.Fragment, null, hSlot((2 + seatRot) % 4, {
@@ -31274,10 +31405,11 @@ input, select { padding: 10px 14px; }
         width: "25cqmin",
         height: "25cqmin",
         boxSizing: "border-box",
-        background: "rgba(0,0,0,0.45)",
+        background: "radial-gradient(circle at 50% 70%, #0d4a30, #06291a 75%)",
         borderRadius: 18,
         transition: "width 0.25s, height 0.25s",
-        border: "1px solid rgba(255,255,255,0.1)",
+        border: "1px solid rgba(0,0,0,0.65)",
+        boxShadow: "inset 0 1.3cqmin 2.4cqmin rgba(0,0,0,0.9), inset 0 0 1cqmin rgba(0,0,0,0.75), 0 0.45cqmin 0 rgba(255,255,255,0.2), 0 -0.3cqmin 0 rgba(0,0,0,0.4)",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
@@ -31312,7 +31444,7 @@ input, select { padding: 10px 14px; }
         borderRadius: 12,
         cursor: "pointer",
         border: "none",
-        background: t.acB,
+        ...solid("bl"),
         color: "#fff",
         fontSize: "max(13px, 5.2cqmin)",
         fontWeight: 900,
@@ -31336,7 +31468,7 @@ input, select { padding: 10px 14px; }
         borderRadius: 12,
         cursor: "pointer",
         border: "none",
-        background: t.acB,
+        ...solid("bl"),
         color: "#fff",
         fontSize: "max(12px, 4.4cqmin)",
         fontWeight: 900,
@@ -31394,7 +31526,7 @@ input, select { padding: 10px 14px; }
         borderRadius: 16,
         cursor: "pointer",
         border: "none",
-        background: t.acB,
+        ...solid("bl"),
         color: "#fff",
         display: "flex",
         flexDirection: "column",
@@ -31430,7 +31562,7 @@ input, select { padding: 10px 14px; }
         borderRadius: 16,
         cursor: "pointer",
         border: `2px solid ${t.gn}`,
-        background: t.gnS,
+        ...solid("gnP"),
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -31472,7 +31604,8 @@ input, select { padding: 10px 14px; }
           gap: 8,
           justifyContent: "center",
           height: 25,
-          marginBottom: 8
+          marginBottom: 8,
+          ...fitDice
         }
       }, !diceRolling && React.createElement(React.Fragment, null, React.createElement(Die, {
         value: diceVals[0],
@@ -31525,7 +31658,13 @@ input, select { padding: 10px 14px; }
           textShadow: "0 2px 8px rgba(0,0,0,0.6)",
           animation: "playingBlink 1.8s ease-in-out infinite"
         }
-      }, "対局中") : React.createElement(React.Fragment, null, React.createElement(Die, {
+      }, "対局中") : React.createElement("span", {
+        style: {
+          display: "flex",
+          gap: 7,
+          ...fitDice
+        }
+      }, React.createElement(Die, {
         value: diceVals[0],
         size: 25
       }), React.createElement(Die, {
@@ -31551,7 +31690,7 @@ input, select { padding: 10px 14px; }
         style: posBase(-8.5)
       }, React.createElement("span", {
         style: {
-          fontSize: "3.9cqmin",
+          fontSize: "max(10px, 3.9cqmin)",
           fontWeight: 900,
           color: "#fff"
         }
@@ -31598,7 +31737,7 @@ input, select { padding: 10px 14px; }
       border: "none",
       cursor: "pointer",
       whiteSpace: "nowrap",
-      background: t.gd,
+      ...solid("gd"),
       color: "#1a1a1a",
       fontSize: "clamp(15px, 4.4vw, 17px)",
       fontWeight: 900,
@@ -31614,8 +31753,8 @@ input, select { padding: 10px 14px; }
         borderRadius: 12,
         cursor: "pointer",
         whiteSpace: "nowrap",
-        border: `1.5px solid ${roomId ? roomErr ? t.rd : t.gn : t.bd}`,
-        background: t.sf,
+        border: `1.5px solid ${roomId ? roomErr ? t.rd : t.gn : "#4a5d7c"}`,
+        ...solid("key"),
         color: roomId ? roomErr ? t.rd : t.gn : t.tx,
         fontSize: 14,
         fontWeight: 800,
