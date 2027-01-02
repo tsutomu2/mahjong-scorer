@@ -86,6 +86,7 @@ node /home/user/mj-tools/shot.js local.html out.png actions.js # 操作してか
   貼り直さないと、個人ID・クラウドの削除が拒否される。
 - **問い合わせ先は `CONTACT_URL`（mahjong-scorer.jsx の先頭近く）1か所**。privacy.html にも同じURLがある。
 - **ポイント換算の単位は `SAFE_UNIT()` を通して表示する**。円・ドルなどお金の単位は入れられない（ストアの賭博の扱い対策）。
+  受け渡しの表示（`SettleList`）も「ポイントの受け渡し」と書き、支払い・お金を思わせる言葉は使わない。
 - **初期ルールは 25,000点持ち・30,000点返し・ウマ10-20・テンパイ連荘**（`FACTORY_RULES`）。
   前から使っている人には、初回の起動で前の初期ルール（`PREV_FACTORY_RULES`）を `mj_default_rules` に入れて据え置く
   （見分けは `mj_rules_v2` で1度だけ）。

@@ -2100,6 +2100,194 @@ function FitLine({
     }
   }, children));
 }
+const GOLD_SIGN = g => (g > 0 ? "+" : g === 0 ? "±" : "") + GOLD_LABEL(g);
+function GoldSwitch({
+  t,
+  on,
+  unit,
+  onSet,
+  dark
+}) {
+  return React.createElement("div", {
+    "data-goldswitch": true,
+    role: "group",
+    "aria-label": "点数とポイント換算の切り替え",
+    style: {
+      display: "flex",
+      flexShrink: 0,
+      borderRadius: 10,
+      overflow: "hidden",
+      border: `1px solid ${dark ? "rgba(255,255,255,0.35)" : t.bd}`,
+      background: dark ? "rgba(8,14,20,0.72)" : t.sf
+    }
+  }, [["点数", false], [unit, true]].map(([l, v]) => React.createElement("button", {
+    key: String(v),
+    "data-goldset": v ? 1 : 0,
+    "aria-pressed": on === v,
+    onClick: e => {
+      e.stopPropagation();
+      onSet(v);
+    },
+    style: {
+      minWidth: dark ? "clamp(32px, 12cqmin, 48px)" : 48,
+      minHeight: 34,
+      padding: dark ? "4px 2px" : "4px 10px",
+      border: "none",
+      fontFamily: "inherit",
+      fontSize: dark ? "clamp(10px, 3.7cqmin, 13px)" : 13,
+      fontWeight: 900,
+      lineHeight: 1.3,
+      whiteSpace: "nowrap",
+      cursor: "pointer",
+      background: on !== v ? "transparent" : v ? t.gd : t.acB,
+      color: on !== v ? dark ? "#dbe6f2" : t.dm : v ? "#1a1a1a" : "#fff"
+    }
+  }, l)));
+}
+const settlePlan = rows => {
+  const v0 = rows.map(r => Math.round(r.gold * 1000)),
+    zero = rows.length,
+    all = v0.filter(x => Math.abs(x) > zero).length <= 8;
+  let best = null;
+  const go = (v, out) => {
+    if (best && out.length >= best.length) return;
+    const i = v.reduce((a, x, k) => Math.abs(x) > zero && (a < 0 || Math.abs(x) > Math.abs(v[a])) ? k : a, -1);
+    const js = i < 0 ? [] : v.map((_, k) => k).filter(k => v[k] * v[i] < 0).sort((a, b) => (v[b] === -v[i]) - (v[a] === -v[i]) || Math.abs(v[b]) - Math.abs(v[a]));
+    if (!js.length) {
+      best = out;
+      return;
+    }
+    (all ? js : js.slice(0, 1)).forEach(j => {
+      const m = Math.min(Math.abs(v[i]), Math.abs(v[j])),
+        [from, to] = v[i] < 0 ? [i, j] : [j, i],
+        w = v.slice();
+      w[from] += m;
+      w[to] -= m;
+      go(w, [...out, {
+        from,
+        to,
+        v: m / 1000
+      }]);
+    });
+  };
+  go(v0, []);
+  return best.sort((a, b) => v0[a.from] - v0[b.from] || b.v - a.v);
+};
+function SettleList({
+  t,
+  rows,
+  unit
+}) {
+  const plan = settlePlan(rows),
+    cap = {
+      fontSize: 11,
+      color: t.dm,
+      fontWeight: 700,
+      lineHeight: 1.4
+    },
+    cols = "minmax(0, 1fr) auto minmax(0, 1fr)";
+  if (!plan.length) return React.createElement("div", {
+    "data-settle": true,
+    style: {
+      fontSize: 14,
+      fontWeight: 700,
+      lineHeight: 1.7
+    }
+  }, "受け渡しはありません");
+  return React.createElement("div", {
+    "data-settle": true
+  }, React.createElement("div", {
+    style: {
+      display: "flex",
+      justifyContent: "space-between",
+      padding: "0 12px 5px"
+    }
+  }, React.createElement("span", {
+    style: cap
+  }, "渡す人"), React.createElement("span", {
+    style: cap
+  }, "受け取る人")), plan.map((p, k) => React.createElement("div", {
+    key: k,
+    "data-settlerow": true,
+    style: {
+      display: "grid",
+      gridTemplateColumns: cols,
+      alignItems: "center",
+      gap: 10,
+      padding: "10px 12px",
+      marginBottom: 6,
+      borderRadius: 10,
+      border: `1px solid ${t.bd}`,
+      background: t.sf
+    }
+  }, React.createElement(FitLine, {
+    style: {
+      fontSize: 16,
+      fontWeight: 800,
+      lineHeight: 1.4
+    }
+  }, rows[p.from].name), React.createElement("div", {
+    style: {
+      minWidth: 76,
+      textAlign: "center",
+      color: t.gd
+    }
+  }, React.createElement("div", {
+    style: {
+      fontSize: 18,
+      fontWeight: 900,
+      lineHeight: 1.3,
+      whiteSpace: "nowrap",
+      fontVariantNumeric: "tabular-nums"
+    }
+  }, GOLD_LABEL(p.v), React.createElement("span", {
+    style: {
+      fontSize: 13,
+      marginLeft: 3
+    }
+  }, unit)), React.createElement("div", {
+    "aria-hidden": "true",
+    style: {
+      position: "relative",
+      height: 10,
+      marginTop: 2
+    }
+  }, React.createElement("i", {
+    style: {
+      position: "absolute",
+      left: 0,
+      right: 7,
+      top: 4,
+      height: 2,
+      borderRadius: 1,
+      background: t.gd
+    }
+  }), React.createElement("i", {
+    style: {
+      position: "absolute",
+      right: 0,
+      top: 0,
+      borderLeft: `9px solid ${t.gd}`,
+      borderTop: "5px solid transparent",
+      borderBottom: "5px solid transparent"
+    }
+  }))), React.createElement(FitLine, {
+    style: {
+      fontSize: 16,
+      fontWeight: 800,
+      lineHeight: 1.4,
+      justifySelf: "end",
+      maxWidth: "100%"
+    }
+  }, rows[p.to].name))), plan.length > 1 && React.createElement("div", {
+    style: {
+      fontSize: 11,
+      color: t.dm,
+      lineHeight: 1.7,
+      marginTop: 2
+    }
+  }, "渡す回数がいちばん少なくなる組み合わせです"));
+}
 const rankRows = (scores, names) => {
   const a = names.map((name, i) => ({
       i,
@@ -2119,7 +2307,9 @@ function RankList({
   rowH,
   width,
   open,
-  onToggle
+  onToggle,
+  gold,
+  unit
 }) {
   const grid = form === "grid",
     side = form === "side";
@@ -2240,9 +2430,14 @@ function RankList({
       fontVariantNumeric: "tabular-nums",
       letterSpacing: "-0.01em",
       whiteSpace: "nowrap",
-      color: r.v < 0 ? t.rd : t.tx
+      color: gold ? gold[r.i] > 0 ? t.gd : gold[r.i] < 0 ? t.rd : t.tx : r.v < 0 ? t.rd : t.tx
     }
-  }, r.v.toLocaleString())))), React.createElement("button", {
+  }, gold ? GOLD_SIGN(gold[r.i]) : r.v.toLocaleString(), gold && !grid && GOLD_SIGN(gold[r.i]).length < 8 && React.createElement("span", {
+    style: {
+      fontSize: "0.7em",
+      marginLeft: 2
+    }
+  }, unit))))), React.createElement("button", {
     "data-ranktoggle": true,
     "aria-expanded": true,
     "aria-label": "順位と点数を隠す",
@@ -8261,6 +8456,20 @@ function MahjongApp() {
     };
     return out;
   };
+  const goldOf = (sc, rs) => {
+    const rate = rs && rs.rate || 0;
+    if (!(rate > 0)) return null;
+    const sp = rs.startPoints || 25000,
+      n = sc.length,
+      uma = rs.uma && rs.uma.length === n ? rs.uma : Array(n).fill(0);
+    return calcGamePts(sc, sc.map((_, i) => i), {
+      rules: {
+        startPoints: sp,
+        returnPoints: Math.max(sp, rs.returnPoints || 30000)
+      },
+      uma
+    }).map(r => GOLD(r.pt, rate));
+  };
   const SCORING_MODES = [{
     key: "total",
     label: "総合ポイント",
@@ -9891,6 +10100,7 @@ function MahjongApp() {
     resetDrawWiz();
   }, [scores, honba, dealerIdx, roundWind, gameConfig, drawTenpai, resetDrawWiz, fixIdx, manualAdj, rounds, declaredRiichi]);
   const startGame = useCallback(() => {
+    setGoldView(false);
     if (suspendedGame) {
       const sg = suspendedGame;
       const label = `${sg.config?.date || ""} ${MATCH_LABEL_SHORT(sg.config?.matchType)}（${(sg.players || []).join("・")}）`;
@@ -18939,6 +19149,7 @@ input, select { padding: 10px 14px; }
   const [playerDetail, setPlayerDetail] = useState(null);
   const [rankPeek, setRankPeek] = useState(null);
   const [rankPeekMode, setRankPeekMode] = useState("rank");
+  const [goldView, setGoldView] = useState(false);
   const [setOpen, setSetOpen] = useState(null);
   const [gsOpen, setGsOpen] = useState(null);
   const secHdrBase = (openId, setOpenId, id, icon, title, sub) => React.createElement("button", {
@@ -29875,6 +30086,10 @@ input, select { padding: 10px 14px; }
     };
     const ranks = rankRows(scores, players.slice(0, PC)),
       rankOfSeat = i => (ranks.find(r => r.i === i) || {}).rank;
+    const nowShown = !reviewing && fixIdx === null && correctingDrawIdx === null;
+    const goldNow = nowShown ? goldOf(scores.slice(0, PC), gameConfig?.rules) : null,
+      gold = goldView ? goldNow : null,
+      goldUnit = SAFE_UNIT(gameConfig?.rules?.rateUnit);
     const panelInner = i => {
       const isDealer = i === dealerIdx;
       const seatWind = SEAT_WINDS[(i - dealerIdx + PC) % PC];
@@ -30199,7 +30414,17 @@ input, select { padding: 10px 14px; }
           padding: "0.5cqmin 1cqmin",
           flexShrink: 0
         }
-      }, seatWind), React.createElement("span", {
+      }, seatWind), gold ? React.createElement(FitLine, {
+        style: {
+          flex: "0 1 auto",
+          fontSize: "5.4cqmin",
+          fontWeight: 900,
+          lineHeight: 1.28,
+          letterSpacing: "-0.02em",
+          fontVariantNumeric: "tabular-nums",
+          color: gold[i] > 0 ? t.gd : gold[i] < 0 ? t.rd : t.tx
+        }
+      }, GOLD_SIGN(gold[i]) + goldUnit) : React.createElement("span", {
         style: {
           fontSize: score.toLocaleString().length >= 7 ? "5.4cqmin" : "6cqmin",
           fontWeight: 900,
@@ -30621,11 +30846,13 @@ input, select { padding: 10px 14px; }
     }, "✓ 前回の対局のつづきから再開しました"), RuleCheckModal(), TableMenuModal(), RonRuleWarnModal(), React.createElement(TableArea, {
       pc: PC,
       hold: !!tmWinStep || tmDrawMode,
-      list: reviewing || fixIdx !== null || correctingDrawIdx !== null ? null : o => React.createElement(RankList, {
+      list: !nowShown ? null : o => React.createElement(RankList, {
         t: t,
         rows: ranks,
         open: rankOpen,
         onToggle: toggleRank,
+        gold: gold,
+        unit: goldUnit,
         ...o
       })
     }, React.createElement("div", {
@@ -30651,7 +30878,33 @@ input, select { padding: 10px 14px; }
     }, 180), vSlot((1 + seatRot) % 4, "right", -90), vSlot((3 + seatRot) % 4, "left", 90), hSlot((0 + seatRot) % 4, {
       bottom: PGAP,
       left: "50%"
-    }, 0)), React.createElement("div", {
+    }, 0)), goldNow && !tmWinStep && !tmDrawMode && React.createElement("div", {
+      style: {
+        position: "absolute",
+        right: "max(3px, 4.6cqmin - 8px)",
+        bottom: "max(3px, 4.6cqmin - 8px)",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "flex-end",
+        gap: 3
+      }
+    }, gold && React.createElement("span", {
+      "data-goldnote": true,
+      style: {
+        fontSize: 10,
+        fontWeight: 800,
+        lineHeight: 1.35,
+        color: "#fff",
+        textAlign: "right",
+        textShadow: "0 1px 4px rgba(0,0,0,0.9)"
+      }
+    }, "いま終わった", React.createElement("br", null), "場合の増減"), React.createElement(GoldSwitch, {
+      t: t,
+      on: goldView,
+      unit: goldUnit,
+      onSet: setGoldView,
+      dark: true
+    })), React.createElement("div", {
       style: {
         position: "absolute",
         top: "50%",
@@ -32752,6 +33005,8 @@ input, select { padding: 10px 14px; }
     const startPt = ruleSet.startPoints || 25000;
     const returnPt = Math.max(startPt, ruleSet.returnPoints || 30000);
     const okaPool = (returnPt - startPt) * PC;
+    const endGold = goldOf(scores.slice(0, PC), ruleSet),
+      endShow = goldView && endGold;
     const adjusted = players.slice(0, PC).map((p, i) => {
       const diff = scores[i] - returnPt;
       return {
@@ -32846,20 +33101,16 @@ input, select { padding: 10px 14px; }
     }, React.createElement("div", {
       style: {
         textAlign: "center",
-        padding: "24px 0 16px"
+        padding: "12px 0 12px"
       }
-    }, React.createElement("div", {
+    }, React.createElement("h2", {
       style: {
-        fontSize: 48,
-        marginBottom: 8
-      }
-    }, "🏆"), React.createElement("h2", {
-      style: {
-        fontSize: 20,
+        fontSize: 22,
         fontWeight: 800,
-        margin: "0 0 4px"
+        margin: "0 0 2px",
+        lineHeight: 1.5
       }
-    }, "対局終了"), React.createElement("p", {
+    }, "🏆 対局終了"), React.createElement("p", {
       style: {
         fontSize: 13,
         color: t.dm,
@@ -32869,13 +33120,33 @@ input, select { padding: 10px 14px; }
       style: card
     }, React.createElement("div", {
       style: {
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 8,
+        minHeight: 36,
+        marginBottom: 10
+      }
+    }, React.createElement("div", {
+      style: {
         fontSize: 14,
         fontWeight: 700,
         color: t.dm,
-        marginBottom: 10,
-        letterSpacing: "0.05em"
+        letterSpacing: "0.05em",
+        lineHeight: 1.5
       }
-    }, "最終持ち点"), adjusted.some(s => s.rawScore < 0) && React.createElement("div", {
+    }, endShow ? React.createElement(React.Fragment, null, "ポイント換算", React.createElement("span", {
+      style: {
+        display: "inline-block",
+        fontSize: 11,
+        letterSpacing: 0
+      }
+    }, "（ウマ・オカ込み）")) : "最終持ち点"), endGold && React.createElement(GoldSwitch, {
+      t: t,
+      on: goldView,
+      unit: SAFE_UNIT(ruleSet.rateUnit),
+      onSet: setGoldView
+    })), adjusted.some(s => s.rawScore < 0) && React.createElement("div", {
       style: {
         marginBottom: 10,
         padding: "9px 11px",
@@ -32952,14 +33223,33 @@ input, select { padding: 10px 14px; }
         whiteSpace: "nowrap"
       }
     }, s.name)), tobiTagEl(s.rawScore), React.createElement("span", {
+      "data-endpt": s.idx,
       style: {
         fontSize: 16,
         fontWeight: 800,
         fontVariantNumeric: "tabular-nums",
-        color: s.rawScore < 0 ? t.rd : t.tx,
+        color: endShow ? endGold[s.idx] > 0 ? t.gd : endGold[s.idx] < 0 ? t.rd : t.tx : s.rawScore < 0 ? t.rd : t.tx,
         flexShrink: 0
       }
-    }, s.rawScore.toLocaleString())))), (() => {
+    }, endShow ? `${GOLD_SIGN(endGold[s.idx])} ${SAFE_UNIT(ruleSet.rateUnit)}` : s.rawScore.toLocaleString())))), endGold && React.createElement("div", {
+      style: {
+        ...card,
+        border: `1px solid ${t.gd}66`
+      }
+    }, React.createElement("div", {
+      style: {
+        fontSize: 15,
+        fontWeight: 800,
+        marginBottom: 10
+      }
+    }, "🤝 ポイントの受け渡し"), React.createElement(SettleList, {
+      t: t,
+      rows: players.slice(0, PC).map((name, i) => ({
+        name,
+        gold: endGold[i]
+      })),
+      unit: SAFE_UNIT(ruleSet.rateUnit)
+    })), (() => {
       const uma = ruleSet.uma || [];
       const hasUma = uma.length === PC && uma.some(u => u !== 0);
       const rk = scores.slice(0, PC).map((sc, i) => ({
@@ -36888,7 +37178,29 @@ input, select { padding: 10px 14px; }
         whiteSpace: "nowrap"
       }
     }, "トップ ", r.top, "回（", r.n, "戦）"))));
-  }), React.createElement("button", {
+  }), histAgg.hasRate && React.createElement("div", {
+    style: {
+      marginTop: 6,
+      paddingTop: 14,
+      borderTop: `1px solid ${t.bd}`
+    }
+  }, React.createElement("div", {
+    style: {
+      fontSize: 15,
+      fontWeight: 800,
+      marginBottom: 10
+    }
+  }, "🤝 ポイントの受け渡し", React.createElement("span", {
+    style: {
+      display: "inline-block",
+      fontSize: 12,
+      color: t.dm
+    }
+  }, "（", histAgg.count, "対局の合計）")), React.createElement(SettleList, {
+    t: t,
+    rows: histAgg.rows,
+    unit: SAFE_UNIT(histAgg.unit)
+  })), React.createElement("button", {
     style: {
       ...actionBtn(),
       marginTop: 14,
@@ -36993,7 +37305,29 @@ input, select { padding: 10px 14px; }
       color: s.score < 0 ? t.rd : t.tx,
       flexShrink: 0
     }
-  }, s.score.toLocaleString())))), Net.enabled() && myCode && React.createElement("button", {
+  }, s.score.toLocaleString())))), (() => {
+    const fs = historyDetail.finalScores,
+      g = goldOf(fs, historyDetail.rules);
+    return !g ? null : React.createElement("div", {
+      style: {
+        marginBottom: 16
+      }
+    }, React.createElement("div", {
+      style: {
+        fontSize: 12,
+        fontWeight: 700,
+        color: t.dm,
+        marginBottom: 8
+      }
+    }, "ポイントの受け渡し（1点＝", RATE_LABEL(historyDetail.rules.rate), " ", SAFE_UNIT(historyDetail.rules.rateUnit), "）"), React.createElement(SettleList, {
+      t: t,
+      rows: fs.map((_, i) => ({
+        name: historyDetail.players[i],
+        gold: g[i]
+      })),
+      unit: SAFE_UNIT(historyDetail.rules.rateUnit)
+    }));
+  })(), Net.enabled() && myCode && React.createElement("button", {
     style: {
       width: "100%",
       padding: "12px 8px",

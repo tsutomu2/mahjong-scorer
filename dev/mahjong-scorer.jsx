@@ -1314,13 +1314,66 @@ function FitLine({ children, style }) {
     </span>
   );
 }
+// ── ポイント換算の表示 ──
+const GOLD_SIGN = (g) => (g > 0 ? "+" : g === 0 ? "±" : "") + GOLD_LABEL(g);
+// 「点数｜園」の切り替え（卓のすみと、終局の画面）
+function GoldSwitch({ t, on, unit, onSet, dark }) {
+  return (
+    <div data-goldswitch role="group" aria-label="点数とポイント換算の切り替え" style={{ display: "flex", flexShrink: 0, borderRadius: 10, overflow: "hidden", border: `1px solid ${dark ? "rgba(255,255,255,0.35)" : t.bd}`, background: dark ? "rgba(8,14,20,0.72)" : t.sf }}>
+      {[["点数", false], [unit, true]].map(([l, v]) => (
+        <button key={String(v)} data-goldset={v ? 1 : 0} aria-pressed={on === v} onClick={(e) => { e.stopPropagation(); onSet(v); }} style={{ minWidth: dark ? "clamp(32px, 12cqmin, 48px)" : 48, minHeight: 34, padding: dark ? "4px 2px" : "4px 10px", border: "none", fontFamily: "inherit", fontSize: dark ? "clamp(10px, 3.7cqmin, 13px)" : 13, fontWeight: 900, lineHeight: 1.3, whiteSpace: "nowrap", cursor: "pointer", background: on !== v ? "transparent" : v ? t.gd : t.acB, color: on !== v ? (dark ? "#dbe6f2" : t.dm) : v ? "#1a1a1a" : "#fff" }}>{l}</button>
+      ))}
+    </div>
+  );
+}
+// だれからだれへ、いくつ渡すか。rows: [{ name, gold }]（gold の合計は0）。渡す回数がいちばん少なくなる組み合わせにする
+const settlePlan = (rows) => {
+  const v0 = rows.map(r => Math.round(r.gold * 1000)), zero = rows.length, all = v0.filter(x => Math.abs(x) > zero).length <= 8; let best = null;
+  const go = (v, out) => {
+    if (best && out.length >= best.length) return;
+    const i = v.reduce((a, x, k) => (Math.abs(x) > zero && (a < 0 || Math.abs(x) > Math.abs(v[a])) ? k : a), -1);
+    const js = i < 0 ? [] : v.map((_, k) => k).filter(k => v[k] * v[i] < 0).sort((a, b) => (v[b] === -v[i]) - (v[a] === -v[i]) || Math.abs(v[b]) - Math.abs(v[a]));
+    if (!js.length) { best = out; return; }
+    (all ? js : js.slice(0, 1)).forEach(j => {
+      const m = Math.min(Math.abs(v[i]), Math.abs(v[j])), [from, to] = v[i] < 0 ? [i, j] : [j, i], w = v.slice();
+      w[from] += m; w[to] -= m; go(w, [...out, { from, to, v: m / 1000 }]);
+    });
+  };
+  go(v0, []);
+  return best.sort((a, b) => v0[a.from] - v0[b.from] || b.v - a.v);
+};
+// 「ポイントの受け渡し」。左の人が、右の人に渡す
+function SettleList({ t, rows, unit }) {
+  const plan = settlePlan(rows), cap = { fontSize: 11, color: t.dm, fontWeight: 700, lineHeight: 1.4 }, cols = "minmax(0, 1fr) auto minmax(0, 1fr)";
+  if (!plan.length) return <div data-settle style={{ fontSize: 14, fontWeight: 700, lineHeight: 1.7 }}>受け渡しはありません</div>;
+  return (
+    <div data-settle>
+      <div style={{ display: "flex", justifyContent: "space-between", padding: "0 12px 5px" }}><span style={cap}>渡す人</span><span style={cap}>受け取る人</span></div>
+      {plan.map((p, k) => (
+        <div key={k} data-settlerow style={{ display: "grid", gridTemplateColumns: cols, alignItems: "center", gap: 10, padding: "10px 12px", marginBottom: 6, borderRadius: 10, border: `1px solid ${t.bd}`, background: t.sf }}>
+          <FitLine style={{ fontSize: 16, fontWeight: 800, lineHeight: 1.4 }}>{rows[p.from].name}</FitLine>
+          <div style={{ minWidth: 76, textAlign: "center", color: t.gd }}>
+            <div style={{ fontSize: 18, fontWeight: 900, lineHeight: 1.3, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{GOLD_LABEL(p.v)}<span style={{ fontSize: 13, marginLeft: 3 }}>{unit}</span></div>
+            <div aria-hidden="true" style={{ position: "relative", height: 10, marginTop: 2 }}>
+              <i style={{ position: "absolute", left: 0, right: 7, top: 4, height: 2, borderRadius: 1, background: t.gd }} />
+              <i style={{ position: "absolute", right: 0, top: 0, borderLeft: `9px solid ${t.gd}`, borderTop: "5px solid transparent", borderBottom: "5px solid transparent" }} />
+            </div>
+          </div>
+          <FitLine style={{ fontSize: 16, fontWeight: 800, lineHeight: 1.4, justifySelf: "end", maxWidth: "100%" }}>{rows[p.to].name}</FitLine>
+        </div>
+      ))}
+      {plan.length > 1 && <div style={{ fontSize: 11, color: t.dm, lineHeight: 1.7, marginTop: 2 }}>渡す回数がいちばん少なくなる組み合わせです</div>}
+    </div>
+  );
+}
 // いまの順位。同点は起家に近い席が上位。まだ全員同点のとき（対局のはじめ）は、順位を付けない（rank: 0）
 const rankRows = (scores, names) => {
   const a = names.map((name, i) => ({ i, name, v: scores[i] || 0 })).sort((x, y) => y.v - x.v || x.i - y.i), even = a.every(r => r.v === a[0].v);
   return a.map((r, k) => ({ ...r, rank: even ? 0 : k + 1 }));
 };
 // 卓の上に出す、いまの順位と点数の一覧。form: rows=1人1行 / grid=2列（縦が足りない端末） / side=卓の左（横長の画面）
-function RankList({ t, rows, form, rowH, width, open, onToggle }) {
+// gold = ポイント換算で見せるときの、席ごとの増減（点数で見せるときは null）
+function RankList({ t, rows, form, rowH, width, open, onToggle, gold, unit }) {
   const grid = form === "grid", side = form === "side";
   const tog = { border: `1px solid ${t.bd}`, borderRadius: 10, background: t.sf, color: t.dm, fontFamily: "inherit", fontWeight: 800, cursor: "pointer", boxSizing: "border-box", whiteSpace: "nowrap", lineHeight: 1.3 };
   if (!open) return (
@@ -1338,7 +1391,7 @@ function RankList({ t, rows, form, rowH, width, open, onToggle }) {
             {k >= (grid ? 2 : 1) && <i style={{ position: "absolute", top: 0, left: 0, right: 0, height: 1, background: t.bd }} />}
             <span data-rank style={{ flexShrink: 0, minWidth: grid ? 0 : "1.9em", fontSize: grid ? 11 : fs(0.43), fontWeight: 900, whiteSpace: "nowrap", color: r.rank === 1 ? t.gd : t.dm }}>{r.rank ? `${r.rank}位` : "―"}</span>
             <FitLine style={{ flex: "1 1 0", fontSize: grid ? 12 : fs(0.49), fontWeight: 700, color: t.tx, lineHeight: 1.3 }}>{r.name}</FitLine>
-            <span data-rankpt style={{ flexShrink: 0, fontSize: grid ? 13 : fs(0.55), fontWeight: 900, fontVariantNumeric: "tabular-nums", letterSpacing: "-0.01em", whiteSpace: "nowrap", color: r.v < 0 ? t.rd : t.tx }}>{r.v.toLocaleString()}</span>
+            <span data-rankpt style={{ flexShrink: 0, fontSize: grid ? 13 : fs(0.55), fontWeight: 900, fontVariantNumeric: "tabular-nums", letterSpacing: "-0.01em", whiteSpace: "nowrap", color: gold ? (gold[r.i] > 0 ? t.gd : gold[r.i] < 0 ? t.rd : t.tx) : r.v < 0 ? t.rd : t.tx }}>{gold ? GOLD_SIGN(gold[r.i]) : r.v.toLocaleString()}{gold && !grid && GOLD_SIGN(gold[r.i]).length < 8 && <span style={{ fontSize: "0.7em", marginLeft: 2 }}>{unit}</span>}</span>
           </div>
         ))}
       </div>
@@ -3397,6 +3450,13 @@ function MahjongApp() {
     return out;
   };
 
+  // 換算した増減（その点数で終わった場合。ウマ・オカ込み）を席ごとに出す。換算しないルールなら null
+  const goldOf = (sc, rs) => {
+    const rate = (rs && rs.rate) || 0; if (!(rate > 0)) return null;
+    const sp = rs.startPoints || 25000, n = sc.length, uma = rs.uma && rs.uma.length === n ? rs.uma : Array(n).fill(0);
+    return calcGamePts(sc, sc.map((_, i) => i), { rules: { startPoints: sp, returnPoints: Math.max(sp, rs.returnPoints || 30000) }, uma }).map(r => GOLD(r.pt, rate));
+  };
+
   // ── 点数の計算方式（成績表で誰を上位にするか） ──
   //  total  : 総合ポイント（ぜんぶ合計）
   //  avg    : 平均ポイント（合計 ÷ 半荘数）
@@ -4685,6 +4745,7 @@ function MahjongApp() {
   }, [scores, honba, dealerIdx, roundWind, gameConfig, drawTenpai, resetDrawWiz, fixIdx, manualAdj, rounds, declaredRiichi]);
 
   const startGame = useCallback(() => {
+    setGoldView(false);
     // 保留中の対局は1つしか持てない。黙って上書きすると消えてしまうので、先にたずねる
     if (suspendedGame) {
       const sg = suspendedGame;
@@ -8792,6 +8853,7 @@ input, select { padding: 10px 14px; }
   const [rankPeek, setRankPeek] = useState(null);         // 長押しで順位・点差を表示するプレイヤーのindex
   // 順位ビューの表示モード: "rank"=順位と差 / "gold"=レート換算 / "detail"=3つの基準
   const [rankPeekMode, setRankPeekMode] = useState("rank");
+  const [goldView, setGoldView] = useState(false);   // 卓と終局の画面で、点数の代わりにポイント換算を見せる（対局を始めるたびに点数へ戻る）
   const [setOpen, setSetOpen] = useState(null); // 設定画面のアコーディオン（開いている項目）
   const [gsOpen, setGsOpen] = useState(null);   // 対局開始のルール設定のアコーディオン
   // 折りたたみ見出し。設定画面と、対局開始のルール設定で同じ見た目を使う
@@ -14815,6 +14877,9 @@ input, select { padding: 10px 14px; }
     };
 
     const ranks = rankRows(scores, players.slice(0, PC)), rankOfSeat = (i) => (ranks.find(r => r.i === i) || {}).rank;
+    // 終わった局を直しているあいだは、いまの順位・換算ではないので出さない
+    const nowShown = !reviewing && fixIdx === null && correctingDrawIdx === null;
+    const goldNow = nowShown ? goldOf(scores.slice(0, PC), gameConfig?.rules) : null, gold = goldView ? goldNow : null, goldUnit = SAFE_UNIT(gameConfig?.rules?.rateUnit);
     const panelInner = (i) => {
       const isDealer = i === dealerIdx;
       const seatWind = SEAT_WINDS[(i - dealerIdx + PC) % PC];
@@ -14976,11 +15041,11 @@ input, select { padding: 10px 14px; }
                     border: `1px solid ${isDealer ? t.gd : t.bd}`,
                     borderRadius: "1.6cqmin", padding: "0.5cqmin 1cqmin", flexShrink: 0,
                   }}>{seatWind}</span>
-                  <span style={{
+                  {gold ? <FitLine style={{ flex: "0 1 auto", fontSize: "5.4cqmin", fontWeight: 900, lineHeight: 1.28, letterSpacing: "-0.02em", fontVariantNumeric: "tabular-nums", color: gold[i] > 0 ? t.gd : gold[i] < 0 ? t.rd : t.tx }}>{GOLD_SIGN(gold[i]) + goldUnit}</FitLine> : <span style={{
                     // 10万点台・マイナス1万点台は1文字長いので、枠の内側に収まる大きさにする
                     fontSize: score.toLocaleString().length >= 7 ? "5.4cqmin" : "6cqmin", fontWeight: 900, lineHeight: 1.15, flexShrink: 0, letterSpacing: "-0.02em",
                     color: score < 0 ? t.rd : t.tx, fontVariantNumeric: "tabular-nums",
-                  }}>{score.toLocaleString()}</span>
+                  }}>{score.toLocaleString()}</span>}
                 </div>
                 {/* ハコ下（0未満）が卓の上でも分かるようにする */}
                 {score < 0 && (
@@ -15236,8 +15301,7 @@ input, select { padding: 10px 14px; }
         {RuleCheckModal()}
         {TableMenuModal()}
         {RonRuleWarnModal()}
-        {/* 終わった局を直しているあいだは、いまの順位ではないので一覧を出さない */}
-        <TableArea pc={PC} hold={!!tmWinStep || tmDrawMode} list={(reviewing || fixIdx !== null || correctingDrawIdx !== null) ? null : (o) => <RankList t={t} rows={ranks} open={rankOpen} onToggle={toggleRank} {...o} />}>
+        <TableArea pc={PC} hold={!!tmWinStep || tmDrawMode} list={!nowShown ? null : (o) => <RankList t={t} rows={ranks} open={rankOpen} onToggle={toggleRank} gold={gold} unit={goldUnit} {...o} />}>
         <div style={{
           position: "relative", flexShrink: 0,
           width: "min(100cqw, 100cqh)", height: "min(100cqw, 100cqh)",
@@ -15263,6 +15327,13 @@ input, select { padding: 10px 14px; }
             </>
           )}
 
+          {/* 卓の右下のすみ: 点数とポイント換算の切り替え */}
+          {goldNow && !tmWinStep && !tmDrawMode && (
+            <div style={{ position: "absolute", right: "max(3px, 4.6cqmin - 8px)", bottom: "max(3px, 4.6cqmin - 8px)", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3 }}>
+              {gold && <span data-goldnote style={{ fontSize: 10, fontWeight: 800, lineHeight: 1.35, color: "#fff", textAlign: "right", textShadow: "0 1px 4px rgba(0,0,0,0.9)" }}>いま終わった<br />場合の増減</span>}
+              <GoldSwitch t={t} on={goldView} unit={goldUnit} onSet={setGoldView} dark />
+            </div>
+          )}
           {/* 中央: 局情報 + サイコロ */}
           <div style={{
             position: "absolute", top: "50%", left: "50%", transform: "translate(-50%,-50%)",
@@ -16321,6 +16392,7 @@ input, select { padding: 10px 14px; }
     const returnPt = Math.max(startPt, ruleSet.returnPoints || 30000);
     // Oka: (returnPt - startPt) * 4 goes to 1st place, everyone's score is relative to returnPt
     const okaPool = (returnPt - startPt) * PC;
+    const endGold = goldOf(scores.slice(0, PC), ruleSet), endShow = goldView && endGold;
     const adjusted = players.slice(0, PC).map((p, i) => {
       const diff = scores[i] - returnPt;
       return { name: p, rawScore: scores[i], diff, idx: i };
@@ -16405,9 +16477,8 @@ input, select { padding: 10px 14px; }
 
     return (
       <div style={body}>
-        <div style={{ textAlign: "center", padding: "24px 0 16px" }}>
-          <div style={{ fontSize: 48, marginBottom: 8 }}>🏆</div>
-          <h2 style={{ fontSize: 20, fontWeight: 800, margin: "0 0 4px" }}>対局終了</h2>
+        <div style={{ textAlign: "center", padding: "12px 0 12px" }}>
+          <h2 style={{ fontSize: 22, fontWeight: 800, margin: "0 0 2px", lineHeight: 1.5 }}>🏆 対局終了</h2>
           <p style={{ fontSize: 13, color: t.dm, margin: 0 }}>
             {gameConfig?.date} / {MATCH_LABEL(gameConfig?.matchType)} / {rounds.length}局
           </p>
@@ -16415,7 +16486,10 @@ input, select { padding: 10px 14px; }
 
         {/* Raw scores */}
         <div style={card}>
-          <div style={{ fontSize: 14, fontWeight: 700, color: t.dm, marginBottom: 10, letterSpacing: "0.05em" }}>最終持ち点</div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, minHeight: 36, marginBottom: 10 }}>
+            <div style={{ fontSize: 14, fontWeight: 700, color: t.dm, letterSpacing: "0.05em", lineHeight: 1.5 }}>{endShow ? <>ポイント換算<span style={{ display: "inline-block", fontSize: 11, letterSpacing: 0 }}>（ウマ・オカ込み）</span></> : "最終持ち点"}</div>
+            {endGold && <GoldSwitch t={t} on={goldView} unit={SAFE_UNIT(ruleSet.rateUnit)} onSet={setGoldView} />}
+          </div>
           {/* ハコ下（0未満）の人がいたら、それが分かるように出す */}
           {adjusted.some(s => s.rawScore < 0) && (
             <div style={{
@@ -16448,10 +16522,18 @@ input, select { padding: 10px 14px; }
                 <span style={{ fontSize: 14, fontWeight: 600, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.name}</span>
               </div>
               {tobiTagEl(s.rawScore)}
-              <span style={{ fontSize: 16, fontWeight: 800, fontVariantNumeric: "tabular-nums", color: s.rawScore < 0 ? t.rd : t.tx, flexShrink: 0 }}>{s.rawScore.toLocaleString()}</span>
+              <span data-endpt={s.idx} style={{ fontSize: 16, fontWeight: 800, fontVariantNumeric: "tabular-nums", color: endShow ? (endGold[s.idx] > 0 ? t.gd : endGold[s.idx] < 0 ? t.rd : t.tx) : s.rawScore < 0 ? t.rd : t.tx, flexShrink: 0 }}>{endShow ? `${GOLD_SIGN(endGold[s.idx])} ${SAFE_UNIT(ruleSet.rateUnit)}` : s.rawScore.toLocaleString()}</span>
             </div>
           ))}
         </div>
+
+        {/* だれからだれへ、いくつ渡すか（換算するルールのときだけ） */}
+        {endGold && (
+          <div style={{ ...card, border: `1px solid ${t.gd}66` }}>
+            <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 10 }}>🤝 ポイントの受け渡し</div>
+            <SettleList t={t} rows={players.slice(0, PC).map((name, i) => ({ name, gold: endGold[i] }))} unit={SAFE_UNIT(ruleSet.rateUnit)} />
+          </div>
+        )}
 
         {/* 精算。ウマ・オカも1人ずつの内訳として、このカードにまとめて出す */}
         {(() => {
@@ -18568,6 +18650,12 @@ input, select { padding: 10px 14px; }
                     </div>
                     );
                   })}
+                  {histAgg.hasRate && (
+                    <div style={{ marginTop: 6, paddingTop: 14, borderTop: `1px solid ${t.bd}` }}>
+                      <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 10 }}>🤝 ポイントの受け渡し<span style={{ display: "inline-block", fontSize: 12, color: t.dm }}>（{histAgg.count}対局の合計）</span></div>
+                      <SettleList t={t} rows={histAgg.rows} unit={SAFE_UNIT(histAgg.unit)} />
+                    </div>
+                  )}
                   <button style={{ ...actionBtn(), marginTop: 14, marginBottom: 0 }} onClick={() => setHistAgg(null)}>閉じる</button>
                 </div>
               </div>
@@ -18616,6 +18704,16 @@ input, select { padding: 10px 14px; }
                 ))
               }
             </div>
+
+            {(() => {
+              const fs = historyDetail.finalScores, g = goldOf(fs, historyDetail.rules);
+              return !g ? null : (
+                <div style={{ marginBottom: 16 }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: t.dm, marginBottom: 8 }}>ポイントの受け渡し（1点＝{RATE_LABEL(historyDetail.rules.rate)} {SAFE_UNIT(historyDetail.rules.rateUnit)}）</div>
+                  <SettleList t={t} rows={fs.map((_, i) => ({ name: historyDetail.players[i], gold: g[i] }))} unit={SAFE_UNIT(historyDetail.rules.rateUnit)} />
+                </div>
+              );
+            })()}
 
             {Net.enabled() && myCode && (
               <button style={{ width: "100%", padding: "12px 8px", marginBottom: 14, borderRadius: 10, cursor: "pointer", border: `1px solid ${t.ac}`, background: "transparent", color: t.ac, fontSize: 13, fontWeight: 700, boxSizing: "border-box" }}
