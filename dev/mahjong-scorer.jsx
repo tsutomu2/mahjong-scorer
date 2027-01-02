@@ -4589,6 +4589,7 @@ function MahjongApp() {
   const [roomErr, setRoomErr] = useState("");
   const [roomMsg, setRoomMsg] = useState("");           // URLを送る・コピーするのあとの一言
   const [subDemo, setSubDemo] = useState(false);        // サブの画面の見本を開いているか
+  const [aiOpen, setAiOpen] = useState(false);          // トップページの「読み取りAI設定」を開いているか
   const [roomKeyOpen, setRoomKeyOpen] = useState(false);   // つなぐ画面で、キーの設定を開いている
   const [roomQR, setRoomQR] = useState(null);
   const [roomMembers, setRoomMembers] = useState({});
@@ -10123,7 +10124,7 @@ input, select { padding: 10px 14px; }
           </button>
         ))}
       </div>
-      {winBy === "photo" && !photoRoute() && <div style={{ fontSize: 13, color: t.gd, lineHeight: 1.7, marginTop: 10 }}>写真を使うには、「写真で点数計算」でAPIキーを入れてください</div>}
+      {winBy === "photo" && !photoRoute() && <div style={{ fontSize: 13, color: t.gd, lineHeight: 1.7, marginTop: 10 }}>写真を使うには、「読み取りAI設定」でAPIキーを入れてください</div>}
     </>
   );
   const screenPanelCard = () => (
@@ -11442,12 +11443,18 @@ input, select { padding: 10px 14px; }
         </div>
         {/* 写真と設定で一行にして、3つずつの並びを崩さない（行を増やすと1画面に収まらなくなる） */}
         <div style={{ display: "flex", gap: 8, ...reveal(4) }}>
-          {photoButton("calc", {
-            display: "flex", alignItems: "center", justifyContent: "center", gap: 6, boxSizing: "border-box",
-            flex: "1.75 1 0", minWidth: 0, minHeight: 44, padding: "8px 4px", borderRadius: 13, cursor: "pointer",
-            border: `1.5px solid ${t.gd}`, background: t.gdS, color: t.gd,
-            fontSize: "clamp(14px, 4vw, 16px)", fontWeight: 900, whiteSpace: "nowrap",
-          }, <><span>📷</span><span>写真で点数計算</span></>)}
+          {(() => {
+            const k = photoRoute() === "key" ? aiUse() : null, ok = !!photoRoute();   // つながっていれば、どのAIの何かを出す
+            return (
+              <button data-aibtn={k || (ok ? "page" : "none")} onClick={() => setAiOpen(true)} style={{
+                flex: "1.75 1 0", minWidth: 0, minHeight: 56, padding: "6px 8px", borderRadius: 13, cursor: "pointer", boxSizing: "border-box",
+                border: `1.5px solid ${ok ? t.gn : t.gd}`, background: ok ? t.gnS : t.gdS, color: t.tx, lineHeight: 1.35, overflow: "hidden",
+              }}>
+                <FitLine style={{ fontSize: "clamp(13px, 4vw, 16px)", fontWeight: 900, textAlign: "center" }}>🤖 読み取りAI設定</FitLine>
+                <FitLine style={{ fontSize: 12, fontWeight: 700, color: ok ? t.gn : t.gd, marginTop: 2, textAlign: "center" }}>{k ? `● ${AIS[k].name} ${aiModel(k).name} と接続中` : ok ? "● 使えます" : "まだつながっていません"}</FitLine>
+              </button>
+            );
+          })()}
           <div style={{ flex: "1 1 0", minWidth: 0, display: "flex" }}>
             {wideBtn("⚙️", "設定", null, () => {
               setDraftRules({ ...defaultRules }); setRulesSaved(false); setView("home"); setHomeCat("settings");
@@ -11597,7 +11604,7 @@ input, select { padding: 10px 14px; }
               ["🏆", "アガリは選ぶだけ",
                 "あがった人・ツモかロン・翻・符を選ぶと点数を計算します。誰がいくら払うかは矢印で表示します"],
               ["📷", "写真でアガリ",
-                "手牌を撮ると、牌を読み取って役・符・点数を出します。読み取りを待つあいだに、あがった人・鳴き・リーチ・ツモかロンか・ドラなどの質問に答えます。はじめに「設定」の「写真で点数計算」でAPIキーを入れます"],
+                "手牌を撮ると、牌を読み取って役・符・点数を出します。読み取りを待つあいだに、あがった人・鳴き・リーチ・ツモかロンか・ドラなどの質問に答えます。はじめに、トップページの「読み取りAI設定」でAPIキーを入れます"],
               ["📱", "みんなのスマホをつなぐ",
                 "対局の画面の「📱 つなぐ」で出るQRコードを、それぞれのスマホで読み取ります。手元で、みんなの点数と、リーチの待ち・点数が見られます。あがった人が自分のスマホで手牌を撮ると、このスマホが計算します"],
               ["📋", "流局・本場・連荘も自動",
@@ -12141,7 +12148,7 @@ input, select { padding: 10px 14px; }
               </div>
             )}
 
-            {secHdr("photo", "📷", "写真で点数計算", photoRoute() === "key" ? `${AIS[aiUse()].name}（${aiModel(aiUse()).name}）で読み取ります` : photoRoute() ? "使えます" : "APIキーを入れると使えます")}
+            {secHdr("photo", "🤖", "読み取りAI設定", photoRoute() === "key" ? `${AIS[aiUse()].name}（${aiModel(aiUse()).name}）で読み取ります` : photoRoute() ? "使えます" : "APIキーを入れると使えます")}
             {setOpen === "photo" && (
               <div style={{ ...card, padding: 16, marginTop: 4 }}>
                 <PhotoAiPanel t={t} onSaved={() => setPhotoConfTick(n => n + 1)} onChange={() => setPhotoConfTick(n => n + 1)} />
@@ -19315,6 +19322,7 @@ input, select { padding: 10px 14px; }
     if (CAM.close) { CAM.close(); return true; }
     if (photoUI) { setPhotoUI(null); return true; }
     if (subDemo) { setSubDemo(false); return true; }
+    if (aiOpen) { setAiOpen(false); return true; }
     if (roomOpen) { setRoomOpen(false); return true; }
     if (showRoundEdit) { setShowRoundEdit(false); setEditingRoundIdx(null); return true; }
     if (showRuleCheck) { setShowRuleCheck(false); setRuleEditMode(false); setRcSet(null); return true; }
@@ -19665,7 +19673,7 @@ input, select { padding: 10px 14px; }
 
   // メニュー以外にいるあいだは、履歴を1つ積んでおく（戻るボタンをアプリで受け止めるため）
   const needBackGuard = !(view === "title" || (view === "home" && homeCat === null))
-    || qrOpen || !!sendPick || showInstall || !!photoUI || roomOpen || camOpen;
+    || qrOpen || !!sendPick || showInstall || !!photoUI || roomOpen || aiOpen || camOpen;
   const [backTick, setBackTick] = useState(0);
   React.useEffect(() => {
     if (!needBackGuard) return;
@@ -19777,6 +19785,23 @@ input, select { padding: 10px 14px; }
         {showInstall && InstallModal()}
         {photoUI && PhotoScreen()}
         {roomOpen && RoomPanel()}
+        {aiOpen && (
+          <div data-aiset style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 150, background: t.bg, color: t.tx, overflowY: "auto", WebkitOverflowScrolling: "touch", padding: "calc(10px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom))" }}>
+            <div style={{ maxWidth: 440, margin: "0 auto" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12 }}>
+                <span style={{ fontSize: 18, fontWeight: 900 }}>読み取りAI設定</span>
+                <button onClick={() => setAiOpen(false)} style={closeBtn(t, window.innerWidth < 350, window.innerHeight < 500)}>とじる</button>
+              </div>
+              <div data-ainow style={{ display: "flex", alignItems: "center", gap: 9, padding: "12px 14px", marginBottom: 12, borderRadius: 13, fontSize: 15, fontWeight: 800, lineHeight: 1.5, color: photoRoute() ? t.gn : t.gd, background: photoRoute() ? t.gnS : t.gdS, border: `1px solid ${photoRoute() ? t.gn : t.gd}66` }}>
+                <span aria-hidden="true" style={{ fontSize: 12 }}>●</span>
+                <span style={{ minWidth: 0 }}>{photoRoute() === "key" ? phrase(`${AIS[aiUse()].name} ${aiModel(aiUse()).name} と|つながっています`) : photoRoute() ? "使えます" : phrase("まだ、どのAIとも|つながっていません")}</span>
+              </div>
+              <div style={{ background: t.card, border: `1px solid ${t.bd}`, borderRadius: 14, padding: 16 }}>
+                <PhotoAiPanel t={t} onSaved={() => setPhotoConfTick(n => n + 1)} onChange={() => setPhotoConfTick(n => n + 1)} />
+              </div>
+            </div>
+          </div>
+        )}
         {subDemo && <div data-subdemo-screen style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 170, overflowY: "auto", WebkitOverflowScrolling: "touch", background: t.bg }}><SubApp room="DEMO" demo onExit={() => setSubDemo(false)} /></div>}
       </div>
     </>

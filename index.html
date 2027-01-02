@@ -11220,6 +11220,7 @@ function MahjongApp() {
   const [roomErr, setRoomErr] = useState("");
   const [roomMsg, setRoomMsg] = useState("");
   const [subDemo, setSubDemo] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
   const [roomKeyOpen, setRoomKeyOpen] = useState(false);
   const [roomQR, setRoomQR] = useState(null);
   const [roomMembers, setRoomMembers] = useState({});
@@ -22500,7 +22501,7 @@ input, select { padding: 10px 14px; }
       lineHeight: 1.7,
       marginTop: 10
     }
-  }, "写真を使うには、「写真で点数計算」でAPIキーを入れてください"));
+  }, "写真を使うには、「読み取りAI設定」でAPIキーを入れてください"));
   const screenPanelCard = () => React.createElement("div", {
     style: {
       ...card,
@@ -24687,25 +24688,42 @@ input, select { padding: 10px 14px; }
         gap: 8,
         ...reveal(4)
       }
-    }, photoButton("calc", {
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 6,
-      boxSizing: "border-box",
-      flex: "1.75 1 0",
-      minWidth: 0,
-      minHeight: 44,
-      padding: "8px 4px",
-      borderRadius: 13,
-      cursor: "pointer",
-      border: `1.5px solid ${t.gd}`,
-      background: t.gdS,
-      color: t.gd,
-      fontSize: "clamp(14px, 4vw, 16px)",
-      fontWeight: 900,
-      whiteSpace: "nowrap"
-    }, React.createElement(React.Fragment, null, React.createElement("span", null, "📷"), React.createElement("span", null, "写真で点数計算"))), React.createElement("div", {
+    }, (() => {
+      const k = photoRoute() === "key" ? aiUse() : null,
+        ok = !!photoRoute();
+      return React.createElement("button", {
+        "data-aibtn": k || (ok ? "page" : "none"),
+        onClick: () => setAiOpen(true),
+        style: {
+          flex: "1.75 1 0",
+          minWidth: 0,
+          minHeight: 56,
+          padding: "6px 8px",
+          borderRadius: 13,
+          cursor: "pointer",
+          boxSizing: "border-box",
+          border: `1.5px solid ${ok ? t.gn : t.gd}`,
+          background: ok ? t.gnS : t.gdS,
+          color: t.tx,
+          lineHeight: 1.35,
+          overflow: "hidden"
+        }
+      }, React.createElement(FitLine, {
+        style: {
+          fontSize: "clamp(13px, 4vw, 16px)",
+          fontWeight: 900,
+          textAlign: "center"
+        }
+      }, "🤖 読み取りAI設定"), React.createElement(FitLine, {
+        style: {
+          fontSize: 12,
+          fontWeight: 700,
+          color: ok ? t.gn : t.gd,
+          marginTop: 2,
+          textAlign: "center"
+        }
+      }, k ? `● ${AIS[k].name} ${aiModel(k).name} と接続中` : ok ? "● 使えます" : "まだつながっていません"));
+    })(), React.createElement("div", {
       style: {
         flex: "1 1 0",
         minWidth: 0,
@@ -25026,7 +25044,7 @@ input, select { padding: 10px 14px; }
         lineHeight: 1.8,
         marginBottom: 12
       }
-    }, "スマホを卓の真ん中に置いたまま、4人で見て使えます"), [["🀄", "卓の真ん中に置く", "4人ぶんの点数がそれぞれの席の向きで表示されます。対局中は画面が動かないので、置きっぱなしで大丈夫です"], ["👥", "メンバーと席を決める", "名前を登録しておけばワンタップ。牌を引いて席を決めることもできます"], ["🔴", "リーチはボタンを押すだけ", "1,000点の減算と供託への持ち越しは自動です。「リーチ」と読み上げます"], ["🏆", "アガリは選ぶだけ", "あがった人・ツモかロン・翻・符を選ぶと点数を計算します。誰がいくら払うかは矢印で表示します"], ["📷", "写真でアガリ", "手牌を撮ると、牌を読み取って役・符・点数を出します。読み取りを待つあいだに、あがった人・鳴き・リーチ・ツモかロンか・ドラなどの質問に答えます。はじめに「設定」の「写真で点数計算」でAPIキーを入れます"], ["📱", "みんなのスマホをつなぐ", "対局の画面の「📱 つなぐ」で出るQRコードを、それぞれのスマホで読み取ります。手元で、みんなの点数と、リーチの待ち・点数が見られます。あがった人が自分のスマホで手牌を撮ると、このスマホが計算します"], ["📋", "流局・本場・連荘も自動", "テンパイした人を選べば、ノーテン罰符と親の継続を判定します"]].map(([icon, title, desc], i) => React.createElement("div", {
+    }, "スマホを卓の真ん中に置いたまま、4人で見て使えます"), [["🀄", "卓の真ん中に置く", "4人ぶんの点数がそれぞれの席の向きで表示されます。対局中は画面が動かないので、置きっぱなしで大丈夫です"], ["👥", "メンバーと席を決める", "名前を登録しておけばワンタップ。牌を引いて席を決めることもできます"], ["🔴", "リーチはボタンを押すだけ", "1,000点の減算と供託への持ち越しは自動です。「リーチ」と読み上げます"], ["🏆", "アガリは選ぶだけ", "あがった人・ツモかロン・翻・符を選ぶと点数を計算します。誰がいくら払うかは矢印で表示します"], ["📷", "写真でアガリ", "手牌を撮ると、牌を読み取って役・符・点数を出します。読み取りを待つあいだに、あがった人・鳴き・リーチ・ツモかロンか・ドラなどの質問に答えます。はじめに、トップページの「読み取りAI設定」でAPIキーを入れます"], ["📱", "みんなのスマホをつなぐ", "対局の画面の「📱 つなぐ」で出るQRコードを、それぞれのスマホで読み取ります。手元で、みんなの点数と、リーチの待ち・点数が見られます。あがった人が自分のスマホで手牌を撮ると、このスマホが計算します"], ["📋", "流局・本場・連荘も自動", "テンパイした人を選べば、ノーテン罰符と親の継続を判定します"]].map(([icon, title, desc], i) => React.createElement("div", {
       key: i,
       style: {
         display: "flex",
@@ -26220,7 +26238,7 @@ input, select { padding: 10px 14px; }
         padding: 16,
         marginTop: 4
       }
-    }, winByPanel()), secHdr("photo", "📷", "写真で点数計算", photoRoute() === "key" ? `${AIS[aiUse()].name}（${aiModel(aiUse()).name}）で読み取ります` : photoRoute() ? "使えます" : "APIキーを入れると使えます"), setOpen === "photo" && React.createElement("div", {
+    }, winByPanel()), secHdr("photo", "🤖", "読み取りAI設定", photoRoute() === "key" ? `${AIS[aiUse()].name}（${aiModel(aiUse()).name}）で読み取ります` : photoRoute() ? "使えます" : "APIキーを入れると使えます"), setOpen === "photo" && React.createElement("div", {
       style: {
         ...card,
         padding: 16,
@@ -39837,6 +39855,10 @@ input, select { padding: 10px 14px; }
       setSubDemo(false);
       return true;
     }
+    if (aiOpen) {
+      setAiOpen(false);
+      return true;
+    }
     if (roomOpen) {
       setRoomOpen(false);
       return true;
@@ -40830,7 +40852,7 @@ input, select { padding: 10px 14px; }
       } catch {}
     }
   }, [setupStep]);
-  const needBackGuard = !(view === "title" || view === "home" && homeCat === null) || qrOpen || !!sendPick || showInstall || !!photoUI || roomOpen || camOpen;
+  const needBackGuard = !(view === "title" || view === "home" && homeCat === null) || qrOpen || !!sendPick || showInstall || !!photoUI || roomOpen || aiOpen || camOpen;
   const [backTick, setBackTick] = useState(0);
   React.useEffect(() => {
     if (!needBackGuard) return;
@@ -40977,7 +40999,79 @@ input, select { padding: 10px 14px; }
       fontSize: 13,
       fontWeight: 800
     }
-  }, "対局履歴を開く")), view === "title" && renderTitle(), view === "home" && renderHome(), view === "calc" && renderCalc(), view === "game" && renderGame(), view === "history" && renderHistory(), view === "quiz" && renderQuiz(), view === "termquiz" && renderTermQuiz(), view === "scorequiz" && renderScoreQuiz(), view === "league" && renderLeagueList(), view === "leagueform" && renderLeagueForm(), view === "leaguedetail" && renderLeagueDetail(), view === "leaguestart" && renderLeagueStart(), view === "dict" && renderDict(), view === "fucourse" && renderFuCourse(), view === "table" && renderTable(), view === "startguide" && renderStartGuide(), view === "names" && renderNames(), view === "addwho" && renderAddWho(), view === "friends" && renderFriends(), qrOpen && renderQrScan(), sendPick && renderSendModal(), showFuHelp && FuHelpModal(), showInstall && InstallModal(), photoUI && PhotoScreen(), roomOpen && RoomPanel(), subDemo && React.createElement("div", {
+  }, "対局履歴を開く")), view === "title" && renderTitle(), view === "home" && renderHome(), view === "calc" && renderCalc(), view === "game" && renderGame(), view === "history" && renderHistory(), view === "quiz" && renderQuiz(), view === "termquiz" && renderTermQuiz(), view === "scorequiz" && renderScoreQuiz(), view === "league" && renderLeagueList(), view === "leagueform" && renderLeagueForm(), view === "leaguedetail" && renderLeagueDetail(), view === "leaguestart" && renderLeagueStart(), view === "dict" && renderDict(), view === "fucourse" && renderFuCourse(), view === "table" && renderTable(), view === "startguide" && renderStartGuide(), view === "names" && renderNames(), view === "addwho" && renderAddWho(), view === "friends" && renderFriends(), qrOpen && renderQrScan(), sendPick && renderSendModal(), showFuHelp && FuHelpModal(), showInstall && InstallModal(), photoUI && PhotoScreen(), roomOpen && RoomPanel(), aiOpen && React.createElement("div", {
+    "data-aiset": true,
+    style: {
+      position: "fixed",
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      zIndex: 150,
+      background: t.bg,
+      color: t.tx,
+      overflowY: "auto",
+      WebkitOverflowScrolling: "touch",
+      padding: "calc(10px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom))"
+    }
+  }, React.createElement("div", {
+    style: {
+      maxWidth: 440,
+      margin: "0 auto"
+    }
+  }, React.createElement("div", {
+    style: {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
+      marginBottom: 12
+    }
+  }, React.createElement("span", {
+    style: {
+      fontSize: 18,
+      fontWeight: 900
+    }
+  }, "読み取りAI設定"), React.createElement("button", {
+    onClick: () => setAiOpen(false),
+    style: closeBtn(t, window.innerWidth < 350, window.innerHeight < 500)
+  }, "とじる")), React.createElement("div", {
+    "data-ainow": true,
+    style: {
+      display: "flex",
+      alignItems: "center",
+      gap: 9,
+      padding: "12px 14px",
+      marginBottom: 12,
+      borderRadius: 13,
+      fontSize: 15,
+      fontWeight: 800,
+      lineHeight: 1.5,
+      color: photoRoute() ? t.gn : t.gd,
+      background: photoRoute() ? t.gnS : t.gdS,
+      border: `1px solid ${photoRoute() ? t.gn : t.gd}66`
+    }
+  }, React.createElement("span", {
+    "aria-hidden": "true",
+    style: {
+      fontSize: 12
+    }
+  }, "●"), React.createElement("span", {
+    style: {
+      minWidth: 0
+    }
+  }, photoRoute() === "key" ? phrase(`${AIS[aiUse()].name} ${aiModel(aiUse()).name} と|つながっています`) : photoRoute() ? "使えます" : phrase("まだ、どのAIとも|つながっていません"))), React.createElement("div", {
+    style: {
+      background: t.card,
+      border: `1px solid ${t.bd}`,
+      borderRadius: 14,
+      padding: 16
+    }
+  }, React.createElement(PhotoAiPanel, {
+    t: t,
+    onSaved: () => setPhotoConfTick(n => n + 1),
+    onChange: () => setPhotoConfTick(n => n + 1)
+  })))), subDemo && React.createElement("div", {
     "data-subdemo-screen": true,
     style: {
       position: "fixed",
