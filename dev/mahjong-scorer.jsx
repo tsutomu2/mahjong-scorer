@@ -3621,7 +3621,7 @@ function MahjongApp() {
     agariRenchan: false,    // あがり連荘のみ
     kuitan: true,           // 食いタン
     atozuke: true,          // 後付け
-    kiriage: false,         // 切り上げ満貫（4翻30符・3翻60符を満貫扱い）
+    kiriage: true,          // 切り上げ満貫（4翻30符・3翻60符を満貫扱い）
     doubleYakuman: false,   // ダブル役満（役満の複合を2倍・3倍で計算）
     honbaUnit: 300,         // 1本場の点数（三麻連盟ルールは600）
     rate: 0,                // ポイント換算（1点あたりの単位）。0=なし
@@ -3635,11 +3635,11 @@ function MahjongApp() {
     umaKey: "10-20",        // ウマ（順位点）
     uma: [20, 10, -10, -20],
   };
-  // これまでの初期ルール（30,000点持ち・30,000点返し・ウマなし・あがり連荘）。
+  // これまでの初期ルール（30,000点持ち・30,000点返し・ウマなし・あがり連荘・切り上げ満貫なし）。
   // すでに使っている人は、初期ルールを変えても今までどおり遊べるよう、こちらを保存しておく
   const PREV_FACTORY_RULES = {
     ...FACTORY_RULES,
-    tenpaiRenchan: false, agariRenchan: true,
+    tenpaiRenchan: false, agariRenchan: true, kiriage: false,
     startPoints: 30000, returnPoints: 30000, umaKey: "none", uma: [0, 0, 0, 0],
   };
   const loadDefaultRules = () => {
@@ -4822,7 +4822,7 @@ function MahjongApp() {
 
             {item("後付け", <>鳴いた時点で役がなくても、アガリの瞬間（ロン・ツモの牌が入った時点）に役が確定していればアガリを認めるかどうかです。役牌をあとからポンして役を付ける「役牌バック」や、役の付く側の牌でだけアガれる「片アガリ」がこれにあたります。認めないルール（先付け）では、鳴いた時点で役が確定している必要があります。</>)}
 
-            {item("切り上げ満貫", <>4翻30符（子7,700・親11,600）と3翻60符を、満貫として扱うルールです。ONにすると子8,000・親12,000になります。</>)}
+            {item("切り上げ満貫", <>4翻30符（子7,700・親11,600）と3翻60符を、満貫として扱うルールです。ONにすると子8,000・親12,000になります。はじめはONです。</>)}
 
             {item("ダブル役満", <>大三元＋字一色のように役満が複合したとき、2倍（子64,000・親96,000）・3倍で計算するルールです。OFFでは複合してもシングル役満（子32,000・親48,000）です。「役を選んで計算する」から役満を複数選ぶと適用されます。</>)}
 
@@ -6753,6 +6753,8 @@ input, select { padding: 10px 14px; }
     if (fu === 25 && han === 2 && isTsumo) return false; // 七対子ツモは3翻から
     return true;
   };
+  // 切り上げ満貫のあり・なしで答えが変わる問題（4翻30符・3翻60符）。計算のしかたを覚える問題なので「なし」で出し、そう書く
+  const sqKiri = (q) => q.fu * Math.pow(2, 2 + q.han) === 1920;
   // 出題1問ぶんの答えを作る
   const sqAnswer = (fu, han, isParent, isTsumo) => {
     const r = calcScore(fu, han, isParent, isTsumo, false);
@@ -7480,7 +7482,7 @@ input, select { padding: 10px 14px; }
   // ── SCORE QUIZ (総合問題) ──
 
   const [tableParent, setTableParent] = useState(false);
-  const [tableKiriage, setTableKiriage] = useState(false);
+  const [tableKiriage, setTableKiriage] = useState(() => defaultRules.kiriage === true);   // はじめは、ルールの初期値に合わせる
   const [tableTsumo, setTableTsumo] = useState(false);
 
   // ══════════════════════════════════
@@ -13021,6 +13023,7 @@ input, select { padding: 10px 14px; }
             <div style={{ fontSize: "min(21px, 6vw)", fontWeight: 800, lineHeight: 1.6, whiteSpace: "nowrap" }}>
               {fWho}が{fHow}　{fq.han}翻　{fq.fu}符は
             </div>
+            {sqKiri(fq) && <div style={{ fontSize: 12, color: t.dm, marginTop: 4 }}>切り上げ満貫なしの点数</div>}
             <div style={{ marginTop: 22, minHeight: 86 }}>
               {flashRun.showAns ? (
                 <>
@@ -13160,6 +13163,7 @@ input, select { padding: 10px 14px; }
             <div style={{ fontSize: 13, color: t.dm, marginTop: 10 }}>
               {a.label} 何点？
             </div>
+            {sqKiri(sqQ) && <div style={{ fontSize: 12, color: t.dm, marginTop: 4 }}>切り上げ満貫なしで答えてください</div>}
           </div>
 
           {/* 回答欄 */}
