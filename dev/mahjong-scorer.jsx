@@ -1709,7 +1709,7 @@ function TableArea({ pc, list, hold, children }) {
 // ── 枠つきのカメラ ──
 // 撮る場所を枠で見せて、枠の中だけを切り取って渡す（ほかの牌や手が入らず、牌も大きく写る）。
 // カメラを開けない・許可されないときは、いつものカメラ（ファイル選択）でも撮れるようにする
-const CAM = { close: null, tilt: null, asking: false, subs: new Set(), set(f) { CAM.close = f; CAM.subs.forEach(g => g(!!f)); } };
+const CAM = { demo: null, close: null, tilt: null, asking: false, subs: new Set(), set(f) { CAM.close = f; CAM.subs.forEach(g => g(!!f)); } };
 const useCamOpen = () => {
   const [v, setV] = useState(!!CAM.close);
   React.useEffect(() => { CAM.subs.add(setV); return () => { CAM.subs.delete(setV); }; }, []);
@@ -1988,6 +1988,7 @@ function PhotoPick({ label, style, camera, wait, onFile, children }) {
   const [open, setOpen] = useState(false);
   // button は label と違い、幅が中身に縮み、字も引き継がない。label のときと同じ見た目にそろえる
   const s = style || {}, full = s.width === undefined && !/auto/.test(s.flex || "") && /^(flex|block)$/.test(s.display || "");
+  if (CAM.demo) return <button type="button" aria-label={label} onClick={() => CAM.demo(!!wait).then(onFile)} style={{ margin: 0, border: "none", background: "none", color: "inherit", font: "inherit", boxSizing: "border-box", cursor: "pointer", ...(full ? { width: "100%" } : {}), ...s }}>{children || label}</button>;
   if (camera && camReady()) return (<>
     <button type="button" aria-label={label} onClick={() => { CAM.tilt = askTilt(); setOpen(true); }} style={{ margin: 0, border: "none", background: "none", color: "inherit", font: "inherit", boxSizing: "border-box", cursor: "pointer", ...(full ? { width: "100%" } : {}), ...s }}>{children || label}</button>
     {open && ReactDOM.createPortal(<CameraShot wait={wait} onShot={(f) => { onFile(f); setOpen(false); }} onClose={() => setOpen(false)} />, document.body)}
@@ -3010,7 +3011,7 @@ function WaitInput({ t, renderTile, rules, game, who: whoFixed, start, reader, o
               {[1, 2, 3, 12, 13, 14, 15, 16, 20, 21, 22, 25, 25, 30].map((id, i) => <span key={i} style={{ marginLeft: i === 13 ? 5 : 0 }}>{renderTile(...TILE_PARTS(id), Math.min(24, Math.floor((colW - 74) / 14)))}</span>)}
             </div>
             <div style={{ fontSize: 13, lineHeight: 1.8 }}>{["手牌を横1列に並べて、全部写す", "切る前の14枚でもよい（切る牌ごとに待ちが出る）", ...(far ? ["結果は、このスマホだけに出る"] : [])].map(x => <div key={x} style={{ paddingLeft: "1em", textIndent: "-1em" }}>・{x}</div>)}</div>
-            <PhotoPick label="保存してある写真を使う" onFile={readPhoto} style={{ display: "block", padding: "12px 0 8px", textAlign: "center", color: t.ac, fontSize: 13, fontWeight: 700, lineHeight: 1.4 }} />
+            <PhotoPick label="保存してある写真を使う" wait onFile={readPhoto} style={{ display: "block", padding: "12px 0 8px", textAlign: "center", color: t.ac, fontSize: 13, fontWeight: 700, lineHeight: 1.4 }} />
           </div>
         )}
         {!photo && !manual && <button onClick={() => setManual(true)} style={{ display: "block", width: "100%", minHeight: 44, padding: "8px 10px", border: "none", background: "none", color: t.dm, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>写真を使わず、牌を手で並べる</button>}
@@ -3170,12 +3171,61 @@ function SubScores({ t, st, seat, fin, room }) {
 
 // ── サブの画面（QRから開いた、各自のスマホ） ──
 const loadSub = (room) => { try { const v = JSON.parse(localStorage.getItem("mj_sub") || "null"); return v && v.room === room ? v : null; } catch { return null; } };
-function SubApp({ room }) {
+// ── サブの画面の見本（?sub=demo）──
+// つながずに、手元のスマホの画面を触って確かめるためのもの。通信もカメラも使わず、いつも同じ例の牌が出る
+const DEMO_HAND = { wait: ["2m", "3m", "4m", "5p", "6p", "7p", "3s", "4s", "5s", "6s", "7s", "9m", "9m"], win: "8s" };
+const demoShot = async (wait) => { try { const r = await fetch(`assets/demo/${wait ? "wait" : "win"}.jpg`); if (r.ok) return await r.blob(); } catch {} const c = document.createElement("canvas"); c.width = 1000; c.height = 400; const g = c.getContext("2d"); g.fillStyle = "#0d5537"; g.fillRect(0, 0, 1000, 400); return new Promise(k => c.toBlob(k, "image/jpeg")); };
+const demoNet = () => {
+  const names = ["あおい", "けんた", "ゆき", "だいち"], rules = { kiriage: true, kuitan: true, kazoeYakuman: true, doubleYakuman: false };
+  const D = { members: {}, replies: null, state: { names, rules, dealer: 1, riichi: [true, false, false, false], label: "東2局", self: "", scores: [24000, 33000, 17000, 25000], sticks: 1, honba: 0, unit: 300, wind: "東", key: true, win: true, last: "けんた ロン ← ゆき 8,000点", delta: [0, 8000, -8000, 0] } };
+  const subs = { state: [], members: [], replies: [] }; let hs = [], shot = null, seat = 0, done = false;
+  const put = (k, v) => { D[k] = v; subs[k].forEach(f => f(v)); };
+  const later = (ms, f) => hs.push(setTimeout(f, ms)), stop = () => { hs.forEach(clearTimeout); hs = []; };
+  // 答えから点数を出す（計算はメインと同じもの）。少し待ってから、点数に反映する
+  const calc = (a) => {
+    const st = D.state, tsumo = a.how === "tsumo", parent = seat === st.dealer, id = shot;
+    if (a.naki) { put("replies", { s: "bad", id, text: "見本の牌は、鳴いていない手です。答えを「鳴いていない」に直してください" }); return; }
+    const ids = [...DEMO_HAND.wait, DEMO_HAND.win].map(x => tileFromCode(x).id), rch = !!st.riichi[seat] || a.riichi === true;
+    const r = MJ.evaluate({ closed: ids, melds: [], win: ids[13], tsumo, riichi: rch && !a.dbl, dbl: rch && !!a.dbl, ippatsu: rch && !!a.ippatsu, rinshan: false, chankan: a.spec === "chankan" && !tsumo, haitei: a.spec === "haitei", tenho: false, chiho: false, round: 27, seat: 27 + (seat - st.dealer + 4) % 4, dora: a.dora || 0, ura: 0, aka: 0 }, { kuitan: true, renpuFu: 2, kiriage: true, kazoe: true, multiYakuman: false, doubleYakuman: false });
+    if (!r.ok) { put("replies", { s: "bad", id, text: "役がありません。答えを直してください" }); return; }
+    const han = Math.min(13, r.best.han), fu = han >= 5 ? 30 : r.best.fu, pay = payLine(4, true)(han, fu, parent, tsumo), text = `${han >= 13 ? "数え役満" : han >= 5 ? `${han}翻` : `${han}翻${fu}符`} ${pay}`;
+    put("replies", { s: "ready", id, text });
+    later(5000, () => {
+      const c = calcScore(fu, han, parent, tsumo, true, 4), d = names.map((_, i) => (i === seat ? 0 : tsumo ? -(parent ? c.each : i === st.dealer ? c.fromParent : c.fromChild) : i === a.how ? -c.total : 0));
+      d[seat] = -d.reduce((x, y) => x + y, 0); done = true;
+      put("replies", { s: "done", id, text });
+      put("state", { ...st, scores: st.scores.map((v, i) => v + d[i] + (i === seat ? st.sticks * 1000 : 0)), delta: d, sticks: 0, riichi: names.map(() => false), dealer: parent ? st.dealer : (st.dealer + 1) % 4, honba: parent ? 1 : 0, label: parent ? "東2局 1本場" : "東3局", last: `${names[seat]} ${tsumo ? "ツモ" : `ロン ← ${names[a.how]}`} ${pay}` });
+    });
+  };
+  return {
+    ensureReady: async () => ({ uid: "demo" }),
+    online: (cb) => { cb(true); return () => {}; },
+    on: (path, cb) => { const k = path.split("/")[2]; if (!subs[k]) return () => {}; subs[k].push(cb); cb(D[k]); return () => { subs[k] = subs[k].filter(f => f !== cb); }; },
+    remove: async (path) => { if (path.split("/")[2] === "members") put("members", {}); },
+    set: async (path, v) => {
+      const k = path.split("/")[2];
+      if (k === "members") { seat = v.seat; put("members", { demo: v }); }
+      else if (k === "shots") {
+        stop(); shot = v.id; done = false; put("replies", { s: "reading", id: v.id });
+        later(1500, () => put("replies", String(v.id).startsWith("W-") ? { s: "tiles", id: v.id, d: JSON.stringify({ concealed: DEMO_HAND.wait, melds: [], win: null, unsure: [], note: "" }) } : { s: "read", id: v.id }));
+      } else if (k === "answers") {
+        if (v.cancel) { stop(); shot = null; return; }
+        if (v.id !== shot || done || !v.done) return;
+        stop(); put("replies", { s: "read", id: shot }); later(900, () => calc(v));
+      }
+    },
+  };
+};
+
+// demo = 見本 / onExit = アプリの中で開いたとき、とじる先
+function SubApp({ room, demo, onExit }) {
   const t = THEME;
+  const net = useMemo(() => (demo ? demoNet() : Net), [demo]);
+  React.useEffect(() => { if (!demo) return; CAM.demo = demoShot; return () => { CAM.demo = null; }; }, [demo]);
   const [uid, setUid] = useState(null);
   const [st, setSt] = useState(undefined);          // 対局のようす。undefined=まだ届いていない / null=部屋がない
   const [members, setMembers] = useState({});
-  const [me, setMe] = useState(() => loadSub(room)); // { room, seat, name }
+  const [me, setMe] = useState(() => (demo ? null : loadSub(room))); // { room, seat, name }
   const [reply, setReply] = useState(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -3198,17 +3248,17 @@ function SubApp({ room }) {
     setErr("");
     (async () => {
       try {
-        const u = await withTimeout(Net.ensureReady(), 20000);
+        const u = await withTimeout(net.ensureReady(), 20000);
         if (dead) return;
         const bad = (e) => { if (!dead) setErr(netErrText(e)); };
-        offs.push(Net.on(`rooms/${room}/state`, v => { if (!dead) setSt(v); }, bad));
-        offs.push(Net.on(`rooms/${room}/members`, v => { if (!dead) setMembers(v || {}); }, bad));
-        offs.push(Net.on(`rooms/${room}/replies/${u.uid}`, v => {
+        offs.push(net.on(`rooms/${room}/state`, v => { if (!dead) setSt(v); }, bad));
+        offs.push(net.on(`rooms/${room}/members`, v => { if (!dead) setMembers(v || {}); }, bad));
+        offs.push(net.on(`rooms/${room}/replies/${u.uid}`, v => {
           if (dead) return;
           setReply(v);
           if (v && askRef.current && askRef.current.id === v.id) askRef.current.hear(v);
         }, bad));
-        offs.push(Net.online(v => { if (!dead) setOnline(v); }));
+        offs.push(net.online(v => { if (!dead) setOnline(v); }));
         setUid(u.uid);
       } catch (e) { if (!dead) setErr(netErrText(e)); }
     })();
@@ -3223,9 +3273,9 @@ function SubApp({ room }) {
   const join = async (i) => {
     setBusy(true); setErr("");
     try {
-      await withTimeout(Net.set(`rooms/${room}/members/${uid}`, { seat: i, name: names[i], at: { ".sv": "timestamp" } }), 15000);
+      await withTimeout(net.set(`rooms/${room}/members/${uid}`, { seat: i, name: names[i], at: { ".sv": "timestamp" } }), 15000);
       const v = { room, seat: i, name: names[i] };
-      setMe(v); try { localStorage.setItem("mj_sub", JSON.stringify(v)); } catch {}
+      setMe(v); if (!demo) { try { localStorage.setItem("mj_sub", JSON.stringify(v)); } catch {} }
     } catch (e) { setErr(netErrText(e)); }
     setBusy(false);
   };
@@ -3243,23 +3293,23 @@ function SubApp({ room }) {
   }, [shotId, !!live]);
   const clearShot = () => {
     if (!uid || !shotRef.current) return;
-    Net.remove(`rooms/${room}/shots/${uid}`).catch(() => {});
+    net.remove(`rooms/${room}/shots/${uid}`).catch(() => {});
   };
   const send = async (file) => {
     const id = randChars(8, false), img = await packShot(file), path = `rooms/${room}/shots/${uid}`;
     shotRef.current = id; setShotId(id);
-    if (ansRef.current) Net.set(`rooms/${room}/answers/${uid}`, { ...ansRef.current, id }).catch(() => {});
-    try { if (Net.removeOnGone) await Net.removeOnGone(path); } catch {}
-    await withTimeout(Net.set(path, { id, img, at: { ".sv": "timestamp" } }), 40000);
+    if (ansRef.current) net.set(`rooms/${room}/answers/${uid}`, { ...ansRef.current, id }).catch(() => {});
+    try { if (net.removeOnGone) await net.removeOnGone(path); } catch {}
+    await withTimeout(net.set(path, { id, img, at: { ".sv": "timestamp" } }), 40000);
   };
   const answer = (a) => {
     ansRef.current = a;
-    if (shotRef.current) Net.set(`rooms/${room}/answers/${uid}`, { ...a, id: shotRef.current }).catch(() => {});
+    if (shotRef.current) net.set(`rooms/${room}/answers/${uid}`, { ...a, id: shotRef.current }).catch(() => {});
   };
   const close = () => {
     if (shotRef.current && !(live && live.s === "done")) {
       clearShot();
-      Net.set(`rooms/${room}/answers/${uid}`, { id: shotRef.current, cancel: true }).catch(() => {});
+      net.set(`rooms/${room}/answers/${uid}`, { id: shotRef.current, cancel: true }).catch(() => {});
     }
     shotRef.current = null; ansRef.current = null; setShotId(null); setShoot(null);
   };
@@ -3268,7 +3318,7 @@ function SubApp({ room }) {
     const id = "W-" + randChars(8, false), path = `rooms/${room}/shots/${uid}`;
     let timer = null;
     const end = (f, v) => { clearTimeout(timer); if (askRef.current && askRef.current.id === id) askRef.current = null; signal.removeEventListener("abort", stop); f(v); };
-    const giveUp = () => { Net.remove(path).catch(() => {}); Net.set(`rooms/${room}/answers/${uid}`, { id, cancel: true }).catch(() => {}); };
+    const giveUp = () => { net.remove(path).catch(() => {}); net.set(`rooms/${room}/answers/${uid}`, { id, cancel: true }).catch(() => {}); };
     const stop = () => { giveUp(); end(ng, { code: "cancelled" }); };
     signal.addEventListener("abort", stop);
     askRef.current = { id, hear: (v) => {
@@ -3280,20 +3330,20 @@ function SubApp({ room }) {
     (async () => {
       const img = await packShot(file);
       if (signal.aborted) return;
-      try { if (Net.removeOnGone) await Net.removeOnGone(path); } catch {}
-      await Net.set(path, { id, img, at: { ".sv": "timestamp" } });
+      try { if (net.removeOnGone) await net.removeOnGone(path); } catch {}
+      await net.set(path, { id, img, at: { ".sv": "timestamp" } });
     })().catch(e => { if (askRef.current && askRef.current.id === id) end(ng, e && e.code && CLAUDE_ERROR[e.code] ? e : { code: "offline" }); });
   });
-  const waitSeen = () => { try { return localStorage.getItem("mj_sub_wait") === "1"; } catch { return false; } };
-  const openWait = (file) => { try { localStorage.setItem("mj_sub_wait", "1"); } catch {} setWait({ file: file || null, st, seat }); };
+  const waitSeen = () => { if (demo) return true; try { return localStorage.getItem("mj_sub_wait") === "1"; } catch { return false; } };
+  const openWait = (file) => { if (!demo) { try { localStorage.setItem("mj_sub_wait", "1"); } catch {} } setWait({ file: file || null, st, seat }); };
   // 戻る操作（Android）では、開いている画面だけを閉じる
   const closeRef = React.useRef(() => {});
   closeRef.current = () => { if (CAM.close) CAM.close(); else if (wait) setWait(null); else if (shoot) close(); };
   const camOpen = useCamOpen(), sheet = !!wait || !!shoot || camOpen;
-  React.useEffect(() => { if (sheet) { try { if (!history.state || history.state.mj !== "sheet") history.pushState({ mj: "sheet" }, ""); } catch {} } else { try { if (history.state && history.state.mj === "sheet") history.back(); } catch {} } }, [sheet]);
-  React.useEffect(() => { const f = () => closeRef.current(); window.addEventListener("popstate", f); return () => window.removeEventListener("popstate", f); }, []);
-  const shotSeen = () => { try { return localStorage.getItem("mj_sub_shot") === "1"; } catch { return false; } };
-  const openShoot = (file) => { try { localStorage.setItem("mj_sub_shot", "1"); } catch {} setShoot({ file: file || null }); };
+  React.useEffect(() => { if (onExit) return; if (sheet) { try { if (!history.state || history.state.mj !== "sheet") history.pushState({ mj: "sheet" }, ""); } catch {} } else { try { if (history.state && history.state.mj === "sheet") history.back(); } catch {} } }, [sheet]);
+  React.useEffect(() => { if (onExit) return; const f = () => closeRef.current(); window.addEventListener("popstate", f); return () => window.removeEventListener("popstate", f); }, []);
+  const shotSeen = () => { if (demo) return true; try { return localStorage.getItem("mj_sub_shot") === "1"; } catch { return false; } };
+  const openShoot = (file) => { if (!demo) { try { localStorage.setItem("mj_sub_shot", "1"); } catch {} } setShoot({ file: file || null }); };
 
   const box = { background: t.card, border: `1px solid ${t.bd}`, borderRadius: 14, padding: 16, marginBottom: 12 };
   const main = { display: "flex", alignItems: "center", justifyContent: "center", width: "100%", minHeight: 92, borderRadius: 16, border: "none", background: t.gd, color: "#1a1a1a", fontSize: "clamp(16px, 5.4vw, 21px)", whiteSpace: "nowrap", fontWeight: 900, cursor: "pointer", fontFamily: "inherit" };
@@ -3313,6 +3363,12 @@ function SubApp({ room }) {
   return (
     <div data-sub style={{ minHeight: "100vh", background: t.bg, color: t.tx, fontFamily: "'Noto Sans JP','Hiragino Kaku Gothic ProN',system-ui,sans-serif", padding: "calc(14px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom))" }}>
       <div style={{ maxWidth: window.innerWidth > window.innerHeight && window.innerWidth >= 560 && (hasScore || (idle && last)) ? 860 : 440, margin: "0 auto" }}>
+        {demo && (
+          <div data-demo style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, minHeight: 46, padding: "5px 6px 5px 12px", marginBottom: 10, borderRadius: 12, background: t.acS, border: `1px solid ${t.ac}66` }}>
+            <span style={{ minWidth: 0, fontSize: 12, fontWeight: 700, lineHeight: 1.5 }}>{phrase("見本の画面です。|写真は撮らず、|例の牌が出ます")}</span>
+            <button onClick={onExit || (() => { location.href = APP_URL(); })} style={{ flexShrink: 0, minHeight: 36, padding: "6px 12px", borderRadius: 9, border: `1px solid ${t.bd}`, background: t.sf, color: t.tx, fontSize: 13, fontWeight: 700, whiteSpace: "nowrap", cursor: "pointer", fontFamily: "inherit" }}>{onExit ? "とじる" : "アプリを開く"}</button>
+          </div>
+        )}
         {!(!err && hasScore && seat >= 0) && <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 14 }}>
           <span style={{ fontSize: 17, fontWeight: 900 }}>卓上ポンづけ</span>
           <span role="status" style={{ flexShrink: 0, whiteSpace: "nowrap", fontSize: 13, fontWeight: 700, color: err ? t.rd : seat >= 0 && members[uid] ? t.gn : t.dm }}>{err ? "つながっていません" : seat >= 0 && members[uid] ? "● 接続中" : ""}</span>
@@ -3349,14 +3405,14 @@ function SubApp({ room }) {
               <span data-round style={{ fontSize: small ? 17 : 21, fontWeight: 900, whiteSpace: "nowrap" }}>{st.label}</span>
               {st.sticks > 0 && <span data-sticks style={{ fontSize: 13, fontWeight: 700, color: t.ac, whiteSpace: "nowrap" }}>リーチ棒{st.sticks}本</span>}
             </div>
-            <button aria-label="人を変える" onClick={() => { setMe(null); try { localStorage.removeItem("mj_sub"); } catch {} Net.remove(`rooms/${room}/members/${uid}`).catch(() => {}); }} style={{ display: "flex", alignItems: "center", gap: 6, maxWidth: "52%", minHeight: 40, padding: "8px 10px", borderRadius: 10, border: `1px solid ${t.bd}`, background: t.card, color: t.tx, fontSize: 13, fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>
+            <button aria-label="人を変える" onClick={() => { setMe(null); try { localStorage.removeItem("mj_sub"); } catch {} net.remove(`rooms/${room}/members/${uid}`).catch(() => {}); }} style={{ display: "flex", alignItems: "center", gap: 6, maxWidth: "52%", minHeight: 40, padding: "8px 10px", borderRadius: 10, border: `1px solid ${t.bd}`, background: t.card, color: t.tx, fontSize: 13, fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>
               <span style={{ fontSize: 10, color: away ? t.rd : members[uid] ? t.gn : t.dm, flexShrink: 0 }}>●</span>
               <span data-me style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{names[seat]}</span>
               <span style={{ color: t.ac, flexShrink: 0 }}>{small ? "▼" : "変える"}</span>
             </button>
           </div>
           {away && <div role="status" data-away style={{ fontSize: 13, lineHeight: 1.6, padding: "8px 11px", borderRadius: 10, marginTop: 6, color: t.gd, background: t.gdS, border: `1px solid ${t.gd}55` }}>{phrase(online === false ? "このスマホの電波が届いていません。|戻ると、自動でつながり直します" : "メインのスマホと|つながっていません。|画面がついているか、|確かめてもらってください")}</div>}
-          <div style={{ padding: "10px 0 8px" }}><SubScores t={t} st={st} seat={seat} room={(away ? 64 : 0) + 238} /></div>
+          <div style={{ padding: "10px 0 8px" }}><SubScores t={t} st={st} seat={seat} room={(away ? 64 : 0) + (demo ? 60 : 0) + 238} /></div>
           <div data-last style={{ fontSize: 13, color: t.dm, lineHeight: 1.6, minHeight: 21, textAlign: "center" }}>{st.last ? phrase("前の局：|" + st.last) : ""}</div>
           <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
             {act("wait", "🀄", "リーチの待ち", st.key === false ? "待ち牌と点数" : "写真で待ちと点数", t.ac, openWait, waitSeen())}
@@ -3370,7 +3426,7 @@ function SubApp({ room }) {
               <div style={{ fontSize: 13, color: t.dm, lineHeight: 1.5 }}>{st.label}・{wind(seat)}{seat === st.dealer ? "（親）" : ""}</div>
               <div data-me style={{ fontSize: 20, fontWeight: 900, lineHeight: 1.4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{names[seat]}</div>
             </div>
-            <button onClick={() => { setMe(null); try { localStorage.removeItem("mj_sub"); } catch {} Net.remove(`rooms/${room}/members/${uid}`).catch(() => {}); }} style={{ flexShrink: 0, minHeight: 40, padding: "8px 12px", borderRadius: 10, border: `1px solid ${t.bd}`, background: t.sf, color: t.dm, fontSize: 13, fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>人を変える</button>
+            <button onClick={() => { setMe(null); try { localStorage.removeItem("mj_sub"); } catch {} net.remove(`rooms/${room}/members/${uid}`).catch(() => {}); }} style={{ flexShrink: 0, minHeight: 40, padding: "8px 12px", borderRadius: 10, border: `1px solid ${t.bd}`, background: t.sf, color: t.dm, fontSize: 13, fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>人を変える</button>
           </div>
           {shotSeen()
             ? <PhotoPick label="アガったので手牌を撮る" camera onFile={openShoot} style={main}>📷 アガった！ 手牌を撮る</PhotoPick>
@@ -3390,7 +3446,7 @@ function SubApp({ room }) {
       {wait && (
         <WaitInput t={t} renderTile={(l, s2, size) => <Tile label={l} sub={s2} size={size} />} rules={wait.st.rules || {}} who={wait.seat} start={wait.file}
           game={{ names: wait.st.names, pc: wait.st.names.length, dealer: wait.st.dealer || 0, round: 27 + Math.max(0, WINDS.indexOf(wait.st.wind)), honba: wait.st.honba || 0, unit: wait.st.unit || 300, sticks: wait.st.sticks || 0, riichi: Array.isArray(wait.st.riichi) ? wait.st.riichi.map(Boolean) : [], label: wait.st.label || "" }}
-          reader={photoRoute() === "key" ? undefined : wait.st.key === false ? null : readFar} onClose={() => setWait(null)} />
+          reader={!demo && photoRoute() === "key" ? undefined : wait.st.key === false ? null : readFar} onClose={() => setWait(null)} />
       )}
     </div>
   );
@@ -3399,6 +3455,8 @@ function SubApp({ room }) {
 // 入口。QRから開かれたとき（?sub=部屋）は、サブの画面だけを出す
 export default function MahjongScorer() {
   const [room] = useState(() => { try { return ROOM_FROM(location.search); } catch { return ""; } });
+  const [demo] = useState(() => { try { return /[?&]sub=demo(?![0-9A-Za-z])/i.test(location.search); } catch { return false; } });
+  if (demo) return <SubApp room="DEMO" demo />;
   return room && Net.enabled() ? <SubApp room={room} /> : <MahjongApp />;
 }
 
@@ -4482,6 +4540,7 @@ function MahjongApp() {
   const [roomBusy, setRoomBusy] = useState(false);
   const [roomErr, setRoomErr] = useState("");
   const [roomMsg, setRoomMsg] = useState("");           // URLを送る・コピーするのあとの一言
+  const [subDemo, setSubDemo] = useState(false);        // サブの画面の見本を開いているか
   const [roomKeyOpen, setRoomKeyOpen] = useState(false);   // つなぐ画面で、キーの設定を開いている
   const [roomQR, setRoomQR] = useState(null);
   const [roomMembers, setRoomMembers] = useState({});
@@ -19206,6 +19265,7 @@ input, select { padding: 10px 14px; }
     if (riichiShow) { setRiichiShow(null); return true; }
     if (CAM.close) { CAM.close(); return true; }
     if (photoUI) { setPhotoUI(null); return true; }
+    if (subDemo) { setSubDemo(false); return true; }
     if (roomOpen) { setRoomOpen(false); return true; }
     if (showRoundEdit) { setShowRoundEdit(false); setEditingRoundIdx(null); return true; }
     if (showRuleCheck) { setShowRuleCheck(false); setRuleEditMode(false); setRcSet(null); return true; }
@@ -19479,6 +19539,7 @@ input, select { padding: 10px 14px; }
               <button data-roomstop onClick={() => { if (window.confirm("みんなのスマホとの接続を終わりますか？")) stopRoom(); }} style={{ flex: 1, minHeight: 46, padding: "8px 6px", borderRadius: 11, border: `1px solid ${t.rd}66`, background: t.sf, color: t.rd, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>接続を終わる</button>
             </div>
           </>)}
+          {!q && <button data-subdemo onClick={() => setSubDemo(true)} style={{ display: "block", width: "100%", minHeight: 44, marginTop: 6, padding: "8px 10px", border: "none", background: "none", color: t.ac, fontSize: 14, fontWeight: 700, cursor: "pointer" }}>👀 サブの画面の見本を見る</button>}
         </div>
       </div>
     );
@@ -19667,6 +19728,7 @@ input, select { padding: 10px 14px; }
         {showInstall && InstallModal()}
         {photoUI && PhotoScreen()}
         {roomOpen && RoomPanel()}
+        {subDemo && <div data-subdemo-screen style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 170, overflowY: "auto", WebkitOverflowScrolling: "touch", background: t.bg }}><SubApp room="DEMO" demo onExit={() => setSubDemo(false)} /></div>}
       </div>
     </>
   );

@@ -3655,6 +3655,7 @@ function TableArea({
   }, children));
 }
 const CAM = {
+  demo: null,
   close: null,
   tilt: null,
   asking: false,
@@ -4665,6 +4666,24 @@ function PhotoPick({
   const [open, setOpen] = useState(false);
   const s = style || {},
     full = s.width === undefined && !/auto/.test(s.flex || "") && /^(flex|block)$/.test(s.display || "");
+  if (CAM.demo) return React.createElement("button", {
+    type: "button",
+    "aria-label": label,
+    onClick: () => CAM.demo(!!wait).then(onFile),
+    style: {
+      margin: 0,
+      border: "none",
+      background: "none",
+      color: "inherit",
+      font: "inherit",
+      boxSizing: "border-box",
+      cursor: "pointer",
+      ...(full ? {
+        width: "100%"
+      } : {}),
+      ...s
+    }
+  }, children || label);
   if (camera && camReady()) return React.createElement(React.Fragment, null, React.createElement("button", {
     type: "button",
     "aria-label": label,
@@ -7904,6 +7923,7 @@ function WaitInput({
     }
   }, "・", x))), React.createElement(PhotoPick, {
     label: "保存してある写真を使う",
+    wait: true,
     onFile: readPhoto,
     style: {
       display: "block",
@@ -8601,14 +8621,235 @@ const loadSub = room => {
     return null;
   }
 };
+const DEMO_HAND = {
+  wait: ["2m", "3m", "4m", "5p", "6p", "7p", "3s", "4s", "5s", "6s", "7s", "9m", "9m"],
+  win: "8s"
+};
+const demoShot = async wait => {
+  try {
+    const r = await fetch(`assets/demo/${wait ? "wait" : "win"}.jpg`);
+    if (r.ok) return await r.blob();
+  } catch {}
+  const c = document.createElement("canvas");
+  c.width = 1000;
+  c.height = 400;
+  const g = c.getContext("2d");
+  g.fillStyle = "#0d5537";
+  g.fillRect(0, 0, 1000, 400);
+  return new Promise(k => c.toBlob(k, "image/jpeg"));
+};
+const demoNet = () => {
+  const names = ["あおい", "けんた", "ゆき", "だいち"],
+    rules = {
+      kiriage: true,
+      kuitan: true,
+      kazoeYakuman: true,
+      doubleYakuman: false
+    };
+  const D = {
+    members: {},
+    replies: null,
+    state: {
+      names,
+      rules,
+      dealer: 1,
+      riichi: [true, false, false, false],
+      label: "東2局",
+      self: "",
+      scores: [24000, 33000, 17000, 25000],
+      sticks: 1,
+      honba: 0,
+      unit: 300,
+      wind: "東",
+      key: true,
+      win: true,
+      last: "けんた ロン ← ゆき 8,000点",
+      delta: [0, 8000, -8000, 0]
+    }
+  };
+  const subs = {
+    state: [],
+    members: [],
+    replies: []
+  };
+  let hs = [],
+    shot = null,
+    seat = 0,
+    done = false;
+  const put = (k, v) => {
+    D[k] = v;
+    subs[k].forEach(f => f(v));
+  };
+  const later = (ms, f) => hs.push(setTimeout(f, ms)),
+    stop = () => {
+      hs.forEach(clearTimeout);
+      hs = [];
+    };
+  const calc = a => {
+    const st = D.state,
+      tsumo = a.how === "tsumo",
+      parent = seat === st.dealer,
+      id = shot;
+    if (a.naki) {
+      put("replies", {
+        s: "bad",
+        id,
+        text: "見本の牌は、鳴いていない手です。答えを「鳴いていない」に直してください"
+      });
+      return;
+    }
+    const ids = [...DEMO_HAND.wait, DEMO_HAND.win].map(x => tileFromCode(x).id),
+      rch = !!st.riichi[seat] || a.riichi === true;
+    const r = MJ.evaluate({
+      closed: ids,
+      melds: [],
+      win: ids[13],
+      tsumo,
+      riichi: rch && !a.dbl,
+      dbl: rch && !!a.dbl,
+      ippatsu: rch && !!a.ippatsu,
+      rinshan: false,
+      chankan: a.spec === "chankan" && !tsumo,
+      haitei: a.spec === "haitei",
+      tenho: false,
+      chiho: false,
+      round: 27,
+      seat: 27 + (seat - st.dealer + 4) % 4,
+      dora: a.dora || 0,
+      ura: 0,
+      aka: 0
+    }, {
+      kuitan: true,
+      renpuFu: 2,
+      kiriage: true,
+      kazoe: true,
+      multiYakuman: false,
+      doubleYakuman: false
+    });
+    if (!r.ok) {
+      put("replies", {
+        s: "bad",
+        id,
+        text: "役がありません。答えを直してください"
+      });
+      return;
+    }
+    const han = Math.min(13, r.best.han),
+      fu = han >= 5 ? 30 : r.best.fu,
+      pay = payLine(4, true)(han, fu, parent, tsumo),
+      text = `${han >= 13 ? "数え役満" : han >= 5 ? `${han}翻` : `${han}翻${fu}符`} ${pay}`;
+    put("replies", {
+      s: "ready",
+      id,
+      text
+    });
+    later(5000, () => {
+      const c = calcScore(fu, han, parent, tsumo, true, 4),
+        d = names.map((_, i) => i === seat ? 0 : tsumo ? -(parent ? c.each : i === st.dealer ? c.fromParent : c.fromChild) : i === a.how ? -c.total : 0);
+      d[seat] = -d.reduce((x, y) => x + y, 0);
+      done = true;
+      put("replies", {
+        s: "done",
+        id,
+        text
+      });
+      put("state", {
+        ...st,
+        scores: st.scores.map((v, i) => v + d[i] + (i === seat ? st.sticks * 1000 : 0)),
+        delta: d,
+        sticks: 0,
+        riichi: names.map(() => false),
+        dealer: parent ? st.dealer : (st.dealer + 1) % 4,
+        honba: parent ? 1 : 0,
+        label: parent ? "東2局 1本場" : "東3局",
+        last: `${names[seat]} ${tsumo ? "ツモ" : `ロン ← ${names[a.how]}`} ${pay}`
+      });
+    });
+  };
+  return {
+    ensureReady: async () => ({
+      uid: "demo"
+    }),
+    online: cb => {
+      cb(true);
+      return () => {};
+    },
+    on: (path, cb) => {
+      const k = path.split("/")[2];
+      if (!subs[k]) return () => {};
+      subs[k].push(cb);
+      cb(D[k]);
+      return () => {
+        subs[k] = subs[k].filter(f => f !== cb);
+      };
+    },
+    remove: async path => {
+      if (path.split("/")[2] === "members") put("members", {});
+    },
+    set: async (path, v) => {
+      const k = path.split("/")[2];
+      if (k === "members") {
+        seat = v.seat;
+        put("members", {
+          demo: v
+        });
+      } else if (k === "shots") {
+        stop();
+        shot = v.id;
+        done = false;
+        put("replies", {
+          s: "reading",
+          id: v.id
+        });
+        later(1500, () => put("replies", String(v.id).startsWith("W-") ? {
+          s: "tiles",
+          id: v.id,
+          d: JSON.stringify({
+            concealed: DEMO_HAND.wait,
+            melds: [],
+            win: null,
+            unsure: [],
+            note: ""
+          })
+        } : {
+          s: "read",
+          id: v.id
+        }));
+      } else if (k === "answers") {
+        if (v.cancel) {
+          stop();
+          shot = null;
+          return;
+        }
+        if (v.id !== shot || done || !v.done) return;
+        stop();
+        put("replies", {
+          s: "read",
+          id: shot
+        });
+        later(900, () => calc(v));
+      }
+    }
+  };
+};
 function SubApp({
-  room
+  room,
+  demo,
+  onExit
 }) {
   const t = THEME;
+  const net = useMemo(() => demo ? demoNet() : Net, [demo]);
+  React.useEffect(() => {
+    if (!demo) return;
+    CAM.demo = demoShot;
+    return () => {
+      CAM.demo = null;
+    };
+  }, [demo]);
   const [uid, setUid] = useState(null);
   const [st, setSt] = useState(undefined);
   const [members, setMembers] = useState({});
-  const [me, setMe] = useState(() => loadSub(room));
+  const [me, setMe] = useState(() => demo ? null : loadSub(room));
   const [reply, setReply] = useState(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -8637,23 +8878,23 @@ function SubApp({
     setErr("");
     (async () => {
       try {
-        const u = await withTimeout(Net.ensureReady(), 20000);
+        const u = await withTimeout(net.ensureReady(), 20000);
         if (dead) return;
         const bad = e => {
           if (!dead) setErr(netErrText(e));
         };
-        offs.push(Net.on(`rooms/${room}/state`, v => {
+        offs.push(net.on(`rooms/${room}/state`, v => {
           if (!dead) setSt(v);
         }, bad));
-        offs.push(Net.on(`rooms/${room}/members`, v => {
+        offs.push(net.on(`rooms/${room}/members`, v => {
           if (!dead) setMembers(v || {});
         }, bad));
-        offs.push(Net.on(`rooms/${room}/replies/${u.uid}`, v => {
+        offs.push(net.on(`rooms/${room}/replies/${u.uid}`, v => {
           if (dead) return;
           setReply(v);
           if (v && askRef.current && askRef.current.id === v.id) askRef.current.hear(v);
         }, bad));
-        offs.push(Net.online(v => {
+        offs.push(net.online(v => {
           if (!dead) setOnline(v);
         }));
         setUid(u.uid);
@@ -8675,7 +8916,7 @@ function SubApp({
     setBusy(true);
     setErr("");
     try {
-      await withTimeout(Net.set(`rooms/${room}/members/${uid}`, {
+      await withTimeout(net.set(`rooms/${room}/members/${uid}`, {
         seat: i,
         name: names[i],
         at: {
@@ -8688,9 +8929,11 @@ function SubApp({
         name: names[i]
       };
       setMe(v);
-      try {
-        localStorage.setItem("mj_sub", JSON.stringify(v));
-      } catch {}
+      if (!demo) {
+        try {
+          localStorage.setItem("mj_sub", JSON.stringify(v));
+        } catch {}
+      }
     } catch (e) {
       setErr(netErrText(e));
     }
@@ -8722,7 +8965,7 @@ function SubApp({
   }, [shotId, !!live]);
   const clearShot = () => {
     if (!uid || !shotRef.current) return;
-    Net.remove(`rooms/${room}/shots/${uid}`).catch(() => {});
+    net.remove(`rooms/${room}/shots/${uid}`).catch(() => {});
   };
   const send = async file => {
     const id = randChars(8, false),
@@ -8730,14 +8973,14 @@ function SubApp({
       path = `rooms/${room}/shots/${uid}`;
     shotRef.current = id;
     setShotId(id);
-    if (ansRef.current) Net.set(`rooms/${room}/answers/${uid}`, {
+    if (ansRef.current) net.set(`rooms/${room}/answers/${uid}`, {
       ...ansRef.current,
       id
     }).catch(() => {});
     try {
-      if (Net.removeOnGone) await Net.removeOnGone(path);
+      if (net.removeOnGone) await net.removeOnGone(path);
     } catch {}
-    await withTimeout(Net.set(path, {
+    await withTimeout(net.set(path, {
       id,
       img,
       at: {
@@ -8747,7 +8990,7 @@ function SubApp({
   };
   const answer = a => {
     ansRef.current = a;
-    if (shotRef.current) Net.set(`rooms/${room}/answers/${uid}`, {
+    if (shotRef.current) net.set(`rooms/${room}/answers/${uid}`, {
       ...a,
       id: shotRef.current
     }).catch(() => {});
@@ -8755,7 +8998,7 @@ function SubApp({
   const close = () => {
     if (shotRef.current && !(live && live.s === "done")) {
       clearShot();
-      Net.set(`rooms/${room}/answers/${uid}`, {
+      net.set(`rooms/${room}/answers/${uid}`, {
         id: shotRef.current,
         cancel: true
       }).catch(() => {});
@@ -8776,8 +9019,8 @@ function SubApp({
       f(v);
     };
     const giveUp = () => {
-      Net.remove(path).catch(() => {});
-      Net.set(`rooms/${room}/answers/${uid}`, {
+      net.remove(path).catch(() => {});
+      net.set(`rooms/${room}/answers/${uid}`, {
         id,
         cancel: true
       }).catch(() => {});
@@ -8821,9 +9064,9 @@ function SubApp({
       const img = await packShot(file);
       if (signal.aborted) return;
       try {
-        if (Net.removeOnGone) await Net.removeOnGone(path);
+        if (net.removeOnGone) await net.removeOnGone(path);
       } catch {}
-      await Net.set(path, {
+      await net.set(path, {
         id,
         img,
         at: {
@@ -8837,6 +9080,7 @@ function SubApp({
     });
   });
   const waitSeen = () => {
+    if (demo) return true;
     try {
       return localStorage.getItem("mj_sub_wait") === "1";
     } catch {
@@ -8844,9 +9088,11 @@ function SubApp({
     }
   };
   const openWait = file => {
-    try {
-      localStorage.setItem("mj_sub_wait", "1");
-    } catch {}
+    if (!demo) {
+      try {
+        localStorage.setItem("mj_sub_wait", "1");
+      } catch {}
+    }
     setWait({
       file: file || null,
       st,
@@ -8860,6 +9106,7 @@ function SubApp({
   const camOpen = useCamOpen(),
     sheet = !!wait || !!shoot || camOpen;
   React.useEffect(() => {
+    if (onExit) return;
     if (sheet) {
       try {
         if (!history.state || history.state.mj !== "sheet") history.pushState({
@@ -8873,11 +9120,13 @@ function SubApp({
     }
   }, [sheet]);
   React.useEffect(() => {
+    if (onExit) return;
     const f = () => closeRef.current();
     window.addEventListener("popstate", f);
     return () => window.removeEventListener("popstate", f);
   }, []);
   const shotSeen = () => {
+    if (demo) return true;
     try {
       return localStorage.getItem("mj_sub_shot") === "1";
     } catch {
@@ -8885,9 +9134,11 @@ function SubApp({
     }
   };
   const openShoot = file => {
-    try {
-      localStorage.setItem("mj_sub_shot", "1");
-    } catch {}
+    if (!demo) {
+      try {
+        localStorage.setItem("mj_sub_shot", "1");
+      } catch {}
+    }
     setShoot({
       file: file || null
     });
@@ -9010,7 +9261,46 @@ function SubApp({
       maxWidth: window.innerWidth > window.innerHeight && window.innerWidth >= 560 && (hasScore || idle && last) ? 860 : 440,
       margin: "0 auto"
     }
-  }, !(!err && hasScore && seat >= 0) && React.createElement("div", {
+  }, demo && React.createElement("div", {
+    "data-demo": true,
+    style: {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 10,
+      minHeight: 46,
+      padding: "5px 6px 5px 12px",
+      marginBottom: 10,
+      borderRadius: 12,
+      background: t.acS,
+      border: `1px solid ${t.ac}66`
+    }
+  }, React.createElement("span", {
+    style: {
+      minWidth: 0,
+      fontSize: 12,
+      fontWeight: 700,
+      lineHeight: 1.5
+    }
+  }, phrase("見本の画面です。|写真は撮らず、|例の牌が出ます")), React.createElement("button", {
+    onClick: onExit || (() => {
+      location.href = APP_URL();
+    }),
+    style: {
+      flexShrink: 0,
+      minHeight: 36,
+      padding: "6px 12px",
+      borderRadius: 9,
+      border: `1px solid ${t.bd}`,
+      background: t.sf,
+      color: t.tx,
+      fontSize: 13,
+      fontWeight: 700,
+      whiteSpace: "nowrap",
+      cursor: "pointer",
+      fontFamily: "inherit"
+    }
+  }, onExit ? "とじる" : "アプリを開く")), !(!err && hasScore && seat >= 0) && React.createElement("div", {
     style: {
       display: "flex",
       alignItems: "center",
@@ -9172,7 +9462,7 @@ function SubApp({
       try {
         localStorage.removeItem("mj_sub");
       } catch {}
-      Net.remove(`rooms/${room}/members/${uid}`).catch(() => {});
+      net.remove(`rooms/${room}/members/${uid}`).catch(() => {});
     },
     style: {
       display: "flex",
@@ -9230,7 +9520,7 @@ function SubApp({
     t: t,
     st: st,
     seat: seat,
-    room: (away ? 64 : 0) + 238
+    room: (away ? 64 : 0) + (demo ? 60 : 0) + 238
   })), React.createElement("div", {
     "data-last": true,
     style: {
@@ -9287,7 +9577,7 @@ function SubApp({
       try {
         localStorage.removeItem("mj_sub");
       } catch {}
-      Net.remove(`rooms/${room}/members/${uid}`).catch(() => {});
+      net.remove(`rooms/${room}/members/${uid}`).catch(() => {});
     },
     style: {
       flexShrink: 0,
@@ -9366,7 +9656,7 @@ function SubApp({
       riichi: Array.isArray(wait.st.riichi) ? wait.st.riichi.map(Boolean) : [],
       label: wait.st.label || ""
     },
-    reader: photoRoute() === "key" ? undefined : wait.st.key === false ? null : readFar,
+    reader: !demo && photoRoute() === "key" ? undefined : wait.st.key === false ? null : readFar,
     onClose: () => setWait(null)
   }));
 }
@@ -9377,6 +9667,17 @@ function MahjongScorer() {
     } catch {
       return "";
     }
+  });
+  const [demo] = useState(() => {
+    try {
+      return /[?&]sub=demo(?![0-9A-Za-z])/i.test(location.search);
+    } catch {
+      return false;
+    }
+  });
+  if (demo) return React.createElement(SubApp, {
+    room: "DEMO",
+    demo: true
   });
   return room && Net.enabled() ? React.createElement(SubApp, {
     room: room
@@ -10719,6 +11020,7 @@ function MahjongApp() {
   const [roomBusy, setRoomBusy] = useState(false);
   const [roomErr, setRoomErr] = useState("");
   const [roomMsg, setRoomMsg] = useState("");
+  const [subDemo, setSubDemo] = useState(false);
   const [roomKeyOpen, setRoomKeyOpen] = useState(false);
   const [roomQR, setRoomQR] = useState(null);
   const [roomMembers, setRoomMembers] = useState({});
@@ -39331,6 +39633,10 @@ input, select { padding: 10px 14px; }
       setPhotoUI(null);
       return true;
     }
+    if (subDemo) {
+      setSubDemo(false);
+      return true;
+    }
     if (roomOpen) {
       setRoomOpen(false);
       return true;
@@ -40171,7 +40477,23 @@ input, select { padding: 10px 14px; }
         fontWeight: 700,
         cursor: "pointer"
       }
-    }, "接続を終わる")))));
+    }, "接続を終わる"))), !q && React.createElement("button", {
+      "data-subdemo": true,
+      onClick: () => setSubDemo(true),
+      style: {
+        display: "block",
+        width: "100%",
+        minHeight: 44,
+        marginTop: 6,
+        padding: "8px 10px",
+        border: "none",
+        background: "none",
+        color: t.ac,
+        fontSize: 14,
+        fontWeight: 700,
+        cursor: "pointer"
+      }
+    }, "👀 サブの画面の見本を見る")));
   };
   const PhotoScreen = () => {
     const {
@@ -40465,7 +40787,24 @@ input, select { padding: 10px 14px; }
       fontSize: 13,
       fontWeight: 800
     }
-  }, "対局履歴を開く")), view === "title" && renderTitle(), view === "home" && renderHome(), view === "calc" && renderCalc(), view === "game" && renderGame(), view === "history" && renderHistory(), view === "quiz" && renderQuiz(), view === "termquiz" && renderTermQuiz(), view === "scorequiz" && renderScoreQuiz(), view === "league" && renderLeagueList(), view === "leagueform" && renderLeagueForm(), view === "leaguedetail" && renderLeagueDetail(), view === "leaguestart" && renderLeagueStart(), view === "dict" && renderDict(), view === "fucourse" && renderFuCourse(), view === "table" && renderTable(), view === "startguide" && renderStartGuide(), view === "names" && renderNames(), view === "addwho" && renderAddWho(), view === "friends" && renderFriends(), qrOpen && renderQrScan(), sendPick && renderSendModal(), showFuHelp && FuHelpModal(), showInstall && InstallModal(), photoUI && PhotoScreen(), roomOpen && RoomPanel()));
+  }, "対局履歴を開く")), view === "title" && renderTitle(), view === "home" && renderHome(), view === "calc" && renderCalc(), view === "game" && renderGame(), view === "history" && renderHistory(), view === "quiz" && renderQuiz(), view === "termquiz" && renderTermQuiz(), view === "scorequiz" && renderScoreQuiz(), view === "league" && renderLeagueList(), view === "leagueform" && renderLeagueForm(), view === "leaguedetail" && renderLeagueDetail(), view === "leaguestart" && renderLeagueStart(), view === "dict" && renderDict(), view === "fucourse" && renderFuCourse(), view === "table" && renderTable(), view === "startguide" && renderStartGuide(), view === "names" && renderNames(), view === "addwho" && renderAddWho(), view === "friends" && renderFriends(), qrOpen && renderQrScan(), sendPick && renderSendModal(), showFuHelp && FuHelpModal(), showInstall && InstallModal(), photoUI && PhotoScreen(), roomOpen && RoomPanel(), subDemo && React.createElement("div", {
+    "data-subdemo-screen": true,
+    style: {
+      position: "fixed",
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      zIndex: 170,
+      overflowY: "auto",
+      WebkitOverflowScrolling: "touch",
+      background: t.bg
+    }
+  }, React.createElement(SubApp, {
+    room: "DEMO",
+    demo: true,
+    onExit: () => setSubDemo(false)
+  }))));
 }
 
 // 画面のどこかで思わぬエラーが起きても、真っ白にせず立て直せるようにする
