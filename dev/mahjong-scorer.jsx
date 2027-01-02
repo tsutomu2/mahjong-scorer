@@ -15347,58 +15347,37 @@ input, select { padding: 10px 14px; }
               <div style={{ borderBottom: `1px solid ${t.bd}33`, padding: "2px 0 8px" }}>
                 {/* 卓の並びで表示（手前が起家。実際に座る位置と同じ配置） */}
                 {(() => {
-                  const seatBox = (i) => (
-                    <div style={{
-                      display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
-                      padding: "6px 6px", borderRadius: 9, minWidth: 0,
-                      background: i === 0 ? "rgba(234,179,8,0.2)" : "rgba(0,0,0,0.45)",
-                      border: `1px solid ${i === 0 ? t.gd : "rgba(255,255,255,0.25)"}`,
+                  // 卓は3Dで描いた絵（assets/tiles/table4・table3。ななめ上から見た形）。札は、その上に浮かせて置く
+                  const tw = Math.min(window.innerWidth - 56, window.innerWidth >= 700 ? 372 : 420), ts = Math.max(19, Math.min(27, tw * 0.073));
+                  const seatBox = (i, row) => (
+                    <div data-seatplate={i} style={{
+                      display: "flex", flexDirection: row ? "row" : "column", alignItems: "center", gap: row ? 7 : 3, minWidth: 0, boxSizing: "border-box",
+                      padding: row ? "4px 10px 4px 6px" : "5px 5px 3px", borderRadius: 10, border: `1px solid ${i === 0 ? t.gd : "#0a111b"}`, ...solid(i === 0 ? "gdP" : "base", { h: 3 }),
                     }}>
-                      <span style={{
-                        fontSize: 13, fontWeight: 900, lineHeight: 1,
-                        color: i === 0 ? "#1a1a1a" : "#fff",
-                        background: i === 0 ? t.gd : "rgba(0,0,0,0.5)",
-                        border: `1px solid ${i === 0 ? t.gd : "rgba(255,255,255,0.3)"}`,
-                        borderRadius: 5, padding: "2px 7px",
-                      }}>{WINDS[i]}</span>
-                      <span style={{
-                        fontSize: 12, fontWeight: 700, color: "#fff", maxWidth: "100%",
-                        overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-                      }}>{players[i]}</span>
+                      <span style={{ flexShrink: 0, height: ts * 1.44, overflow: "visible" }}><WindTile wind={WINDS[i]} open size={ts} /></span>
+                      <FitLine style={{ maxWidth: "100%", fontSize: 14, fontWeight: 800, lineHeight: 1.4, color: i === 0 ? t.gd : "#fff", textAlign: "center", textShadow: "0 1px 2px rgba(0,0,0,0.7)" }}>{players[i]}</FitLine>
                     </div>
                   );
+                  const at = (x, y, w, el) => <div key={x + "," + y} style={{ position: "absolute", left: `${x}%`, top: `${y}%`, transform: "translate(-50%, -50%)", maxWidth: `${w}%`, display: "flex" }}>{el}</div>;
                   return (
-                    <div style={{
-                      marginTop: 4, maxWidth: 345, marginLeft: "auto", marginRight: "auto",
-                      aspectRatio: "1 / 1", borderRadius: 14, position: "relative",
-                      backgroundImage: `url(${TABLE_IMG})`, backgroundSize: "100% 100%",
-                      backgroundColor: "#103526",
-                    }}>
-                      {/* 向かい（三人麻雀ではなし） */}
-                      {PC === 4 && (
-                        <div style={{ position: "absolute", top: "7%", left: "50%", transform: "translateX(-50%)", maxWidth: "40%" }}>{seatBox((2 + seatRot) % PC)}</div>
-                      )}
-                      {/* 左 */}
-                      <div style={{ position: "absolute", left: "7%", top: PC === 3 ? "34%" : "50%", transform: "translateY(-50%)", maxWidth: "34%" }}>{seatBox(((PC === 3 ? 2 : 3) + seatRot) % PC)}</div>
-                      {/* 右 */}
-                      <div style={{ position: "absolute", right: "7%", top: PC === 3 ? "34%" : "50%", transform: "translateY(-50%)", maxWidth: "34%" }}>{seatBox((1 + seatRot) % PC)}</div>
-                      {/* 手前 */}
-                      <div style={{ position: "absolute", bottom: "7%", left: "50%", transform: "translateX(-50%)", maxWidth: "40%" }}>{seatBox((0 + seatRot) % PC)}</div>
+                    <div data-table3d={PC} style={{ position: "relative", width: tw, aspectRatio: "980 / 758", margin: "8px auto 4px", left: "50%", transform: "translateX(-50%)" }}>
+                      <img src={`assets/tiles/table${PC === 3 ? 3 : 4}.webp`} alt="" draggable={false} onError={(e) => { if (!/table\.jpg/.test(e.currentTarget.src)) e.currentTarget.src = TABLE_IMG; }} style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
+                      {PC === 4 && at(50, 8.5, 50, seatBox((2 + seatRot) % PC, true))}
+                      {at(13.5, 45, 25, seatBox(((PC === 3 ? 2 : 3) + seatRot) % PC))}
+                      {at(86.5, 45, 25, seatBox((1 + seatRot) % PC))}
+                      {at(50, 78, 50, seatBox((0 + seatRot) % PC, true))}
                       {/* 表示の向きを回転 */}
                       <button onClick={() => setSeatRot(r => (r + PC - 1) % PC)} aria-label="表示を回転" style={{
-                        position: "absolute", top: "50%", left: "50%", transform: "translate(-50%,-50%)",
-                        width: 56, height: 56, borderRadius: 28, padding: 0,
-                        border: "1.5px solid rgba(255,255,255,0.4)", background: "rgba(0,0,0,0.55)",
-                        color: "#fff", cursor: "pointer",
-                        display: "flex", alignItems: "center", justifyContent: "center",
-                        boxShadow: "0 3px 12px rgba(0,0,0,0.45)",
-                      }}><RotateIcon size={34} /></button>
+                        position: "absolute", top: "42.5%", left: "50%", transform: "translate(-50%,-50%)",
+                        width: 54, height: 54, borderRadius: 27, padding: 0, border: "1px solid #0a111b", ...solid("key", { h: 4 }),
+                        color: "#fff", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
+                      }}><RotateIcon size={32} /></button>
                     </div>
                   );
                 })()}
-                <div style={{ fontSize: 10, color: t.dm, textAlign: "center", marginTop: 5, lineHeight: 1.7 }}>
-                  手前: <b style={{ color: seatRot === 0 ? t.gd : t.tx }}>{players[(0 + seatRot) % PC]}</b>
-                  {seatRot === 0 ? "（東・起家）" : ""} ・ 真ん中のボタンで表示の向きを回せます（対局画面にも反映）
+                <div style={{ fontSize: 11, color: t.dm, textAlign: "center", marginTop: 5, lineHeight: 1.7 }}>
+                  <span style={{ display: "inline-block" }}>手前: <b style={{ color: seatRot === 0 ? t.gd : t.tx }}>{players[(0 + seatRot) % PC]}</b>{seatRot === 0 ? "（東・起家）" : ""}</span><br />
+                  {phrase("真ん中のボタンで|向きを回せます|（対局の画面も同じ）")}
                 </div>
               </div>
               <div style={{ padding: "6px 0 0" }}>
