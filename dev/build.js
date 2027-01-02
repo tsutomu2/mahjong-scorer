@@ -12,7 +12,8 @@ const src = fs.readFileSync(path.join(repo, 'dev/mahjong-scorer.jsx'), 'utf8');
 
 // 元の deploy.sh と同じ加工: 先頭2行(import+空行)を落とし、export default を外す
 const body = src.split('\n').slice(2).join('\n')
-  .replace(/^export default function MahjongScorer/m, 'function MahjongScorer');
+  .replace(/^export default function MahjongScorer/m, 'function MahjongScorer')
+  .replace('"__APP_VER__"', JSON.stringify(require('crypto').createHash('sha256').update(src).digest('hex').slice(0, 6)));   // 設定のいちばん下に出す版
 
 let out;
 try {

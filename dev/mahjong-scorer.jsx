@@ -1190,27 +1190,73 @@ function WinShow({ rank, pts, name, how, yaku, turn, onSound, onDone }) {
 }
 
 // ── 起動画面の映像 ──
+// MP4（1本の映像だけ・H.264）から、コマの並びを取り出す。起動画面の映像にだけ使う、小さな読み取り
+const mp4Frames = (buf) => {
+  const d = new DataView(buf), u = new Uint8Array(buf), name = (o) => String.fromCharCode(u[o], u[o + 1], u[o + 2], u[o + 3]), u32 = (o) => d.getUint32(o);
+  const kids = ([a, b]) => { const m = {}; for (let o = a; o + 8 <= b;) { const n = u32(o); if (n < 8) break; if (!m[name(o + 4)]) m[name(o + 4)] = [o + 8, o + n]; o += n; } return m; };
+  const dig = (box, ...names) => names.reduce((b, n) => kids(b)[n], box), mdia = dig([0, buf.byteLength], "moov", "trak", "mdia"), T = kids(dig(mdia, "minf", "stbl"));
+  const mh = dig(mdia, "mdhd")[0], scale = u32(mh + (u[mh] ? 20 : 12)), e = T.stsd[0] + 8, cc = kids([e + 86, e + u32(e)]).avcC, runs = (b, f) => { const out = []; for (let i = 0, o = b[0] + 8; i < u32(b[0] + 4); i++, o += 8) for (let k = u32(o); k > 0; k--) out.push(f(o + 4)); return out; };
+  const n = u32(T.stsz[0] + 8), one = u32(T.stsz[0] + 4), size = Array.from({ length: n }, (_, i) => one || u32(T.stsz[0] + 12 + i * 4)), at = [];
+  const sc = Array.from({ length: u32(T.stsc[0] + 4) }, (_, i) => [u32(T.stsc[0] + 8 + i * 12), u32(T.stsc[0] + 12 + i * 12)]), chunks = u32(T.stco[0] + 4);
+  for (let c = 1, i = 0; c <= chunks; c++) { let o = u32(T.stco[0] + 4 + c * 4); const per = sc.filter(x => x[0] <= c).pop()[1]; for (let k = 0; k < per && i < n; k++) { at.push(o); o += size[i++]; } }
+  const dur = runs(T.stts, u32), off = T.ctts ? runs(T.ctts, (o) => d.getInt32(o)) : []; let dts = 0; const pts = dur.map((x, i) => { const v = dts + (off[i] || 0); dts += x; return v; }), p0 = Math.min(...pts);
+  const key = T.stss ? new Set(Array.from({ length: u32(T.stss[0] + 4) }, (_, i) => u32(T.stss[0] + 8 + i * 4) - 1)) : null, hex = (x) => x.toString(16).padStart(2, "0");
+  return { n, size, at, t: pts.map(v => (v - p0) / scale * 1e6), key: (i) => !key || key.has(i), end: dts / scale * 1000, w: d.getUint16(e + 32), h: d.getUint16(e + 34), codec: "avc1." + hex(u[cc[0] + 1]) + hex(u[cc[0] + 2]) + hex(u[cc[0] + 3]), desc: u.slice(cc[0], cc[1]) };
+};
+// 映像を <video> で流すのを断られたとき（省電力モードなど）の流し方。コマを1枚ずつほどいて canvas に描く。これには再生の許しが要らない。戻り値 = 止める
+const playFrames = (buf, cv, { onStart, onEnd, onFail }) => {
+  const F = mp4Frames(buf), g = cv.getContext("2d"), q = []; let i = 0, t0 = 0, raf = 0, dead = false, flushed = false, dec = null; cv.width = F.w; cv.height = F.h;
+  const stop = () => { if (dead) return; dead = true; cancelAnimationFrame(raf); q.splice(0).forEach(f => f.close()); try { dec.close(); } catch {} }, fail = (e) => { if (!dead) { stop(); onFail(e); } };
+  const feed = () => {
+    while (i < F.n && dec.decodeQueueSize < 5 && q.length < 6) { dec.decode(new EncodedVideoChunk({ type: F.key(i) ? "key" : "delta", timestamp: Math.round(F.t[i]), data: new Uint8Array(buf, F.at[i], F.size[i]) })); i++; }
+    if (i >= F.n && !flushed) { flushed = true; dec.flush().catch(fail); }
+  };
+  const draw = (now) => {
+    if (dead) return; raf = requestAnimationFrame(draw);
+    try {
+      if (!t0) { if (!q.length) { feed(); return; } t0 = now; onStart(); }
+      const ms = now - t0; let f = null; while (q.length && q[0].timestamp / 1000 <= ms + 4) { if (f) f.close(); f = q.shift(); }
+      if (f) { g.drawImage(f, 0, 0, F.w, F.h); f.close(); }
+      feed(); if (ms >= F.end) { stop(); onEnd(); }
+    } catch (e) { fail(e); }
+  };
+  dec = new VideoDecoder({ output: (f) => { if (dead) f.close(); else q.push(f); }, error: fail });
+  dec.configure({ codec: F.codec, description: F.desc, codedWidth: F.w, codedHeight: F.h }); raf = requestAnimationFrame(draw);
+  return stop;
+};
+// 前の起動でどうなったか: "film"=流れた / "calm"=動きを減らす設定 / "slow"=読み込みが間に合わない / そのほかは断られた理由。設定の画面に出す
+const introLast = (v) => { try { if (v) localStorage.setItem("mj_intro_last", v); else return localStorage.getItem("mj_intro_last") || ""; } catch {} return ""; };
 // 音なしで1回だけ流し、終わったら onEnd。まるごと読み込んでから流す（iPhoneは、圏外用に取ってある映像を、そのままのアドレスでは流せないことがある）。
-// 読み込みが遅いときは、待つのをやめるのも静止画に替えるのも、親（bootShow）が決める。流せないとき（省電力モードなど）は "still" を知らせる
+// 読み込みが遅いときは、待つのをやめるのも静止画に替えるのも、親（bootShow）が決める。どうしても流せないときは "still" を知らせる
 function IntroFilm({ play, off, onShow, onEnd }) {
-  const v = React.useRef(null), [on, setOn] = useState(false);
+  const v = React.useRef(null), c = React.useRef(null), halt = React.useRef(null), [on, setOn] = useState("");   // on = 見せているほう: "video" / "frames"
+  const shown = (how) => { setOn(how); introLast("film"); onShow("film"); }, fin = () => setTimeout(onEnd, 900);
   React.useEffect(() => {
-    const e = v.current; let dead = false, url = "";
-    const no = () => { if (!dead) onShow("still"); };
-    if (off || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) { no(); return; }
+    const e = v.current; let dead = false, url = "", late = 0;
+    const no = (why) => { if (!dead) { introLast(why); onShow("still"); } };
+    if (off) { onShow("still"); return; }
     e.muted = e.defaultMuted = true; e.setAttribute("muted", ""); e.setAttribute("playsinline", ""); e.setAttribute("webkit-playsinline", "");   // 音なし・画面の中で、と伝えないと、iPhoneは勝手に流させてくれない
-    const go = (src, next) => { e.src = src; const p = e.play(); if (p && p.catch) p.catch(x => { if (dead) return; if (next && x && x.name === "NotSupportedError") next(); else no(); }); };
-    fetch(INTRO_FILM).then(r => (r.ok ? r.blob() : Promise.reject(r.status))).then(b => {
-      if (dead) return;
+    fetch(INTRO_FILM).then(r => (r.ok ? r.blob() : Promise.reject(new Error("HTTP " + r.status)))).then(b => {
+      if (dead) return; let moved = false;
+      // 断られたら、コマを自分で描くほうへ。それもできない機種では静止画
+      const frames = (why) => {
+        if (dead || moved) return; moved = true; clearTimeout(late); try { e.pause(); e.removeAttribute("src"); e.load(); } catch {}
+        if (typeof VideoDecoder !== "function" || typeof EncodedVideoChunk !== "function") { no(why); return; }
+        b.arrayBuffer().then(buf => { if (!dead) halt.current = playFrames(buf, c.current, { onStart: () => shown("frames"), onEnd: fin, onFail: () => no(why) }); }).catch(() => no(why));
+      };
+      const go = (src, next) => { e.src = src; const p = e.play(); if (p && p.catch) p.catch(x => { const n = (x && x.name) || "error"; if (dead || moved) return; if (next && n === "NotSupportedError") next(); else frames(n); }); };
       url = URL.createObjectURL(/^video\//.test(b.type) ? b : new Blob([b], { type: "video/mp4" }));
       go(url, () => go(INTRO_FILM));   // blob: で流せない機種では、ふつうのアドレスでもう1度だけ試す
-    }).catch(no);
-    return () => { dead = true; try { e.pause(); e.removeAttribute("src"); e.load(); } catch {} if (url) URL.revokeObjectURL(url); };
+      late = setTimeout(() => { if (e.paused || e.currentTime === 0) frames("timeout"); }, 1500);   // 返事も無く動かないとき
+    }).catch(x => no(String((x && x.message) || x).slice(0, 40)));
+    return () => { dead = true; clearTimeout(late); if (halt.current) halt.current(); try { e.pause(); e.removeAttribute("src"); e.load(); } catch {} if (url) URL.revokeObjectURL(url); };
   }, []);
-  React.useEffect(() => { if (!play && v.current) { try { v.current.pause(); } catch {} } }, [play]);   // 途中で押されたら、そのコマで止めて消える
-  return <video ref={v} data-introfilm aria-hidden="true" tabIndex={-1} disablePictureInPicture disableRemotePlayback preload="auto"
-    onPlaying={() => { setOn(true); onShow("film"); }} onEnded={() => setTimeout(onEnd, 900)}
-    style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "50% 62%", opacity: on ? 1 : 0, transition: "opacity 0.25s linear" }} />;
+  React.useEffect(() => { if (!play) { if (halt.current) halt.current(); try { if (v.current) v.current.pause(); } catch {} } }, [play]);   // 途中で押されたら、そのコマで止めて消える
+  const look = (how) => ({ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "50% 62%", opacity: on === how ? 1 : 0, transition: "opacity 0.25s linear" });
+  return <>
+    <video ref={v} data-introfilm aria-hidden="true" tabIndex={-1} disablePictureInPicture disableRemotePlayback preload="auto" onPlaying={() => shown("video")} onEnded={fin} style={look("video")} />
+    <canvas ref={c} data-introframes={on === "frames" ? "on" : "off"} aria-hidden="true" style={look("frames")} />
+  </>;
 }
 
 // ── 起動画面の部品 ──
@@ -1263,7 +1309,9 @@ const INTRO_CSS = `
   100% { transform: scale(1); }
 }
 `;
-const introFilmOn = () => { try { return localStorage.getItem("mj_intro_film") !== "0"; } catch { return true; } };
+const APP_VER = "__APP_VER__";   // build.js が、このファイルの中身から決めて入れる
+const introCalm = () => { try { return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); } catch { return false; } };   // 端末の「視差効果を減らす」
+const introFilmOn = () => { let v = null; try { v = localStorage.getItem("mj_intro_film"); } catch {} return v === "1" ? true : v === "0" ? false : !introCalm(); };   // 設定で選んだら、そのとおり。選んでいなければ、端末の設定に合わせる
 // 題字（三元牌・麻雀スコアラー・卓上ポンづけ）。intro=演出つきで出す / low=背の低い画面
 const TitleLogo = ({ intro, low }) => (<>
   {/* 三元牌（白・発・中）。絵文字だと色が付くのが中だけで揃わないので、牌そのものを描く */}
@@ -1340,14 +1388,16 @@ const IntroScene = ({ play, wide, off, show, onShow, onEnd }) => (
     {show && <div style={{ ...FILL, background: wide ? "linear-gradient(to bottom, rgba(5,8,11,0.88) 0%, rgba(5,8,11,0.62) 34%, rgba(5,8,11,0.66) 100%)" : "linear-gradient(to bottom, rgba(5,8,11,0.55) 0%, rgba(5,8,11,0) 30%, rgba(5,8,11,0) 76%, rgba(5,8,11,0.62) 100%)" }} />}
   </div>
 );
-// いつ次へ進むか。映像は終わった知らせ（onEnd）で進む（12秒は、知らせが来ないときのため）。静止画は3秒。読み込みは3.2秒まで待つ
-const introTimer = (show, onShow, onEnd) => (show === "film" ? setTimeout(onEnd, 12000) : show === "still" ? setTimeout(onEnd, 3000) : setTimeout(() => onShow("still"), 3200));
+// いつ次へ進むか。映像は終わった知らせ（onEnd）で進む（12秒は、知らせが来ないときのため）。静止画は3秒。読み込みは5秒まで待つ（そのあいだも題字は出ていて、押せば進める）
+const introTimer = (show, onShow, onEnd) => (show === "film" ? setTimeout(onEnd, 12000) : show === "still" ? setTimeout(onEnd, 3000) : setTimeout(() => { introLast("slow"); onShow("still"); }, 5000));
 // QRからサブを開いたとき（見本のURLも）の起動画面。つなぐ作業は、このあいだに後ろで進んでいる。終わるか押されたら、ふわっと消えてサブの画面になる。
 // 同じ部屋では、タブを開いて最初の1回だけ（対局の途中で読み直しになったときに、待たせないため）
-function SubOpening({ room }) {
-  const [show, setShow] = useState(""), [step, setStep] = useState(() => { try { return sessionStorage.getItem("mj_sub_open") === room ? 2 : 0; } catch { return 0; } });   // 0=出している / 1=消えるところ / 2=おわり
+// 設定の「いま見る」では、room なし・onDone つきで出す
+function SubOpening({ room, onDone }) {
+  const [show, setShow] = useState(""), [step, setStep] = useState(() => { try { return room && sessionStorage.getItem("mj_sub_open") === room ? 2 : 0; } catch { return 0; } });   // 0=出している / 1=消えるところ / 2=おわり
   const [size] = useState(() => [window.innerWidth, window.innerHeight]), wide = size[0] > size[1] && size[0] >= 600, end = () => setStep(n => (n ? n : 1));
-  React.useEffect(() => { try { sessionStorage.setItem("mj_sub_open", room); } catch {} }, []);
+  React.useEffect(() => { if (room) try { sessionStorage.setItem("mj_sub_open", room); } catch {} }, []);
+  React.useEffect(() => { if (step === 2 && onDone) onDone(); }, [step]);
   React.useEffect(() => { if (step) return; const id = introTimer(show, setShow, end); return () => clearTimeout(id); }, [show, step]);
   React.useEffect(() => { if (step !== 1) return; const id = setTimeout(() => setStep(2), 650); return () => clearTimeout(id); }, [step]);
   if (step === 2) return null;
@@ -1355,7 +1405,7 @@ function SubOpening({ room }) {
     <div data-subopening onClick={end} style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 300, overflow: "hidden", cursor: "pointer", background: "#0c1117", color: "#e6edf5", fontFamily: FONT, opacity: step ? 0 : 1, transition: "opacity 0.6s ease-out", WebkitTapHighlightColor: "transparent", userSelect: "none", WebkitUserSelect: "none" }}>
       <style>{INTRO_CSS}</style>
       <div style={{ ...FILL, background: "radial-gradient(circle at 50% 44%, rgba(22,74,50,0.55) 0%, rgba(10,15,20,0) 62%)" }} />
-      <IntroScene play={!step} wide={wide} off={!introFilmOn()} show={show} onShow={setShow} onEnd={end} />
+      <IntroScene play={!step} wide={wide} off={!onDone && !introFilmOn()} show={show} onShow={setShow} onEnd={end} />
       <div style={{ position: "absolute", left: 0, right: 0, top: "calc(env(safe-area-inset-top, 0px) + 10%)", textAlign: "center", zIndex: 1, transform: "scale(1.06)" }}><TitleLogo intro low={size[1] < 740} /></div>
       <TapHint />
     </div>
@@ -4520,7 +4570,14 @@ function MahjongApp() {
   // 起動画面は「タップしてはじめる」のタップ待ち。映像が終わるか、静止画なら3秒たったら、自動でメニューへ進む。
   // bootShow = 起動画面に出すもの: ""=映像を読み込み中 / "film"=映像 / "still"=静止画（映像が間に合わない・流せない・動きを減らす設定・横向きのとき）
   const [booting, setBooting] = useState(true), [bootShow, setBootShow] = useState("");
-  const [introFilm, setIntroFilm] = useState(introFilmOn), saveIntroFilm = (v) => { setIntroFilm(v); try { if (v) localStorage.removeItem("mj_intro_film"); else localStorage.setItem("mj_intro_film", "0"); } catch {} };
+  const [introFilm, setIntroFilm] = useState(introFilmOn), saveIntroFilm = (v) => { setIntroFilm(v); try { localStorage.setItem("mj_intro_film", v ? "1" : "0"); } catch {} };
+  const [introSee, setIntroSee] = useState(false);   // 起動画面の演出を、起動のあとに出しているか（設定の「いま見る」・メニューへ戻ってきたとき）
+  // ホーム画面のアプリは、閉じても後ろに残っていて、アイコンを押しても起動画面から始まらない。メニューのまま30秒以上離れて戻ってきたら、起動したときと同じ演出を出す
+  const introBack = React.useRef(() => {}), awayAt = React.useRef(0);
+  React.useEffect(() => {
+    const f = () => { if (document.visibilityState === "hidden") awayAt.current = Date.now(); else if (awayAt.current && Date.now() - awayAt.current > 30000) { awayAt.current = 0; introBack.current(); } };
+    document.addEventListener("visibilitychange", f); return () => document.removeEventListener("visibilitychange", f);
+  }, []);
   React.useEffect(() => {
     if (!booting) return;
     const tm = introTimer(bootShow, setBootShow, () => setBooting(false));
@@ -9927,14 +9984,18 @@ input, select { padding: 10px 14px; }
     // https か localhost のときだけ。file:// では登録できない
     const ok = location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1";
     if (!ok) return;
-    let reloading = false;
+    let reloading = false, reg0 = null, seen = Date.now();
     // はじめて入ったときも「担当が付いた」合図が来るが、そのときは読み直さない
     // （名前を打っている途中で画面が読み直され、入力が消えてしまう）。
     // 読み直すのは、古い版から新しい版へ切り替えたときだけ
     const hadController = !!navigator.serviceWorker.controller;
     const onChange = () => { if (hadController && !reloading) { reloading = true; location.reload(); } };
     navigator.serviceWorker.addEventListener("controllerchange", onChange);
+    // ホーム画面のアプリは、閉じても後ろに残っていて、戻ってきただけでは読み直されない。戻ってきたときにも、新しい版を見に行く
+    const onBack = () => { if (document.visibilityState === "visible" && reg0 && Date.now() - seen > 60000) { seen = Date.now(); reg0.update().catch(() => {}); } };
+    document.addEventListener("visibilitychange", onBack);
     navigator.serviceWorker.register("sw.js").then((reg) => {
+      reg0 = reg;
       const watch = (w) => {
         if (!w) return;
         // すでに控えている版があるなら、それが「新しい版」
@@ -9947,7 +10008,7 @@ input, select { padding: 10px 14px; }
       watch(reg.installing);
       reg.addEventListener("updatefound", () => watch(reg.installing));
     }).catch(() => {});
-    return () => navigator.serviceWorker.removeEventListener("controllerchange", onChange);
+    return () => { navigator.serviceWorker.removeEventListener("controllerchange", onChange); document.removeEventListener("visibilitychange", onBack); };
   }, []);
 
   // 端末の空きが少ないときに、ブラウザが記録を勝手に消さないよう頼んでおく
@@ -10436,7 +10497,10 @@ input, select { padding: 10px 14px; }
     if (!wakeSupported) return;
     let cancelled = false;
 
-    const acquire = async () => {
+    // tapped = 画面を押したときに呼んだか。iPhoneは、押していないときの頼みを断るので、その断りは失敗に数えず、次に押したときに頼み直す
+    const onTap = () => { armed(false); acquire(true); };
+    const armed = (on) => ["pointerup", "click"].forEach(k => (on ? document.addEventListener(k, onTap, true) : document.removeEventListener(k, onTap, true)));
+    const acquire = async (tapped) => {
       if (!keepAwake || document.visibilityState !== "visible") return;
       if (wakeLockRef.current) return;
       try {
@@ -10450,8 +10514,9 @@ input, select { padding: 10px 14px; }
           setWakeState("idle");
         });
       } catch {
-        // 端末に断られたときだけ失敗として覚える
-        setWakeState("failed");
+        if (cancelled) return;
+        // 押したときにも断られたら、失敗として覚える（省電力モードなど）
+        if (tapped === true) setWakeState("failed"); else armed(true);
       }
     };
 
@@ -10466,7 +10531,7 @@ input, select { padding: 10px 14px; }
       if (document.visibilityState === "visible") acquire();
     };
 
-    wakeAcquireRef.current = acquire;
+    wakeAcquireRef.current = () => acquire(true);
     if (keepAwake) {
       acquire();
       document.addEventListener("visibilitychange", onVisible);
@@ -10475,7 +10540,7 @@ input, select { padding: 10px 14px; }
     }
 
     return () => {
-      cancelled = true;
+      cancelled = true; armed(false);
       wakeAcquireRef.current = null;
       document.removeEventListener("visibilitychange", onVisible);
       if (!keepAwake) return;
@@ -10920,6 +10985,11 @@ input, select { padding: 10px 14px; }
       <div data-introset style={{ marginTop: 14, paddingTop: 6, borderTop: `1px solid ${t.bd}55` }}>
         {toggleRow("起動画面で映像を流す", introFilm, () => saveIntroFilm(!introFilm))}
         <div style={{ fontSize: 12, color: t.dm, lineHeight: 1.7, marginTop: 4 }}>{phrase("約7秒の映像です|（音はありません）。|途中で押すと、|すぐメニューへ進みます。|オフにすると、|静止画になります")}</div>
+        {(() => {   // 前の起動でどうなったか。流れなかったときは、理由も出す（わけを調べる手がかり）
+          const w = introLast(), calm = introCalm(), m = !introFilm ? (calm ? "端末の「視差効果を減らす」が|オンなので、|静止画にしています。|上をオンにすると流れます" : "") : w === "film" ? "前に開いたときは、|流れました" : w === "slow" ? "前に開いたときは、|読み込みが間に合わず、|静止画にしました" : w ? `前に開いたときは、|流せませんでした|（${w}）` : "";
+          return m && <div data-introlast={w || "none"} style={{ fontSize: 12, color: introFilm && w === "film" ? t.gn : t.gd, lineHeight: 1.7, marginTop: 6 }}>{phrase(m)}</div>;
+        })()}
+        <button data-introsee onClick={() => setIntroSee(true)} style={{ width: "100%", minHeight: 44, marginTop: 8, borderRadius: 10, cursor: "pointer", border: `1px solid ${t.ac}`, background: t.acS, color: t.ac, fontFamily: "inherit", fontSize: 14, fontWeight: 800 }}>▶ いま見る</button>
       </div>
     </div>
     
@@ -12839,7 +12909,7 @@ input, select { padding: 10px 14px; }
             {setOpen === "screen" && screenPanelCard()}
 
             {/* このアプリについて（プライバシー・ライセンス・オンラインのデータの削除） */}
-            {secHdr("about", "ℹ️", "このアプリについて", "プライバシー・データの削除・ライセンス")}
+            {secHdr("about", "ℹ️", "このアプリについて", `版 ${APP_VER}・プライバシー・ライセンス`)}
             {setOpen === "about" && (
               <div style={{ ...card, padding: 16, marginTop: 4 }}>
                 <a href="privacy.html" target="_blank" rel="noopener" style={{
@@ -19987,6 +20057,7 @@ input, select { padding: 10px 14px; }
     // 開いている小さな画面を先に閉じる
     if (diceShow) { const e = document.querySelector("[data-diceshow]"); if (e) e.click(); return true; }
     if (riichiShow) { setRiichiShow(null); return true; }
+    if (introSee) { setIntroSee(false); return true; }
     if (winShow) { endWin(); return true; }
     if (CAM.close) { CAM.close(); return true; }
     if (photoUI) { setPhotoUI(null); return true; }
@@ -20353,8 +20424,10 @@ input, select { padding: 10px 14px; }
   }, [setupStep]);
 
   // メニュー以外にいるあいだは、履歴を1つ積んでおく（戻るボタンをアプリで受け止めるため）
+  const overlayOpen = qrOpen || !!sendPick || showInstall || !!photoUI || roomOpen || aiOpen || camOpen;
+  introBack.current = () => { if (view === "title" && !booting && introFilm && !isLandscape && !overlayOpen && (obDone || myName || presetNames.length > 0)) setIntroSee(true); };
   const needBackGuard = !(view === "title" || (view === "home" && homeCat === null))
-    || qrOpen || !!sendPick || showInstall || !!photoUI || roomOpen || aiOpen || camOpen;
+    || overlayOpen;
   const [backTick, setBackTick] = useState(0);
   React.useEffect(() => {
     if (!needBackGuard) return;
@@ -20378,6 +20451,7 @@ input, select { padding: 10px 14px; }
       {/* サイコロの演出は、いちばん手前に出す */}
       {riichiShow && <RiichiShow key={riichiShow.id} name={riichiShow.name} turn={riichiShow.turn} onDone={() => setRiichiShow(null)} />}
       {winShow && <WinShow key={winShow.id} {...winShow} onSound={(go, calm) => playWin(winShow.rank, winShow.name, go, calm)} onDone={endWin} />}
+      {introSee && <SubOpening onDone={() => setIntroSee(false)} />}
       {diceShow && <DiceShow key={diceShow.id} a={diceShow.a} b={diceShow.b} turn={diceShow.turn} onHits={(h, go) => playDiceSound(false, h, go)} onDone={() => { diceEndRef.current = Date.now(); setDiceShow(null); diceShow.done(); }} />}
       <div style={{
         minHeight: "100vh", background: t.bg, color: t.tx,
