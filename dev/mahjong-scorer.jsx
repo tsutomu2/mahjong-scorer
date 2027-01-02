@@ -814,6 +814,29 @@ const Tile = ({ label, sub, dim, size = 30 }) => (
 // ── 写真で点数計算 ──
 // 牌の読み取りは Claude に任せ、役・符・点数の計算はすべてこの中で行う（牌を手で並べても使える）
 // ══════════════════════════════════
+// 局の記録に残す役。写真・牌から出したときも、役を選んだときも、同じ短い名前で残す（["リーチ", "ピンフ", "ドラ2"]）。
+// 翻数だけを入れたとき・前の版の記録には無い
+const YAKU_SHORT = {
+  "立直": "リーチ", "ダブル立直": "ダブルリーチ", "門前清自摸和": "メンゼンツモ", "平和": "ピンフ", "断么九": "タンヤオ", "一盃口": "イーペーコー", "二盃口": "リャンペーコー",
+  "嶺上開花": "リンシャンカイホウ", "搶槓": "チャンカン", "海底摸月": "ハイテイ", "河底撈魚": "ホウテイ", "混全帯么九": "チャンタ", "純全帯么九": "ジュンチャン",
+  "七対子": "チートイツ", "対々和": "トイトイ", "混一色": "ホンイツ", "清一色": "チンイツ",
+};
+const shortYaku = (list, round, seat) => list.map(([n, h]) => {
+  const k = String(n).replace(/（.*$/, ""), w = (id) => "東南西北"[id - 27] || "";
+  return k === "場風牌" ? `場風 ${w(round)}` : k === "自風牌" ? `自風 ${w(seat)}` : /ドラ$/.test(k) ? k + h : YAKU_SHORT[k] || k;
+});
+// 記録から読むとき（ほかの人から届いた記録もあるので、形を確かめる）
+const roundYaku = (r) => (r && Array.isArray(r.yaku) ? r.yaku.filter(x => typeof x === "string" && x).slice(0, 20).map(x => x.slice(0, 20)) : []);
+// 局の記録の2行目: どうあがったか（ツモ／だれからのロン）と、役
+function HowWon({ t, r, names }) {
+  const y = roundYaku(r);
+  return (
+    <span data-howwon style={{ flex: "1 1 100%", minWidth: 0, display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: "0 8px", fontSize: 12, lineHeight: 1.6 }}>
+      <span style={{ color: t.dm, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{r.tsumo ? "ツモ" : `ロン ← ${names[r.loser] || ""}`}</span>
+      {y.length > 0 && <span data-ryaku style={{ color: t.tx, textAlign: "right" }}>{y.map((n, k) => <span key={k} style={{ display: "inline-block" }}>{n}{k < y.length - 1 ? "・" : ""}</span>)}</span>}
+    </span>
+  );
+}
 // 手牌 → 役・符・翻の判定（独立した麻雀点数ライブラリと12万手で照合ずみ）
 const MJ = (() => {
   "use strict";
@@ -2528,7 +2551,7 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
             {waits.map(id => <button key={id} data-wait={id} aria-label={`アガリ牌は${MJ.tileName(id)}`} onClick={() => addWin(id)} style={{ ...plainBtn, borderRadius: 6, outline: `2px solid ${t.gd}` }}>{renderTile(...TILE_PARTS(id), waits.length > 7 ? 30 : 38)}</button>)}
           </div>
         )}
-        <button disabled={!best || reading === 1} onClick={() => onConfirm({ text: `${hanFuText} ${payText(han, han >= 5 ? 30 : fu, parent, tsumo)}`, han, fu, menzen, riichi: rch > 0, winner: who, loser, tsumo, parent, seat, round, yaku: best.yakuman || best.yaku })} style={{
+        <button disabled={!best || reading === 1} onClick={() => onConfirm({ text: `${hanFuText} ${payText(han, han >= 5 ? 30 : fu, parent, tsumo)}`, han, fu, menzen, riichi: rch > 0, winner: who, loser, tsumo, parent, seat, round, yaku: best.yakuman || best.yaku, names: shortYaku(best.yakuman || [...best.yaku, ...(best.doraHan ? [["ドラ", best.doraHan]] : [])], round, seat) })} style={{
           width: "100%", minHeight: 52, borderRadius: 12, border: "none", background: t.acB, color: "#fff", fontSize: 16, fontWeight: 800,
           cursor: best ? "pointer" : "default", opacity: best && reading !== 1 ? 1 : 0.4,
         }}>{confirmLabel || "この内容で確定"}</button>
@@ -4156,6 +4179,7 @@ function MahjongApp() {
   const [gLoser, setGLoser] = useState(null);
   const [gHan, setGHan] = useState(null);
   const [gFu, setGFu] = useState(null);
+  const [gYaku, setGYaku] = useState(null);   // この手の役（["リーチ", "ドラ2"]）。翻数だけを入れたときは null
   const [showGW, setShowGW] = useState(false);
   // 最終確認画面の「訂正」から各入力画面へ入ったか。
   // true のあいだは「訂正をやめる」を出し、押したら確認画面へ戻す
@@ -4312,7 +4336,7 @@ function MahjongApp() {
     if (hasNaki && !isTsumo && total === 20) total = 30;
     return Math.ceil(total / 10) * 10;
   };
-  const resetGW = useCallback(() => { setGEditing(false); setGStep(0); setGWinner(null); setGTsumo(null); setGLoser(null); setGHan(null); setGFu(null); setGRiichi([false,false,false,false]); setFuGuide(null); setGKnownNaki(null); setShowGW(false); setCorrectingIdx(null); }, []);
+  const resetGW = useCallback(() => { setGEditing(false); setGStep(0); setGWinner(null); setGTsumo(null); setGLoser(null); setGHan(null); setGFu(null); setGYaku(null); setGRiichi([false,false,false,false]); setFuGuide(null); setGKnownNaki(null); setShowGW(false); setCorrectingIdx(null); }, []);
 
   // Score correction: which round index is being corrected
   const [correctingIdx, setCorrectingIdx] = useState(null);
@@ -4592,7 +4616,7 @@ function MahjongApp() {
         id: newRounds.length + 1, wind: roundWind, dealer: dealerIdx,
         honba: k === 0 ? honba : 0,          // 本場は頭の一人ぶんだけ記録（再計算の二重加算を防ぐ）
         winner: e.winner, loser, han: e.han, fu: e.fu,
-        score: e.result.total, tsumo: false, limitName: e.limitName,
+        score: e.result.total, tsumo: false, limitName: e.limitName, ...(e.yaku && e.yaku.length ? { yaku: e.yaku } : {}),
         riichi: k === 0 ? [0, 1, 2, 3].map(i => !!(gRiichi[i] || declaredRiichi[i])) : [false, false, false, false],
         pool: k === 0 ? pool : 0,
         multiRon: sorted.length, multiRonHead: k === 0,
@@ -4659,7 +4683,7 @@ function MahjongApp() {
         id: old.id, wind: old.wind, dealer: old.dealer, honba: old.honba,
         winner: gWinner, loser: gTsumo ? null : gLoser,
         han: gHan, fu: gHan >= 5 ? null : gFu, score: gResult.total,
-        tsumo: gTsumo, limitName: gLimit,
+        tsumo: gTsumo, limitName: gLimit, ...(gYaku && gYaku.length ? { yaku: gYaku } : {}),
         // ウィザードで入れたリーチ棒。卓上で宣言済みの人もリーチ扱い
         riichi: [0, 1, 2, 3].map(i => !!(gRiichi[i] || declaredRiichi[i])),
       };
@@ -4678,7 +4702,7 @@ function MahjongApp() {
 
     // ── ダブロン／トリプルロン: 一人ぶん入力し終えたので次へ ──
     if (multiRon && multiRon.queue.length > 0) {
-      const entry = { winner: gWinner, han: gHan, fu: gHan >= 5 ? null : gFu, result: gResult, limitName: gLimit };
+      const entry = { winner: gWinner, han: gHan, fu: gHan >= 5 ? null : gFu, result: gResult, limitName: gLimit, yaku: gYaku };
       const done = [...multiRon.done, entry];
       const queue = multiRon.queue.slice(1);
       if (queue.length > 0) {
@@ -4686,7 +4710,7 @@ function MahjongApp() {
         setGWinner(queue[0]);
         setGTsumo(false);
         setGLoser(multiRon.loser);
-        setGHan(null); setGFu(null); setFuGuide(null); setGKnownNaki(null);
+        setGHan(null); setGFu(null); setGYaku(null); setFuGuide(null); setGKnownNaki(null);
         setGStep(5); setShowGW(true);
         return;
       }
@@ -4719,13 +4743,13 @@ function MahjongApp() {
     setTmCorrectBackup(null);
     // この局でリーチした人（ウィザードでの入力＋卓上で宣言済みの人）
     const roundRiichi = [0, 1, 2, 3].map(i => !!(gRiichi[i] || declaredRiichi[i]));
-    const newRounds = [...rounds, { id: rounds.length + 1, wind: roundWind, dealer: dealerIdx, honba, winner: gWinner, loser: gLoser, han: gHan, fu: gHan >= 5 ? null : gFu, score: gResult.total, tsumo: gTsumo, limitName: gLimit, riichi: roundRiichi, pool: totalRiichiPool }];
+    const newRounds = [...rounds, { id: rounds.length + 1, wind: roundWind, dealer: dealerIdx, honba, winner: gWinner, loser: gLoser, han: gHan, fu: gHan >= 5 ? null : gFu, score: gResult.total, tsumo: gTsumo, limitName: gLimit, ...(gYaku && gYaku.length ? { yaku: gYaku } : {}), riichi: roundRiichi, pool: totalRiichiPool }];
     setRounds(newRounds);
 
     // Advance dealer / check game end
     advanceAfterWin(gWinner === dealerIdx, ns);
     resetGW();
-  }, [gWinner, gLoser, gResult, gTsumo, gParent, gHan, gFu, gLimit, gRiichi, scores, honba, riichiBets, dealerIdx, rounds, roundWind, resetGW, gameConfig, fixIdx, manualAdj, multiRon, finalizeMultiRon, advanceAfterWin]);
+  }, [gWinner, gLoser, gResult, gTsumo, gParent, gHan, gFu, gLimit, gYaku, gRiichi, scores, honba, riichiBets, dealerIdx, rounds, roundWind, resetGW, gameConfig, fixIdx, manualAdj, multiRon, finalizeMultiRon, advanceAfterWin]);
 
   // 写真でアガリ: 画面で確かめた内容を、ふだんのアガリ入力と同じ処理で反映する
   React.useEffect(() => { if (photoApply) { setPhotoApply(false); applyRound(); } }, [photoApply]);
@@ -9531,6 +9555,7 @@ input, select { padding: 10px 14px; }
         parts,
         label: `${r.wind}${r.dealer + 1}局${r.honba > 0 ? ` ${r.honba}本場` : ""}`,
         desc, delta, total: running,
+        yaku: r.winner === pi || r.loser === pi || r.tsumo ? roundYaku(r) : [],
       });
     });
     return log;
@@ -10667,6 +10692,7 @@ input, select { padding: 10px 14px; }
                           ))}
                         </div>
                       )}
+                      {row.yaku && row.yaku.length > 0 && <div data-ryaku style={{ fontSize: 11, lineHeight: 1.6, color: t.tx }}>{row.yaku.map((n, k) => <span key={k} style={{ display: "inline-block" }}>{n}{k < row.yaku.length - 1 ? "・" : ""}</span>)}</div>}
                     </div>
                     <div style={{ textAlign: "right", marginLeft: 10 }}>
                       {row.delta !== null && row.delta !== 0 && (
@@ -14896,7 +14922,7 @@ input, select { padding: 10px 14px; }
                 {rounds.map((r, idx) => (
                   <div key={idx}>
                     <button onClick={() => setEditingRoundIdx(editingRoundIdx === idx ? null : idx)}
-                      style={{ width: "100%", background: "transparent", border: "none", cursor: "pointer", padding: "10px 0", borderBottom: `1px solid ${t.bd}33`, fontSize: 13, display: "flex", justifyContent: "space-between", textAlign: "left" }}>
+                      style={{ width: "100%", background: "transparent", border: "none", cursor: "pointer", padding: "10px 0", borderBottom: `1px solid ${t.bd}33`, fontSize: 13, display: "flex", flexWrap: "wrap", justifyContent: "space-between", textAlign: "left" }}>
                       <span style={{ color: t.dm, whiteSpace: "nowrap" }}>{r.wind}{r.dealer + 1}局{r.honba > 0 ? ` ${r.honba}本場` : ""}</span>
                       {r.chombo ? (
                         <span style={{ color: t.rd, fontWeight: 700 }}>チョンボ {players[r.offender]}{r.noPay ? "（記録のみ）" : ""}</span>
@@ -14906,6 +14932,7 @@ input, select { padding: 10px 14px; }
                           {" "}<span style={{ fontWeight: 700, color: t.tx }}>{r.score?.toLocaleString()}</span>
                         </span>
                       )}
+                      {!r.chombo && !r.draw && <HowWon t={t} r={r} names={players} />}
                     </button>
                     {editingRoundIdx === idx && (
                       <div style={{ padding: "8px 0 12px" }}>
@@ -14961,7 +14988,7 @@ input, select { padding: 10px 14px; }
           if (ronPick.length === 1) setGWinner(ronPick[0]);
         }
         setRonLoserPick(null);
-        setGHan(null); setGFu(null); setFuGuide(null);
+        setGHan(null); setGFu(null); setGYaku(null); setFuGuide(null);
         setShowGW(true); setGStep(5);
       });
     };
@@ -15331,7 +15358,7 @@ input, select { padding: 10px 14px; }
                 if (tmCorrectBackup) {
                   const b = tmCorrectBackup;
                   setGStep(b.gStep); setGWinner(b.gWinner); setGTsumo(b.gTsumo); setGLoser(b.gLoser);
-                  setGHan(b.gHan); setGFu(b.gFu); setGRiichi(b.gRiichi); setGKnownNaki(b.gKnownNaki);
+                  setGHan(b.gHan); setGFu(b.gFu); setGYaku(b.gYaku); setGRiichi(b.gRiichi); setGKnownNaki(b.gKnownNaki);
                   setFuGuide(b.fuGuide); setRonPick(b.ronPick); setMultiRon(b.multiRon);
                   setShowGW(b.showGW);
                   setTmCorrectBackup(null);
@@ -15830,7 +15857,7 @@ input, select { padding: 10px 14px; }
                   const r = rounds[fixIdx];
                   setGWinner(r.winner); setGTsumo(r.tsumo);
                   setGLoser(r.loser !== undefined && r.loser !== null ? r.loser : null);
-                  setGHan(r.han); setGFu(r.fu || 30);
+                  setGHan(r.han); setGFu(r.fu || 30); setGYaku(roundYaku(r));
                   setGRiichi(r.riichi ? [...r.riichi] : [false, false, false, false]);
                   setFuGuide(null);
                 }
@@ -15939,6 +15966,10 @@ input, select { padding: 10px 14px; }
                       const pinfu = pickedYaku.includes("平和（ピンフ）");
                       const chiitoi = pickedYaku.includes("七対子（チートイツ）");
                       const naki = pickerNaki === true;
+                      const ym = pickedYaku.filter(n => (YAKU_DATA.find(y => y.name === n) || {}).han >= 13);      // 役満なら、ほかの役とドラは数えない
+                      const fr = fixIdx !== null && rounds[fixIdx] ? rounds[fixIdx].wind : roundWind;
+                      setGYaku(shortYaku(ym.length ? ym.map(n => [n, 1]) : [...pickedYaku.map(n => [n, 1]), ...(pickerDora ? [["ドラ", pickerDora]] : []), ...(pickerUra ? [["裏ドラ", pickerUra]] : [])],
+                        27 + Math.max(0, WINDS.indexOf(fr)), 27 + ((gWinner - gDealer + PC) % PC)));
                       setGHan(h); setGKnownNaki(pickerNaki); resetYakuPicker();
                       if (h >= 5) { setGFu(30); setGStep(7); }
                       else if (chiitoi) { setGFu(25); setGStep(7); }
@@ -15999,7 +16030,7 @@ input, select { padding: 10px 14px; }
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 9 }}>
                       {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(h => (
                         <button key={h} style={numBtn(gHan === h)}
-                          onClick={() => { setGHan(h); if (h >= 5) { setGFu(30); setGStep(7); } else setGStep(6); }}>{h}翻</button>
+                          onClick={() => { setGHan(h); setGYaku(null); if (h >= 5) { setGFu(30); setGStep(7); } else setGStep(6); }}>{h}翻</button>
                       ))}
                     </div>
                     <button style={{
@@ -16008,7 +16039,7 @@ input, select { padding: 10px 14px; }
                       background: gHan === 13 ? t.gdS : "transparent",
                       color: gHan === 13 ? t.gd : t.tx, fontSize: 19, fontWeight: 800, cursor: "pointer",
                       display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box",
-                    }} onClick={() => { setGHan(13); setGFu(30); setGStep(7); }}>役満</button>
+                    }} onClick={() => { setGHan(13); setGYaku(null); setGFu(30); setGStep(7); }}>役満</button>
                   </>
                 )}
               </div>
@@ -16090,7 +16121,7 @@ input, select { padding: 10px 14px; }
                     const backToTable = (step) => {
                       // 選択をキャンセルされたときに、この確認画面へ戻せるよう控えておく
                       setTmCorrectBackup({
-                        gStep, gWinner, gTsumo, gLoser, gHan, gFu, gKnownNaki, fuGuide,
+                        gStep, gWinner, gTsumo, gLoser, gHan, gFu, gYaku, gKnownNaki, fuGuide,
                         gRiichi: [...gRiichi], ronPick: [...ronPick], multiRon, showGW,
                       });
                       resetGW(); setMultiRon(null);
@@ -16143,6 +16174,12 @@ input, select { padding: 10px 14px; }
                       <span style={editTag}>訂正</span>
                     </span>
                   </button>
+                  {gYaku && gYaku.length > 0 && (
+                    <div data-gyaku style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, padding: "8px 0", borderBottom: `1px solid ${t.bd}33` }}>
+                      <span style={{ fontSize: 12, color: t.dm, whiteSpace: "nowrap", flexShrink: 0 }}>役</span>
+                      <span style={{ fontSize: 13, fontWeight: 700, color: t.tx, lineHeight: 1.6, textAlign: "right" }}>{gYaku.map((n, k) => <span key={k} style={{ display: "inline-block" }}>{n}{k < gYaku.length - 1 ? "・" : ""}</span>)}</span>
+                    </div>
+                  )}
                   {gHan < 5 && (
                     <button onClick={() => { setGEditing(true); setGStep(6); }} style={{ width: "100%", background: "transparent", border: "none", cursor: "pointer", padding: "8px 0", borderBottom: `1px solid ${t.bd}33`, display: "flex", justifyContent: "space-between", textAlign: "left" }}>
                       <span style={{ fontSize: 12, color: t.dm, whiteSpace: "nowrap", flexShrink: 0 }}>符数</span>
@@ -16415,7 +16452,7 @@ input, select { padding: 10px 14px; }
           {rounds.map((r, idx) => (
             <div key={idx}>
               <button onClick={() => setEditingRoundIdx(editingRoundIdx === idx ? null : idx)}
-                style={{ width: "100%", background: "transparent", border: "none", cursor: "pointer", padding: "8px 0", borderBottom: `1px solid ${t.bd}33`, fontSize: 12, display: "flex", justifyContent: "space-between", textAlign: "left" }}>
+                style={{ width: "100%", background: "transparent", border: "none", cursor: "pointer", padding: "8px 0", borderBottom: `1px solid ${t.bd}33`, fontSize: 12, display: "flex", flexWrap: "wrap", justifyContent: "space-between", textAlign: "left" }}>
                 <span style={{ color: t.dm }}>{r.wind}{r.dealer + 1}局{r.honba > 0 ? ` ${r.honba}本場` : ""}</span>
                 {r.chombo ? (
                   <span style={{ color: t.rd, fontWeight: 700 }}>チョンボ {players[r.offender]}{r.noPay ? "（記録のみ）" : ""}</span>
@@ -16436,6 +16473,7 @@ input, select { padding: 10px 14px; }
                     {r.limitName && !(r.han >= 13 && r.limitName === getLimitName(r.han)) && <span style={{ color: t.gd, marginLeft: 4 }}>{r.limitName}</span>}
                   </span>
                 )}
+                {!r.chombo && !r.draw && <HowWon t={t} r={r} names={players} />}
               </button>
               {editingRoundIdx === idx && (
                 <div style={{ padding: "8px 0 12px", display: "flex", gap: 8 }}>
@@ -16757,7 +16795,7 @@ input, select { padding: 10px 14px; }
           <div style={{ fontSize: 12, fontWeight: 700, color: t.dm, marginBottom: 8, letterSpacing: "0.05em" }}>局の記録</div>
           {rounds.map((r, idx) => (
             /* 狭い画面では局名と中身が重なるので、折り返して2行にする */
-            <div key={idx} style={{ padding: "6px 0", borderBottom: `1px solid ${t.bd}33`, fontSize: 12, display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+            <div key={idx} style={{ padding: "6px 0", borderBottom: `1px solid ${t.bd}33`, fontSize: 12, display: "flex", justifyContent: "space-between", gap: "0 8px", flexWrap: "wrap" }}>
               <span style={{ color: t.dm, whiteSpace: "nowrap", flexShrink: 0 }}>{r.wind}{r.dealer + 1}局{r.honba > 0 ? ` ${r.honba}本場` : ""}</span>
               {r.chombo ? (
                 <span style={{ color: t.rd, fontWeight: 700, marginLeft: "auto" }}>チョンボ {players[r.offender]}{r.noPay ? "（記録のみ）" : ""}</span>
@@ -16778,6 +16816,7 @@ input, select { padding: 10px 14px; }
                   {r.limitName && !(r.han >= 13 && r.limitName === getLimitName(r.han)) && <span style={{ color: t.gd, whiteSpace: "nowrap" }}>{r.limitName}</span>}
                 </span>
               )}
+              {!r.chombo && !r.draw && <HowWon t={t} r={r} names={players} />}
             </div>
           ))}
         </div>
@@ -18843,7 +18882,7 @@ input, select { padding: 10px 14px; }
             {/* Round history */}
             <div style={{ fontSize: 12, fontWeight: 700, color: t.dm, marginBottom: 8 }}>局の記録</div>
             {historyDetail.rounds.map((r, idx) => (
-              <div key={idx} style={{ padding: "6px 0", borderBottom: `1px solid ${t.bd}33`, fontSize: 12, display: "flex", justifyContent: "space-between" }}>
+              <div key={idx} style={{ padding: "6px 0", borderBottom: `1px solid ${t.bd}33`, fontSize: 12, display: "flex", flexWrap: "wrap", justifyContent: "space-between" }}>
                 <span style={{ color: t.dm }}>{r.wind}{r.dealer + 1}局{r.honba > 0 ? ` ${r.honba}本場` : ""}</span>
                 {r.chombo ? (
                   <span style={{ color: t.rd, fontWeight: 700 }}>チョンボ {historyDetail.players[r.offender]}{r.noPay ? "（記録のみ）" : ""}</span>
@@ -18864,6 +18903,7 @@ input, select { padding: 10px 14px; }
                     {r.limitName && !(r.han >= 13 && r.limitName === getLimitName(r.han)) && <span style={{ color: t.gd, marginLeft: 4 }}>{r.limitName}</span>}
                   </span>
                 )}
+                {!r.chombo && !r.draw && <HowWon t={t} r={r} names={historyDetail.players} />}
               </div>
             ))}
           </div>
@@ -19186,13 +19226,13 @@ input, select { padding: 10px 14px; }
           if (mode === "win") {
             resetGW(); setRonPick([]); setMultiRon(null); setRonLoserPick(null); setTmCorrectBackup(null);
             setGWinner(r.winner); setGTsumo(r.tsumo); setGLoser(r.loser);
-            setGHan(r.han); setGFu(fuOf(r));
+            setGHan(r.han); setGFu(fuOf(r)); setGYaku(r.names);
             // 卓上で宣言し忘れたリーチも、記録に残す（棒は本人に戻るので点数は変わらない）
             if (r.riichi && !declaredRiichi[r.winner]) setGRiichi([0, 1, 2, 3].map(i => i === r.winner));
             setPhotoApply(true);
           } else if (mode === "hand") {
             if (r.riichi && !declaredRiichi[gWinner]) setGRiichi(prev => prev.map((v, i) => v || i === gWinner));
-            setGKnownNaki(!r.menzen); setGHan(r.han); setGFu(fuOf(r)); setGStep(7);
+            setGKnownNaki(!r.menzen); setGHan(r.han); setGFu(fuOf(r)); setGYaku(r.names); setGStep(7);
           } else {
             if (mode === "calc") { resetCalc(); setCTsumo(r.tsumo); setCParent(r.parent); setCSeat(r.seat); setCRound(r.round); setView("calc"); }
             setGKnownNaki(!r.menzen); setCHan(r.han); setCFu(fuOf(r)); setCalcStep(4);
