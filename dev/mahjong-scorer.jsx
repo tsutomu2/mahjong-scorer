@@ -849,7 +849,7 @@ function WindTile({ wind, open, size }) {
 }
 
 // ── 写真で点数計算 ──
-// 牌の読み取りは Claude に任せ、役・符・点数の計算はすべてこの中で行う（牌を手で並べても使える）
+// 牌の読み取りは AI（Claude か Gemini）に任せ、役・符・点数の計算はすべてこの中で行う（牌を手で並べても使える）
 // ══════════════════════════════════
 // 局の記録に残す役。写真・牌から出したときも、役を選んだときも、同じ短い名前で残す（["リーチ", "ピンフ", "ドラ2"]）。
 // 翻数だけを入れたとき・前の版の記録には無い
@@ -1151,23 +1151,40 @@ const handShapeOK = (ids, melds) => {
 // アガリ牌が1枚足りないとき、入れるとアガリになる牌
 const handWaits = (ids, melds) => Array.from({ length: 34 }, (_, id) => id).filter(id => handShapeOK([...ids, id], melds));
 
-// ── Claude への接続 ──
-// API キーはこの端末の中（localStorage）だけに置く。プログラムやバックアップには入れない
+// ── AI への接続（写真の牌の読み取り） ──
+// Claude と Gemini のどちらかを選ぶ。API キーはこの端末の中（localStorage）だけに置く。プログラムやバックアップには入れない
 const CLAUDE_MODELS = [
   { id: "claude-haiku-5-5", label: "安い", name: "Haiku 5.5", inUsd: 0.1, outUsd: 0.5 },
   { id: "claude-sonnet-5-6", label: "標準", name: "Sonnet 5.6", inUsd: 2, outUsd: 10 },
   { id: "claude-opus-5-6", label: "高精度", name: "Opus 5.6", inUsd: 4, outUsd: 20 },
 ];
-const CLAUDE_DEFAULT = "claude-sonnet-5-6";
-const claudeConf = () => {
-  try { const v = JSON.parse(localStorage.getItem("mj_claude") || "null"); return v && typeof v === "object" ? v : {}; } catch { return {}; }
+// 無料枠のあるモデルだけを並べる。day=無料で使える回数のめやす（Google は公表しておらず、変わることがある。2026-12 に調べた人の数字）
+const GEMINI_LITE = "gemini-3.5-flash-lite";
+const GEMINI_MODELS = [
+  { id: GEMINI_LITE, label: "たくさん", name: "3.5 Flash-Lite", day: 500 },
+  { id: "gemini-3.8-flash", label: "標準", name: "3.8 Flash", day: 20 },
+  { id: "gemini-4-hydrogen", label: "高精度", name: "4 Hydrogen", day: 20 },
+];
+const AIS = {
+  claude: { name: "Claude", store: "mj_claude", models: CLAUDE_MODELS, def: "claude-sonnet-5-6" },
+  gemini: { name: "Gemini", store: "mj_gemini", models: GEMINI_MODELS, def: "gemini-3.8-flash" },
 };
-const saveClaudeConf = (patch) => {
-  try { localStorage.setItem("mj_claude", JSON.stringify({ ...claudeConf(), ...patch })); return true; } catch { return false; }
+const aiConf = (k) => {
+  try { const v = JSON.parse(localStorage.getItem(AIS[k].store) || "null"); return v && typeof v === "object" ? v : {}; } catch { return {}; }
 };
-const claudeModel = () => CLAUDE_MODELS.find(m => m.id === claudeConf().model) || CLAUDE_MODELS.find(m => m.id === CLAUDE_DEFAULT);
+const saveAiConf = (k, patch) => {
+  try { localStorage.setItem(AIS[k].store, JSON.stringify({ ...aiConf(k), ...patch })); return true; } catch { return false; }
+};
+const aiModel = (k) => AIS[k].models.find(m => m.id === aiConf(k).model) || AIS[k].models.find(m => m.id === AIS[k].def);
+// 選んでいるほう（mj_ai）にキーが無ければ、キーのあるほうで読み取る。どちらにも無ければ null
+const aiPick = () => { try { return localStorage.getItem("mj_ai") === "gemini" ? "gemini" : "claude"; } catch { return "claude"; } };
+const saveAiPick = (k) => { try { if (k === "gemini") localStorage.setItem("mj_ai", k); else localStorage.removeItem("mj_ai"); } catch {} };
+const aiUse = () => { const p = aiPick(), o = p === "gemini" ? "claude" : "gemini"; return aiConf(p).key ? p : aiConf(o).key ? o : null; };
+// 読み取った回数（1回でも使ったかの目安）
+const readCount = () => (aiConf("claude").n || 0) + (aiConf("gemini").n || 0);
+const countRead = () => { const k = aiUse() || "claude"; saveAiConf(k, { n: (aiConf(k).n || 0) + 1 }); };
 // 読み取りの経路: "page"=Claude のページの中（キー不要） / "key"=この端末に保存したキー / null=まだ使えない
-const photoRoute = () => (typeof window === "undefined" ? null : window.claude && window.claude.use ? "page" : claudeConf().key ? "key" : null);
+const photoRoute = () => (typeof window === "undefined" ? null : window.claude && window.claude.use ? "page" : aiUse() ? "key" : null);
 
 const claudeErrorCode = (status, body) => {
   const e = (body && body.error) || {}, msg = String(e.message || "");
@@ -1207,11 +1224,62 @@ const callClaude = async ({ key, model, content, maxTokens, signal }) => {
   if (!res.ok) throw { code: claudeErrorCode(res.status, d), status: res.status, detail: String((d && d.error && d.error.message) || "").slice(0, 120) };
   if (!d) throw { code: "busy" };
   if (d.usage) {
-    const c = claudeConf(), m = CLAUDE_MODELS.find(x => x.id === model);
-    if (m) saveClaudeConf({ usd: (c.usd || 0) + ((d.usage.input_tokens || 0) * m.inUsd + (d.usage.output_tokens || 0) * m.outUsd) / 1e6 });
+    const c = aiConf("claude"), m = CLAUDE_MODELS.find(x => x.id === model);
+    if (m) saveAiConf("claude", { usd: (c.usd || 0) + ((d.usage.input_tokens || 0) * m.inUsd + (d.usage.output_tokens || 0) * m.outUsd) / 1e6 });
   }
   if (d.stop_reason === "refusal") throw { code: "refused" };
   return (d.content || []).filter(b => b.type === "text").map(b => b.text).join("");
+};
+// ── Gemini ──
+const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/";
+// 無料の回数は、太平洋時間の0時に戻る（日本の夕方4時か5時）
+const pacificDay = () => { try { return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()); } catch { return new Date(Date.now() - 28800000).toISOString().slice(0, 10); } };
+const geminiErrorCode = (status, body) => {
+  const e = (body && body.error) || {}, msg = String(e.message || ""), all = msg + JSON.stringify(e.details || "");
+  if (status === 401 || /API_KEY_INVALID|api key not valid|api key expired/i.test(all)) return "bad_key";
+  if (status === 400 && e.status === "FAILED_PRECONDITION") return "region";
+  if (status === 402 || status === 403) return "forbidden";
+  if (status === 404) return "no_model";
+  if (status === 413) return "image_rejected";
+  if (status === 429) return /PerDay|limit: 0\b/i.test(all) ? "free_over" : "too_fast";
+  if (status >= 500) return "busy";
+  return "api_error";
+};
+const geminiFetch = async (path, key, body, signal) => {
+  let res;
+  for (let i = 0; ; i++) {
+    try {
+      res = await fetch(GEMINI_URL + path, { method: body ? "POST" : "GET", signal, headers: { "x-goog-api-key": key, ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    } catch { throw { code: signal && signal.aborted ? "cancelled" : "offline", ai: "gemini" }; }
+    if (res.status < 500 || i >= 1) break;
+    await new Promise(ok => setTimeout(ok, 1500));   // 混雑のときは1回だけ送り直す
+    if (signal && signal.aborted) throw { code: "cancelled" };
+  }
+  const d = await res.json().catch(() => null);
+  if (signal && signal.aborted) throw { code: "cancelled" };
+  if (!res.ok) throw { code: geminiErrorCode(res.status, d), ai: "gemini", status: res.status, detail: String((d && d.error && d.error.message) || "").slice(0, 120) };
+  if (!d) throw { code: "busy", ai: "gemini" };
+  return d;
+};
+// image = { type, data(base64) }。選んだモデルの今日の無料分が終わったとき・混んでいるときは、回数の多いモデル（Flash-Lite）で読む
+const callGemini = async ({ key, image, text, maxTokens, signal }) => {
+  const ask = async (model, plain) => {
+    const d = await geminiFetch(model + ":generateContent", key, {
+      contents: [{ role: "user", parts: [{ inline_data: { mime_type: image.type, data: image.data }, ...(plain ? {} : { media_resolution: { level: "MEDIA_RESOLUTION_ULTRA_HIGH" } }) }, { text }] }],   // 牌の字を細かく見てもらう
+      generationConfig: { maxOutputTokens: maxTokens, ...(plain ? {} : { responseMimeType: "application/json", thinkingConfig: { thinkingLevel: "low" } }) },
+    }, signal);
+    const c = d.candidates && d.candidates[0], out = ((c && c.content && c.content.parts) || []).filter(p => typeof p.text === "string" && !p.thought).map(p => p.text).join("");
+    if (!out && ((d.promptFeedback && d.promptFeedback.blockReason) || (c && /SAFETY|BLOCK|PROHIBITED|SPII/.test(c.finishReason || "")))) throw { code: "refused" };
+    return out;
+  };
+  // 細かい指定を受け付けないモデルなら、指定なしでもう一度
+  const run = (model) => ask(model, false).catch(e => { if (e && e.code === "api_error" && e.status === 400) return ask(model, true); throw e; });
+  const chosen = aiModel("gemini").id, day = pacificDay(), sw = aiConf("gemini").swap, now = sw && sw.day === day && sw.from === chosen ? GEMINI_LITE : chosen;
+  try { return await run(now); } catch (e) {
+    if (now === GEMINI_LITE || !e || !["free_over", "busy"].includes(e.code)) throw e;
+    if (e.code === "free_over") saveAiConf("gemini", { swap: { day, from: chosen } });
+    return run(GEMINI_LITE);
+  }
 };
 const CLAUDE_ERROR = {
   // キー方式
@@ -1222,7 +1290,9 @@ const CLAUDE_ERROR = {
   forbidden: "このキーには使う権限がありません。別のキーを作ってください",
   no_model: "選んでいるモデルが使えません。設定で別のモデルを選んでください",
   too_fast: "短い時間に使いすぎました。1分ほど待ってからもう一度試してください",
-  busy: "Claudeが混み合っています。少し待ってからもう一度試してください",
+  busy: "AIが混み合っています。少し待ってからもう一度試してください",
+  free_over: "今日の無料分を使い切りました。日本時間の夕方に、また使えるようになります",
+  region: "この地域では、Geminiの無料枠を使えません。Claudeを選ぶか、Googleの支払いの設定をしてください",
   offline: "通信できませんでした。電波を確認してもう一度試してください",
   timeout: "時間がかかりすぎたので止めました。もう一度試してください",
   // ページ方式
@@ -1247,10 +1317,10 @@ const farErrorText = (e) => {
   const c = e && e.code;
   if (FAR_ERROR[c]) return FAR_ERROR[c];
   // キーや残高のことは、メインのスマホの話だと分かるようにする
-  return ["bad_key", "org_blocked", "billing", "spend_limit", "forbidden", "no_model", "main_offline"].includes(c)
+  return ["bad_key", "org_blocked", "billing", "spend_limit", "forbidden", "no_model", "free_over", "region", "main_offline"].includes(c)
     ? "メインのスマホで|読み取れませんでした。|" + CLAUDE_ERROR[c === "main_offline" ? "offline" : c] : CLAUDE_ERROR[c] || "うまく読み取れませんでした。|もう一度撮ってください";
 };
-const claudeErrorText = (e) => (e && CLAUDE_ERROR[e.code]) || (e && e.code === "api_error" ? `Claudeからエラーが返りました（${e.status}${e.detail ? ": " + e.detail : ""}）` : "うまく読み取れませんでした。もう一度撮ってください");
+const claudeErrorText = (e) => (e && CLAUDE_ERROR[e.code]) || (e && e.code === "api_error" ? `${e.ai ? AIS[e.ai].name : "Claude"}からエラーが返りました（${e.status}${e.detail ? ": " + e.detail : ""}）` : "うまく読み取れませんでした。もう一度撮ってください");
 
 // wait = リーチの待ちを調べるとき（アガリ牌はまだ無い）
 const PHOTO_PROMPT = (pc, wait) => `${wait ? "麻雀で、これからリーチする人（またはリーチした人）の手牌を撮った写真です。まだアガっていません。" : "麻雀でアガった人の手牌を撮った写真です。"}写っている牌を、見えたとおりに読み取ってください。
@@ -1309,9 +1379,12 @@ const readTiles = async (blob, prompt, signal) => {
     return sample.json(prompt, { images: blob, signal, cache: false });
   }
   const data = await blobToBase64(blob);
+  const ai = aiUse(), type = blob.type || "image/jpeg";
+  if (!ai) throw { code: "bad_key" };
+  if (ai === "gemini") return looseJson(await callGemini({ key: aiConf(ai).key, image: { type, data }, text: prompt, maxTokens: 12000, signal }));
   return looseJson(await callClaude({
-    key: claudeConf().key, model: claudeModel().id, maxTokens: 12000, signal,
-    content: [{ type: "image", source: { type: "base64", media_type: blob.type || "image/jpeg", data } }, { type: "text", text: prompt }],
+    key: aiConf(ai).key, model: aiModel(ai).id, maxTokens: 12000, signal,
+    content: [{ type: "image", source: { type: "base64", media_type: type, data } }, { type: "text", text: prompt }],
   }));
 };
 // 読み取った JSON を、画面で使う形に直す。wait=リーチの手牌（13枚か、切る前の14枚。アガリ牌は無い）
@@ -1346,7 +1419,7 @@ const parseRead = (d, wait) => {
 const readWaitTiles = async (blob, pc, signal) => {
   const prompt = PHOTO_PROMPT(pc, true);
   const d1 = await readTiles(blob, prompt, signal), r1 = parseRead(d1, true);
-  saveClaudeConf({ n: (claudeConf().n || 0) + 1 });
+  countRead();
   if (r1.good || (!r1.list.length && !r1.melds.length)) return d1;
   try {
     const d2 = await readTiles(blob, prompt + PHOTO_RETRY(d1, true), signal), r2 = parseRead(d2, true);
@@ -1850,71 +1923,93 @@ function PhotoPick({ label, style, camera, wait, onFile, children }) {
   );
 }
 
-// Claude の管理画面（キーを作る・前払いする）。置き場所が変わったら、ここを直す
+// それぞれの管理画面（キーを作る・前払いする）。置き場所が変わったら、ここを直す
 const CLAUDE_KEY_URL = "https://platform.claude.com/keys/api-keys";
 const CLAUDE_PAY_URL = "https://platform.claude.com/spending/billing";
+const GEMINI_KEY_URL = "https://aistudio.google.com/apikey";
+const GEMINI_TERMS_URL = "https://ai.google.dev/gemini-api/terms";
 const OutLink = ({ href, style, children }) => <a href={href} target="_blank" rel="noopener noreferrer" style={{ display: "inline-block", fontWeight: 800, whiteSpace: "nowrap", ...style }}>{children} ↗</a>;
 // 残高が足りないという案内には、前払いのページを開くリンクを添える
 const PayLink = ({ t, text }) => (text || "").includes(CLAUDE_ERROR.billing) ? <div><OutLink href={CLAUDE_PAY_URL} style={{ padding: "7px 0", color: t.ac }}>前払いのページを開く</OutLink></div> : null;
 
-// ── API キーの設定（この端末だけに保存） ──
-function ClaudeKeyPanel({ t, onSaved, invalid }) {
-  const [conf, setConf] = useState(claudeConf());
-  const [input, setInput] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState(null);
-  const [how, setHow] = useState(false);
-  const put = (p) => { const ok = saveClaudeConf(p); setConf(claudeConf()); return ok; };
+// ── どのAIで読み取るか・API キー・モデル（この端末だけに保存） ──
+function PhotoAiPanel({ t, onSaved, onChange, invalid }) {   // onSaved=キーを入れた / onChange=AI・モデルを替えた、キーを消した
+  const [ai, setAi] = useState(invalid ? aiUse() || aiPick() : aiPick());   // 見ているほう（押すと、そちらで読み取る）
+  const [, tick] = useState(0), [input, setInput] = useState(""), [busy, setBusy] = useState(false), [msg, setMsg] = useState(null), [how, setHow] = useState(false);
+  const [bad, setBad] = useState(invalid ? aiUse() : null);                // キーが無効だと言われたほう
   const note = { fontSize: 12, color: t.dm, lineHeight: 1.75 };
   if (photoRoute() === "page") return <div style={note}>このページでは、APIキーなしで写真の読み取りを使えます（ご自分のClaudeの利用枠を使います）</div>;
+  const A = AIS[ai], conf = aiConf(ai), gem = ai === "gemini", other = gem ? "claude" : "gemini", has = conf.key && bad !== ai, cur = aiModel(ai);
+  const put = (k, p) => { const ok = saveAiConf(k, p); tick(n => n + 1); return ok; };
+  const choose = (k) => { saveAiPick(k); setAi(k); setInput(""); setMsg(null); setHow(false); if (onChange) onChange(); };
   const save = async () => {
     const key = input.replace(/\s+/g, "");
+    // 貼ったキーが、もう片方のものだったら、そちらに切り替えて確かめる
+    const k = /^sk-ant-/.test(key) ? "claude" : /^(AIza|AQ\.)/.test(key) ? "gemini" : ai;
     if (/^sk-ant-admin/.test(key)) { setMsg({ ok: false, text: "これは管理用のキーです。「API keys」で作ったキーを入れてください" }); return; }
     if (!/^[\x21-\x7e]{20,}$/.test(key)) { setMsg({ ok: false, text: "キーの形が違います。全部コピーできているか確認してください" }); return; }
     setBusy(true); setMsg(null);
+    const done = (text, ok) => { saveAiPick(k); setAi(k); setBad(b => (b === k ? null : b)); setInput(""); setMsg({ ok, text }); if (onSaved) onSaved(); };
     try {
-      await callClaude({ key, model: claudeModel().id, content: "「OK」とだけ返してください", maxTokens: 256 });
-      if (put({ key })) { setInput(""); setMsg({ ok: true, text: "つながりました。写真で点数計算できます" }); if (onSaved) onSaved(); }
+      // Gemini は、無料の回数を使わずに、キーとモデルだけを確かめる
+      if (k === "gemini") await geminiFetch(aiModel(k).id, key);
+      else await callClaude({ key, model: aiModel(k).id, content: "「OK」とだけ返してください", maxTokens: 256 });
+      if (put(k, { key })) done(`${AIS[k].name}につながりました。写真で点数計算できます`, true);
       else setMsg({ ok: false, text: "この画面では保存できません（プライベートブラウズを解除してください）" });
     } catch (e) {
       if (["bad_key", "org_blocked", "forbidden"].includes(e && e.code)) setMsg({ ok: false, text: claudeErrorText(e) });
-      else { put({ key }); setInput(""); setMsg({ ok: false, text: `キーは保存しました。ただし、いまは使えません。${claudeErrorText(e)}` }); if (onSaved) onSaved(); }
+      else { put(k, { key }); done(`キーは保存しました。ただし、いまは使えません。${claudeErrorText(e)}`, false); }
     } finally { setBusy(false); }
   };
-  const cur = claudeModel();
+  const swapped = gem && conf.swap && conf.swap.day === pacificDay() && conf.swap.from === cur.id;
   return (
-    <div>
-      {conf.key && !invalid ? (
+    <div data-aipanel={ai}>
+      <div style={{ fontSize: 12, fontWeight: 700, color: t.dm, marginBottom: 6 }}>読み取りに使うAI</div>
+      <div role="group" aria-label="読み取りに使うAI" style={{ display: "flex", gap: 7, marginBottom: 12 }}>
+        {["claude", "gemini"].map(k => {
+          const on = k === ai;
+          return (
+            <button key={k} data-ai={k} aria-pressed={on} onClick={() => choose(k)} style={{
+              flex: 1, minWidth: 0, minHeight: 56, padding: "7px 4px", borderRadius: 11, cursor: "pointer", lineHeight: 1.4,
+              border: `2px solid ${on ? t.ac : t.bd}`, background: on ? t.acS : t.sf, color: on ? t.ac : t.tx,
+            }}><span style={{ display: "block", fontSize: 16, fontWeight: 900 }}>{aiConf(k).key && bad !== k ? "✓ " : ""}{AIS[k].name}</span><span style={{ display: "block", fontSize: 11, fontWeight: 700, color: on ? t.ac : t.dm }}>{k === "gemini" ? "無料枠あり" : phrase("使った分だけ|有料")}</span></button>
+          );
+        })}
+      </div>
+      {has ? (
         <>
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, padding: "10px 12px", borderRadius: 10, background: t.gnS, border: `1px solid ${t.gn}55` }}>
             <span data-key style={{ flex: "1 1 120px", minWidth: 0, fontSize: 13, fontWeight: 700, color: t.gn, lineHeight: 1.5 }}>
               <span style={{ display: "inline-block" }}>✓ キー設定ずみ</span><span style={{ display: "inline-block" }}>（末尾 {conf.key.slice(-4)}）</span>
             </span>
-            <button onClick={() => { if (window.confirm("この端末からAPIキーを消します。よろしいですか？")) { put({ key: undefined }); setMsg(null); if (onSaved) onSaved(); } }}
+            <button onClick={() => { if (window.confirm(`この端末から、${A.name}のAPIキーを消します。よろしいですか？`)) { put(ai, { key: undefined }); setMsg(null); if (onChange) onChange(); } }}
               style={{ minHeight: 36, padding: "6px 12px", borderRadius: 8, border: `1px solid ${t.bd}`, background: t.card, color: t.tx, fontSize: 12, fontWeight: 700, cursor: "pointer", flexShrink: 0 }}>キーを消す</button>
           </div>
-          <div style={{ fontSize: 12, fontWeight: 700, color: t.dm, margin: "12px 0 6px" }}>読み取りの精度</div>
+          <div style={{ fontSize: 12, fontWeight: 700, color: t.dm, margin: "12px 0 6px" }}>モデル</div>
           <div style={{ display: "flex", gap: 6 }}>
-            {CLAUDE_MODELS.map(m => {
+            {A.models.map(m => {
               const on = m.id === cur.id;
               return (
-                <button key={m.id} aria-pressed={on} onClick={() => put({ model: m.id })} style={{
-                  flex: 1, minWidth: 0, padding: "8px 4px", borderRadius: 9, cursor: "pointer", lineHeight: 1.45,
+                <button key={m.id} data-aimodel={m.id} aria-pressed={on} onClick={() => { put(ai, { model: m.id }); if (onChange) onChange(); }} style={{
+                  flex: 1, minWidth: 0, minHeight: 52, padding: "8px 2px", borderRadius: 9, cursor: "pointer", lineHeight: 1.45,
                   border: `1.5px solid ${on ? t.ac : t.bd}`, background: on ? t.acS : "transparent", color: on ? t.ac : t.dm,
-                }}><span style={{ display: "block", fontSize: 13, fontWeight: 800 }}>{m.label}</span><span style={{ display: "block", fontSize: 11 }}>{m.name}</span></button>
+                }}><span style={{ display: "block", fontSize: 13, fontWeight: 800 }}>{m.label}</span><span style={{ display: "block", fontSize: 11, lineHeight: 1.3 }}>{m.name}</span>{m.day && <span style={{ display: "block", fontSize: 10, whiteSpace: "nowrap" }}>1日約{m.day}回</span>}</button>
               );
             })}
           </div>
-          {conf.n > 0 && <div style={{ ...note, marginTop: 8 }}>これまでの読み取り {conf.n}回・約${(conf.usd || 0).toFixed((conf.usd || 0) < 0.1 ? 3 : 2)}（この端末での目安）</div>}
+          {swapped && <div data-aiswap style={{ ...note, marginTop: 8, color: t.gd }}>今日は {cur.name} の無料分が終わったので、3.5 Flash-Lite で読み取っています</div>}
+          {gem ? <div style={{ ...note, marginTop: 8 }}>{conf.n > 0 ? `これまでの読み取り ${conf.n}回。` : ""}回数は無料枠のめやすです（読み直しも1回に数えます）。日本時間の夕方に戻ります。足りなくなったら、自動で 3.5 Flash-Lite に切り替えます</div>
+            : conf.n > 0 && <div style={{ ...note, marginTop: 8 }}>これまでの読み取り {conf.n}回・約${(conf.usd || 0).toFixed((conf.usd || 0) < 0.1 ? 3 : 2)}（この端末での目安）</div>}
         </>
       ) : (
         <>
-          <OutLink href={CLAUDE_KEY_URL} style={{
+          {aiConf(other).key && bad !== other && <div style={{ ...note, marginBottom: 10, color: t.gd }}>{A.name}のキーを入れるまでは、{AIS[other].name}で読み取ります</div>}
+          <OutLink href={gem ? GEMINI_KEY_URL : CLAUDE_KEY_URL} style={{
             display: "flex", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 46, boxSizing: "border-box", padding: "8px 12px", marginBottom: 14, borderRadius: 11,
             border: `1.5px solid ${t.ac}`, color: t.ac, fontSize: 15, lineHeight: 1.4, textDecoration: "none",
-          }}>キーを作るページを開く</OutLink>
-          <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: t.dm, marginBottom: 6 }}>Claude の APIキー
-            <input value={input} onChange={e => setInput(e.target.value)} placeholder="sk-ant-…" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="text" style={{
+          }}>{A.name}のキーを作る</OutLink>
+          <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: t.dm, marginBottom: 6 }}>{A.name} の APIキー
+            <input value={input} onChange={e => setInput(e.target.value)} placeholder={gem ? "AQ.… または AIza…" : "sk-ant-…"} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="text" style={{
               display: "block", width: "100%", boxSizing: "border-box", marginTop: 6, padding: "12px 12px", borderRadius: 10, border: `1px solid ${t.bd}`,
               background: t.sf, color: t.tx, fontSize: 16, WebkitTextSecurity: "disc",
             }} />
@@ -1926,16 +2021,24 @@ function ClaudeKeyPanel({ t, onSaved, invalid }) {
         </>
       )}
       {msg && <div role="status" style={{ fontSize: 13, lineHeight: 1.7, marginTop: 8, color: msg.ok ? t.gn : t.gd }}>{msg.text}<PayLink t={t} text={msg.text} /></div>}
-      <div style={{ ...note, marginTop: 10 }}>キーはこの端末の中だけに保存し、写真を読み取るときに Claude へ送ります。バックアップには入りません。ホーム画面のアイコンと Safari では保存場所が別なので、ふだん使うほうで入れてください</div>
+      {gem && <div data-gemnote style={{ fontSize: 12, lineHeight: 1.75, marginTop: 10, padding: "8px 11px", borderRadius: 9, color: t.tx, background: t.gdS, border: `1px solid ${t.gd}55` }}>無料枠では、送った写真を Google が製品の改良に使い、人が見ることもあります。手牌だけを写してください。使えるのは18歳以上の人です。<div><OutLink href={GEMINI_TERMS_URL} style={{ color: t.ac, padding: "5px 0" }}>Googleの規約</OutLink></div></div>}
+      <div style={{ ...note, marginTop: 10 }}>キーはこの端末の中だけに保存し、写真を読み取るときに {A.name} へ送ります。バックアップには入りません。ホーム画面のアイコンと Safari では保存場所が別なので、ふだん使うほうで入れてください</div>
       <button onClick={() => setHow(v => !v)} style={{ background: "none", border: "none", minHeight: 36, padding: "8px 0", color: t.ac, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>{how ? "キーの作り方を閉じる" : "キーの作り方"}</button>
-      {how && (
+      {how && (gem ? (
+        <ol style={{ ...note, margin: 0, paddingLeft: 20 }}>
+          <li><OutLink href={GEMINI_KEY_URL} style={{ padding: "6px 0", color: t.ac }}>キーを作るページ</OutLink>を開き、Googleアカウントでサインインして、規約に同意する</li>
+          <li>はじめての人は、キーが1つできています。無いときは「APIキーを作成」（Create API key）を押す</li>
+          <li>キーをコピーして、{has ? "「キーを消す」を押してから出る欄" : "上の欄"}に貼る</li>
+          <li>カードの登録（お支払いの設定）はしない。しなければ、料金はかかりません</li>
+        </ol>
+      ) : (
         <ol style={{ ...note, margin: 0, paddingLeft: 20 }}>
           <li><OutLink href={CLAUDE_PAY_URL} style={{ padding: "6px 0", color: t.ac }}>前払いのページ</OutLink>を開いてサインインし、「Buy credits」で前払いする。「auto-reload」を入れなければ、買った分で止まります</li>
           <li><OutLink href={CLAUDE_KEY_URL} style={{ padding: "6px 0", color: t.ac }}>キーを作るページ</OutLink>で「Create key」を押す。別のつなぎ方をすすめられたら「Somewhere else」を選ぶ</li>
-          <li>できたキーをコピーして、{conf.key && !invalid ? "「キーを消す」を押してから出る欄" : "上の欄"}に貼る。全部見えるのは、このとき1回だけです</li>
+          <li>できたキーをコピーして、{has ? "「キーを消す」を押してから出る欄" : "上の欄"}に貼る。全部見えるのは、このとき1回だけです</li>
           <li>なくしたときは、キーを作るページでそのキーを無効（Disable）にして、新しく作る</li>
         </ol>
-      )}
+      ))}
     </div>
   );
 }
@@ -2127,7 +2230,7 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
       const prompt = PHOTO_PROMPT(pc);
       const d1 = await readTiles(blob, prompt, ctl.signal);
       if (!mine()) return;
-      saveClaudeConf({ n: (claudeConf().n || 0) + 1 });
+      countRead();
       const r1 = parseRead(d1);
       if (!r1.list.length && !r1.melds.length) { setNote({ ok: false, text: `牌を読み取れませんでした${r1.note ? `（${r1.note}）` : ""}。明るい場所で、真上から手牌全体を撮ってください` }); return; }
       fill(r1, nakiRef.current);
@@ -2357,7 +2460,7 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
         {!route && !sub && !manual && !(window.claude && window.claude.use) && (
           <div style={box}>
             <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 8 }}>写真を使うには、はじめに1回だけ設定します</div>
-            <ClaudeKeyPanel t={t} onSaved={() => setRoute(photoRoute())} />
+            <PhotoAiPanel t={t} onSaved={() => setRoute(photoRoute())} />
           </div>
         )}
         {(route || sub) && !photo && !manual && (
@@ -2389,7 +2492,7 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
         {note && !asking && !sub && !(readOK && route) && (
           <div role="status" data-note style={{ fontSize: 13, lineHeight: 1.7, padding: "9px 11px", marginBottom: 10, borderRadius: 10, color: note.ok ? t.gn : t.gd, background: note.ok ? t.gnS : t.gdS, border: `1px solid ${(note.ok ? t.gn : t.gd)}55` }}>{note.text}<PayLink t={t} text={note.text} /></div>
         )}
-        {keyOpen && !asking && route === "key" && <div style={box}><ClaudeKeyPanel t={t} invalid={keyOpen === "bad"} onSaved={() => { setRoute(photoRoute()); setKeyOpen(null); setNote(null); }} /></div>}
+        {keyOpen && !asking && route === "key" && <div style={box}><PhotoAiPanel t={t} invalid={keyOpen === "bad"} onSaved={() => { setRoute(photoRoute()); setKeyOpen(null); setNote(null); }} onChange={keyOpen === "model" ? () => setNote(null) : undefined} /></div>}
         {/* 質問（1画面に1つ）。撮った写真は、この裏で読み取っている */}
         {asking && (<>
           {photo && (
@@ -2819,7 +2922,7 @@ function WaitInput({ t, renderTile, rules, game, who: whoFixed, start, reader, o
         {!route && !far && !manual && (
           <div style={box}>
             <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 8 }}>写真を使うには、はじめに1回だけ設定します</div>
-            <ClaudeKeyPanel t={t} onSaved={() => setRoute(photoRoute())} />
+            <PhotoAiPanel t={t} onSaved={() => setRoute(photoRoute())} />
           </div>
         )}
         {route && !photo && !manual && (
@@ -4284,7 +4387,7 @@ function MahjongApp() {
   const [, setPhotoConfTick] = useState(0);              // APIキーを入れた・消したときに、設定の見出しを描き直す
   // 1回でも使ったことがあれば、押してすぐカメラを開く（初めてのときは撮り方の図を先に見せる）
   const photoButton = (mode, style, label) => (
-    photoRoute() && (claudeConf().n || 0) > 0
+    photoRoute() && readCount() > 0
       ? <PhotoPick label="写真で点数計算" camera onFile={(file) => setPhotoUI({ mode, file })} style={style}>{label}</PhotoPick>
       : <button onClick={() => setPhotoUI({ mode, file: null })} style={style}>{label}</button>
   );
@@ -11806,10 +11909,10 @@ input, select { padding: 10px 14px; }
               </div>
             )}
 
-            {secHdr("photo", "📷", "写真で点数計算", photoRoute() ? "使えます" : "APIキーを入れると使えます")}
+            {secHdr("photo", "📷", "写真で点数計算", photoRoute() === "key" ? `${AIS[aiUse()].name}（${aiModel(aiUse()).name}）で読み取ります` : photoRoute() ? "使えます" : "APIキーを入れると使えます")}
             {setOpen === "photo" && (
               <div style={{ ...card, padding: 16, marginTop: 4 }}>
-                <ClaudeKeyPanel t={t} onSaved={() => setPhotoConfTick(n => n + 1)} />
+                <PhotoAiPanel t={t} onSaved={() => setPhotoConfTick(n => n + 1)} onChange={() => setPhotoConfTick(n => n + 1)} />
               </div>
             )}
 
@@ -14873,7 +14976,7 @@ input, select { padding: 10px 14px; }
         </span>
       </button>
     );
-    const SETS = [["voice", "🔊", "音の設定", () => voicePanelCard()], ["photo", "📷", "写真の読み取り", () => <ClaudeKeyPanel t={t} onSaved={() => setPhotoConfTick(n => n + 1)} />],
+    const SETS = [["voice", "🔊", "音の設定", () => voicePanelCard()], ["photo", "📷", "写真の読み取り", () => <PhotoAiPanel t={t} onSaved={() => setPhotoConfTick(n => n + 1)} onChange={() => setPhotoConfTick(n => n + 1)} />],
       ["winby", "🀄", "アガリの入れ方", () => winByPanel()], ["dice", "🎲", "サイコロ", () => dicePanelCard()], ["screen", "💡", "画面", () => screenPanelCard()]];
     const cur = SETS.find(x => x[0] === tmMenu);
     return (
@@ -19181,7 +19284,7 @@ input, select { padding: 10px 14px; }
                 <span style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: 1.6 }}>{phrase("写真も使うなら、|このスマホ（メイン）に|APIキーを入れます")}</span>
                 {!roomKeyOpen && <button data-roomkey onClick={() => setRoomKeyOpen(true)} style={{ flexShrink: 0, minHeight: 40, padding: "6px 14px", borderRadius: 10, border: `1px solid ${t.gd}88`, background: t.gdS, color: t.gd, fontSize: 13, fontWeight: 800, cursor: "pointer" }}>入れる</button>}
               </div>
-              {roomKeyOpen && <div style={{ marginTop: 10, paddingRight: 4 }}><ClaudeKeyPanel t={t} onSaved={() => { setRoomKeyOpen(false); setPhotoConfTick(n => n + 1); }} /></div>}
+              {roomKeyOpen && <div style={{ marginTop: 10, paddingRight: 4 }}><PhotoAiPanel t={t} onSaved={() => { setRoomKeyOpen(false); setPhotoConfTick(n => n + 1); }} onChange={() => setPhotoConfTick(n => n + 1)} /></div>}
             </div>
           )}
           {roomErr && (
