@@ -1663,6 +1663,60 @@ const payLine = (pc, kiriage) => (han, fu, parent, tsumo) => {
 // その点をだれが払うか
 const payerLine = (pc, parent, tsumo, loserName) => (!tsumo ? `${loserName ? `${loserName}（ロンされた人）` : "ロンされた人"}が払う`
   : parent || pc === 3 ? `ほかの${pc - 1}人が、1人ずつ払う` : "ほかの子2人と親が、1人ずつ払う");
+// ── 役と点数の読み上げ ──
+// 読む文は、部品（文字）と間（数字。1＝24ミリ秒）の並びで作る。例: ["リーチ","ピンフ",8,"合計、リャンハン",8,"2000点"]
+// 部品の音は assets/voice/yaku-f1.bin（女性）・yaku-m1.bin（男性）。中身は [表の長さ 4バイト][表 { 文: [はじめのコマ, コマ数] }][MP3]。
+// どの部品も同じ設定（24kHz・固定の速さ・前のコマに頼らない）なので、切り出して並べるだけで、続けて鳴る1本のMP3になる。
+// 中身を変えるときは、ファイルの名前も変える（圏外用に取っておいた古いものが残るため）
+const YAKU_KANA = {
+  立直: "リーチ", ダブル立直: "ダブルリーチ", 一発: "イッパツ", 門前清自摸和: "ツモ", 平和: "ピンフ", 断么九: "タンヤオ", 一盃口: "イーペーコー", "役牌 白": "ハク", "役牌 發": "ハツ", "役牌 中": "チュン",
+  嶺上開花: "リンシャンカイホー", 搶槓: "チャンカン", 海底摸月: "ハイテイ", 河底撈魚: "ホーテイ",
+  三色同順: "サンショクドージュン", 一気通貫: "イッキツーカン", 混全帯么九: "チャンタ", 七対子: "チートイツ", 対々和: "トイトイ", 三暗刻: "サンアンコー", 三色同刻: "サンショクドーコー", 三槓子: "サンカンツ", 小三元: "ショーサンゲン", 混老頭: "ホンロートー",
+  二盃口: "リャンペーコー", 純全帯么九: "ジュンチャン", 混一色: "ホンイツ", 清一色: "チンイツ",
+  国士無双: "コクシムソー", 国士無双十三面待ち: "コクシムソー ジューサンメンマチ", 四暗刻: "スーアンコー", 四暗刻単騎: "スーアンコータンキ", 大三元: "ダイサンゲン", 字一色: "ツーイーソー", 小四喜: "ショースーシー", 大四喜: "ダイスーシー",
+  緑一色: "リューイーソー", 清老頭: "チンロートー", 九蓮宝燈: "チューレンポートー", 純正九蓮宝燈: "ジュンセイ チューレンポートー", 四槓子: "スーカンツ", 天和: "テンホー", 地和: "チーホー",
+  満貫: "マンガン", 跳満: "ハネマン", 倍満: "バイマン", 三倍満: "サンバイマン", 役満: "ヤクマン", ダブル役満: "ダブルヤクマン", トリプル役満: "トリプルヤクマン", 数え役満: "カゾエヤクマン",
+};
+const kanaNum = (n) => ["", "ジュー", "ニジュー", "サンジュー", "ヨンジュー"][Math.floor(n / 10)] + ["", "イチ", "ニ", "サン", "ヨン", "ゴ", "ロク", "ナナ", "ハチ", "キュー"][n % 10];
+// best = MJ.evaluate の結果 / han・fu = 点数を出すときの翻と符（数え役満の上限をかけたあと）。対局者の名前は入れない
+const speechOf = ({ best, han, fu, parent, tsumo, pc, kiriage, round, seat }) => {
+  const wind = (w) => ["トン", "ナン", "シャー", "ペー"][w - 27] || "", f = han >= 5 ? 30 : fu, r = calcScore(f, han, parent, tsumo, kiriage, pc);
+  const yaku = (best.yakuman || best.yaku).map(([n]) => (n === "場風牌" ? `バカゼ ${wind(round)}` : n === "自風牌" ? `ジカゼ ${wind(seat)}` : YAKU_KANA[n] || n));
+  const lim = !best.yakuman && han >= 13 ? "数え役満" : limitLabel(han, f, kiriage);
+  return [...yaku, ...(!best.yakuman && best.doraHan ? [`ドラ ${kanaNum(best.doraHan)}`] : []), 8,
+    ...(best.yakuman ? [] : [`合計、${{ 1: "イー", 2: "リャン" }[best.han] || kanaNum(best.han)}ハン`, 8]), ...(lim ? [YAKU_KANA[lim], 2] : []),
+    ...(!tsumo ? [`${r.total}点`] : parent || pc === 3 ? [`${r.each}点`, "オール"] : ["子は", `${r.fromChild}点`, 4, "親は", `${r.fromParent}点`])];
+};
+const speechText = (parts) => parts.map((p, i) => (typeof p !== "number" ? p + (typeof parts[i + 1] === "string" ? "、" : "") : p >= 8 ? "。" : "、")).join("");
+const SAY = { f: "assets/voice/yaku-f1.bin", m: "assets/voice/yaku-m1.bin", got: {}, seq: 0, el: null, url: null, ready: false };
+const sayLoad = (sex) => SAY.got[sex] || (SAY.got[sex] = fetch(SAY[sex]).then(r => { if (!r.ok) throw new Error("voice " + r.status); return r.arrayBuffer(); }).then(b => {
+  const n = new DataView(b).getUint32(0, true);
+  return { at: JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))), mp3: new Uint8Array(b, 4 + n) };
+}).catch(e => { SAY.got[sex] = null; throw e; }));
+const sayEl = () => SAY.el || (SAY.el = new Audio());
+const sayStop = () => { SAY.seq++; if (SAY.el) try { SAY.el.pause(); } catch {} };
+const sayPlay = async (parts, sex) => {
+  sayStop(); const k = SAY.seq, { at, mp3 } = await sayLoad(sex); if (k !== SAY.seq) return;
+  const z = at._[0], cut = parts.flatMap(p => (typeof p === "number" ? Array(p).fill([at._[1], 1]) : [at[p]]));   // _ = [1コマの大きさ, 無音のコマ]
+  if (cut.some(c => !c)) throw new Error("no part");
+  const all = new Uint8Array(cut.reduce((n, c) => n + c[1], 0) * z); let o = 0;
+  cut.forEach(([s, n]) => { all.set(mp3.subarray(s * z, (s + n) * z), o); o += n * z; });
+  if (SAY.url) URL.revokeObjectURL(SAY.url);
+  const a = sayEl(); a.src = SAY.url = URL.createObjectURL(new Blob([all], { type: "audio/mpeg" }));
+  try { await a.play(); } catch (e) { if (k === SAY.seq) throw e; }
+};
+// iPhoneは、画面を押したときに1度も鳴らしていない音を、あとから鳴らせない。押したときに、音なしで1回だけ鳴らしておく
+const sayUnlock = () => { SAY.ready = true; try { const a = sayEl(); a.src = "data:audio/wav;base64,UklGRrQBAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YZABAAA" + "CAgI".repeat(133) + "CAgIA="; const p = a.play(); if (p && p.catch) p.catch(() => {}); } catch {} };
+// メンバーの声を選ぶボタン（女性／男性）。small = 名簿の行に置く小さいほう
+function VoicePick({ t, value, onPick, name, small }) {
+  return (
+    <div data-voicepick role="radiogroup" aria-label={`${name ? name + "さんの" : ""}声`} style={{ flex: "1 1 auto", display: "grid", gridTemplateColumns: "1fr 1fr", gap: small ? 6 : 8, maxWidth: small ? 232 : "none" }}>
+      {[["f", "👩", "女性の声"], ["m", "👨", "男性の声"]].map(([v, ic, l]) => (
+        <button key={v} data-voice={v} role="radio" aria-checked={value === v} onClick={() => onPick(v)} style={{ minWidth: 0, minHeight: small ? 34 : 48, padding: small ? "4px 2px" : "8px 4px", borderRadius: small ? 9 : 11, border: `2px solid ${value === v ? t.ac : t.bd}`, background: value === v ? t.acS : t.sf, color: value === v ? t.ac : t.dm, fontFamily: "inherit", fontSize: small ? 12 : 14, fontWeight: 800, lineHeight: 1.3, whiteSpace: "nowrap", cursor: "pointer" }}>{ic} {l}</button>
+      ))}
+    </div>
+  );
+}
 // 文を「|」の位置でだけ折り返す（単語の途中で切れないように）
 const phrase = (s) => String(s || "").split("|").map((x, i) => <span key={i} style={{ display: "inline-block" }}>{x}</span>);
 // 要素の大きさが変わるたびに f を呼ぶ（古いブラウザでは画面の大きさが変わったとき）
@@ -2339,7 +2393,8 @@ const SPEC_NOTE = {
 // sub    = サブのスマホで使うとき { who, send(file), answer(答え), reply, errText }。写真はメインへ送り、点数もメインが出す
 // remote = サブから届いた写真をメインで計算するとき { who, name, file, shot, answers }
 // whoAuto = あがった人が1人に決まるとき、その番号 / onState = 計算のようすを知らせる先
-function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc, calcRound, onRound, start, confirmLabel, footNote, onConfirm, onCancel, sub, remote, whoAuto, onState, onWait }) {
+// onSay  = 役と点数を声で読む係（読む文の部品, 押して読ませたか, だれの声で）。null なら、読むのを止める。サブでは使わない（メインだけが読む）
+function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc, calcRound, onRound, start, confirmLabel, footNote, onConfirm, onCancel, sub, remote, whoAuto, onState, onWait, onSay }) {
   const pc = game ? game.pc : calcN === 3 ? 3 : 4;
   const [who, setWho] = useState(game && fixed ? fixed.who : sub ? sub.who : remote ? remote.who : game && Number.isInteger(whoAuto) ? whoAuto : null);
   const [how, setHow] = useState(!fixed ? null : fixed.tsumo ? "tsumo" : game ? fixed.loser : "ron");   // "tsumo" / 放銃した人の番号 / "ron"（1局計算）
@@ -2457,8 +2512,9 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
   const answerRiichi = (v) => answer(() => { setRiichi(v); if (v) { if (spec === "tenho") setSpec(null); } else { setDbl(false); setIppatsu(false); } });
   const answerHow = (v) => answer(() => { setHow(v); if ((v === "tsumo") !== tsumo && spec) setSpec(null); });
   const goBack = () => { const i = asks.indexOf(q); if (i > 0) setAsk(asks[i - 1]); };
+  const saidRef = React.useRef("");               // いちばん最後に読み上げた文（同じ結果を2度読まない）
   const readPhoto = async (f) => {
-    fileRef.current = f;
+    fileRef.current = f; saidRef.current = "";
     if (urlRef.current) URL.revokeObjectURL(urlRef.current);
     urlRef.current = URL.createObjectURL(f);
     setPhoto({ url: urlRef.current, big: false }); setNote(null); setPad(null); setKeyOpen(null);
@@ -2620,6 +2676,17 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
     : note && !note.ok && !reading ? { s: "bad", text: "うまく読めていません。撮り直すか、メインの画面で直してください" }
     : { s: "read" });
   React.useEffect(() => { if (stateNow) onState(JSON.parse(stateNow)); }, [stateNow]);
+  // 写真から点数が出たら、決定を押す前に、役・合計の翻数・点数を声で読む。牌や答えを直して変わったら、読み直す
+  const speech = onSay && best ? JSON.stringify(speechOf({ best, han, fu, parent, tsumo, pc, kiriage: !!rules.kiriage, round, seat })) : "";
+  const sayNow = photo && !asking && !pad && !reading ? speech : "";
+  React.useEffect(() => {
+    if (!onSay) return;
+    if (!sayNow) { if (saidRef.current) onSay(null); return; }
+    if (sayNow === saidRef.current) return;
+    const id = setTimeout(() => { saidRef.current = sayNow; onSay(JSON.parse(sayNow), false, who); }, 400);
+    return () => clearTimeout(id);
+  }, [sayNow]);
+  React.useEffect(() => () => { if (onSay) onSay(null); }, []);   // 決定・やめるを押したら、途中でも止める
 
   // ── 見た目 ──
   // 画面の大きさ。向きを変えると親ごと描き直されるので、そのつど測る
@@ -2992,10 +3059,13 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
             {waits.map(id => <button key={id} data-wait={id} aria-label={`アガリ牌は${MJ.tileName(id)}`} onClick={() => addWin(id)} style={{ ...plainBtn, borderRadius: 6, outline: `2px solid ${t.gd}` }}>{renderTile(...TILE_PARTS(id), waits.length > 7 ? 30 : 38)}</button>)}
           </div>
         )}
+        <div style={{ display: "flex", gap: 8 }}>
+        {speech && <button data-say aria-label="役と点数を読み上げる" onClick={() => { saidRef.current = speech; onSay(JSON.parse(speech), true, who); }} style={{ flex: "0 0 56px", minHeight: 52, padding: 0, borderRadius: 12, border: `1px solid ${t.bd}`, background: t.sf, color: t.tx, fontFamily: "inherit", fontSize: 18, lineHeight: 1.2, cursor: "pointer" }}>🔊<span style={{ display: "block", fontSize: 11, fontWeight: 800 }}>読む</span></button>}
         <button disabled={!best || reading === 1} onClick={() => onConfirm({ text: `${hanFuText} ${payText(han, han >= 5 ? 30 : fu, parent, tsumo)}`, han, fu, menzen, riichi: rch > 0, winner: who, loser, tsumo, parent, seat, round, yaku: best.yakuman || best.yaku, names: shortYaku(best.yakuman || [...best.yaku, ...(best.doraHan ? [["ドラ", best.doraHan]] : [])], round, seat) })} style={{
-          width: "100%", minHeight: 52, borderRadius: 12, border: "none", background: t.acB, color: "#fff", fontSize: 16, fontWeight: 800,
+          flex: 1, minWidth: 0, minHeight: 52, borderRadius: 12, border: "none", background: t.acB, color: "#fff", fontSize: 16, fontWeight: 800,
           cursor: best ? "pointer" : "default", opacity: best && reading !== 1 ? 1 : 0.4,
         }}>{confirmLabel || "この内容で確定"}</button>
+        </div>
         </div>
       </div>}
       </div>
@@ -4461,6 +4531,7 @@ function MahjongApp() {
   const [voiceRonOn, setVoiceRonOn] = useState(() => loadVoicePref("mj_voice_ron"));
   const [voiceRoundOn, setVoiceRoundOn] = useState(() => loadVoicePref("mj_voice_round"));
   const [voiceSeatOn, setVoiceSeatOn] = useState(() => loadVoicePref("mj_voice_seat"));
+  const [voiceCalcOn, setVoiceCalcOn] = useState(() => loadVoicePref("mj_voice_calc"));
   const saveVoicePref = (key, setter) => (on) => {
     setter(on);
     try { localStorage.setItem(key, on ? "1" : "0"); } catch {}
@@ -4470,25 +4541,44 @@ function MahjongApp() {
   const saveVoiceRon = saveVoicePref("mj_voice_ron", setVoiceRonOn);
   const saveVoiceRound = saveVoicePref("mj_voice_round", setVoiceRoundOn);
   const saveVoiceSeat = saveVoicePref("mj_voice_seat", setVoiceSeatOn);
+  const saveVoiceCalc = saveVoicePref("mj_voice_calc", setVoiceCalcOn);
+  // ── メンバーごとの声 { 名前: "f"（女性）/ "m"（男性） } ──
+  // 選んでいない人は男性（はじめから入っている声）。掛け声と、役・点数の読み上げに使う。局と席の読み上げは、だれの声でもないので変えない
+  const [voiceOf, setVoiceOf] = useState(() => { try { const v = JSON.parse(localStorage.getItem("mj_voice_of") || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } });
+  const editVoiceOf = (fn) => setVoiceOf(prev => { const next = fn(prev); try { localStorage.setItem("mj_voice_of", JSON.stringify(next)); } catch {} return next; });
+  const sexOf = (name) => (name && voiceOf[name] === "f" ? "f" : "m");
+  const pickVoice = (name, v) => { if (name) editVoiceOf(m => ({ ...m, [name]: v })); playVoice("リーチ", null, true, v); };   // 選んだ声で1回鳴らす
   const voiceOnFor = (text) =>
     text === "リーチ" ? voiceRiichiOn : text === "ツモ" ? voiceTsumoOn : text === "ロン" ? voiceRonOn : true;
   // 収録した掛け声。再生できない端末では音声合成にフォールバックする
-  const VOICE_FILES = { リーチ: "assets/voice/riichi.mp3", ロン: "assets/voice/ron.mp3", ツモ: "assets/voice/tsumo.mp3" };
+  const VOICE_FILES = { リーチ: "riichi.mp3", ロン: "ron.mp3", ツモ: "tsumo.mp3" };
   const voiceAudioRef = React.useRef({});
-  const voiceAudioFor = (text) => {
-    const src = VOICE_FILES[text];
-    if (!src) return null;
+  const voiceAudioFor = (text, sex) => {
+    if (!VOICE_FILES[text]) return null;
+    const src = `assets/voice/${sex === "f" ? "f/" : ""}${VOICE_FILES[text]}`;
     try {
-      if (!voiceAudioRef.current[text]) {
+      if (!voiceAudioRef.current[src]) {
         const a = new Audio(src);
         a.preload = "auto";
-        voiceAudioRef.current[text] = a;
+        voiceAudioRef.current[src] = a;
       }
-      return voiceAudioRef.current[text];
+      return voiceAudioRef.current[src];
     } catch { return null; }
   };
   // 押した瞬間に鳴るように、最初に読み込んでおく
-  React.useEffect(() => { Object.keys(VOICE_FILES).forEach(voiceAudioFor); }, []);
+  React.useEffect(() => { Object.keys(VOICE_FILES).forEach(x => { voiceAudioFor(x, "m"); voiceAudioFor(x, "f"); }); }, []);
+  // 端末の声で読むとき（音声ファイルを鳴らせないときの代わり）の声を選ぶ。男女の分かる声があればそれを、無ければ端末に任せる（男性は低くする）。
+  // 最近のiPhoneは、機械的な声しか一覧に出さない。名前で選べば、それは使われない
+  const setJaVoice = (u, sex) => {
+    u.lang = "ja-JP";
+    try {
+      const want = sex === "f" ? /kyoko|o-?ren|nanami|ayumi|haruka|sayaka|jp-x-(htm|jab)/i : /otoya|hattori|ichiro|keita|jp-x-(jac|jad)/i;
+      const l = (window.speechSynthesis.getVoices() || []).filter(v => v && /^ja/i.test(v.lang || "") && v.localService !== false && want.test(v.name || ""));
+      const v = l.find(x => /拡張|premium|enhanced/i.test(x.name || "")) || l[0];
+      if (v) { u.voice = v; return; }
+    } catch {}
+    if (sex !== "f") u.pitch = 0.7;
+  };
   // done を渡すと、読み上げが終わってから実行する（読み上げの途中で画面が変わらないように）。
   // 読み上げなし・音声が使えない端末では、待たずにその場で実行する
   // 牌を倒す「パシッ」（Web Audioでその場で合成。音声ファイルは持たない）。
@@ -4526,8 +4616,8 @@ function MahjongApp() {
     } catch {}
   };
 
-  // force は設定画面の試聴用（オフでも鳴らす）
-  const playVoice = (text, done, force) => {
+  // force は設定画面の試聴用（オフでも鳴らす） / sex = だれの声で（"f"=女性。sexOf(名前) で出す）
+  const playVoice = (text, done, force, sex = "m") => {
     let called = false;
     const finish = () => { if (called) return; called = true; if (done) done(); };
     if (!force && !voiceOnFor(text)) { finish(); return; }
@@ -4544,19 +4634,10 @@ function MahjongApp() {
         // 「！」を付けると端末によっては強めに読んでくれる。
         // ツモは素の表記だと平板に読まれがちなので促音で切る
         const u = new SpeechSynthesisUtterance((text === "ツモ" ? "ツモッ" : text) + "！");
-        u.lang = "ja-JP";
         u.rate = 1.15;    // 読み上げよりは、卓での掛け声に近い速さ
         u.pitch = 0.95;
         u.volume = 1;
-        // 日本語の声を選ぶ。拡張版・高品質版があればそちらを優先する。
-        // ここで失敗しても読み上げ自体は続ける
-        try {
-          const ja = (syn.getVoices() || []).filter(v => v && /^ja/i.test(v.lang || ""));
-          if (ja.length) {
-            const better = ja.find(v => /拡張|premium|enhanced|neural/i.test(v.name || ""));
-            u.voice = better || ja[0];
-          }
-        } catch {}
+        setJaVoice(u, sex);
         u.onend = finish;
         u.onerror = finish;
         syn.speak(u);
@@ -4564,7 +4645,7 @@ function MahjongApp() {
     };
     // 収録した掛け声を再生する。だめなら読み上げに切り替える
     const play = () => {
-      const a = voiceAudioFor(text);
+      const a = voiceAudioFor(text, sex);
       if (!a) { speak(); return; }
       try {
         a.currentTime = 0;
@@ -4591,24 +4672,26 @@ function MahjongApp() {
     const h = honba2 > 0 ? (H[honba2] || `${honba2}ホンバ`) : "";
     return h ? `${k}、${h}` : k;
   };
-  const speakJa = (text) => {
+  const stopJa = () => { try { const s = window.speechSynthesis; if (s && (s.speaking || s.pending)) s.cancel(); } catch {} };
+  const speakJa = (text, sex = "m") => {
     try {
       const syn = window.speechSynthesis;
       if (!syn) return;
-      syn.cancel();
+      stopJa();
       const u = new SpeechSynthesisUtterance(text);
-      u.lang = "ja-JP";
       u.rate = 1.05;
       u.volume = 1;
-      try {
-        const ja = (syn.getVoices() || []).filter(v => v && /^ja/i.test(v.lang || ""));
-        if (ja.length) {
-          const better = ja.find(v => /拡張|premium|enhanced|neural/i.test(v.name || ""));
-          u.voice = better || ja[0];
-        }
-      } catch {}
+      setJaVoice(u, sex);
       syn.speak(u);
     } catch {}
+  };
+  // 写真で計算した役・翻数・点数を、あがった人の声で読む（HandInput から呼ぶ）。名前の無い計算は、あなたの声で。
+  // parts が null なら止める。force は「読む」を押したとき（設定がオフでも読む）
+  const sayCalc = (parts, force, name) => {
+    if (!parts) { sayStop(); stopJa(); return; }
+    if (!force && !voiceCalcOn) return;
+    const sex = sexOf(name || myName);
+    stopJa(); sayPlay(parts, sex).catch(() => speakJa(speechText(parts), sex));
   };
   const speakRound = (wind, dealer, honba2) => speakJa(roundKana(wind, dealer, honba2));
 
@@ -4692,8 +4775,8 @@ function MahjongApp() {
     // 宣言したときだけ、演出と「リーチ」の声を出す（取り消しでは出さない）。声は、字が出るのに合わせる
     if (!declaredRiichi[i]) {
       playRiichiSound();
-      if (riichiFx) { setRiichiShow({ id: Date.now(), name: players[i], turn: turn || 0 }); setTimeout(() => playVoice("リーチ"), RIICHI_HIT * 1000 - 20); }
-      else playVoice("リーチ");
+      if (riichiFx) { setRiichiShow({ id: Date.now(), name: players[i], turn: turn || 0 }); setTimeout(() => playVoice("リーチ", null, false, sexOf(players[i])), RIICHI_HIT * 1000 - 20); }
+      else playVoice("リーチ", null, false, sexOf(players[i]));
       try { if (navigator.vibrate) navigator.vibrate(riichiFx ? [0, RIICHI_HIT * 1000, 60] : 15); } catch {}
     }
     setDeclaredRiichi(prev => {
@@ -8713,6 +8796,7 @@ input, select { padding: 10px 14px; }
         : nm + " さんをリストから消しますか？";
       if (!window.confirm(ask)) return;
       savePresetNames(presetNames.filter((_, i) => i !== idx));
+      editVoiceOf(m => { const { [nm]: _, ...rest } = m; return rest; });
       if (fid) {
         const next = { ...friendLinks }; delete next[fid]; saveFriendLinks(next);
         (async () => {
@@ -8760,6 +8844,11 @@ input, select { padding: 10px 14px; }
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
             <span style={{ fontSize: 12, fontWeight: 700, color: t.dm }}>登録済み（{presetNames.length}人）</span>
           </div>
+          {presetNames.length > 0 && (
+            <div style={{ fontSize: 11, color: t.dm, marginBottom: 4, lineHeight: 1.6 }}>
+              声は、リーチ・ロン・ツモと、役・点数の読み上げに使います
+            </div>
+          )}
           {presetNames.length > 1 && (
             <div style={{ fontSize: 11, color: t.dm, marginBottom: 8, lineHeight: 1.6 }}>
               行を<b style={{ color: t.tx }}>長押し</b>して、そのまま上下にドラッグで並べ替え
@@ -8794,7 +8883,7 @@ input, select { padding: 10px 14px; }
               onClickCapture={(e) => { if (nameSuppressClick.current) { e.preventDefault(); e.stopPropagation(); } }}
               onContextMenu={(e) => { if (nameDrag || nameSuppressClick.current) e.preventDefault(); }}
               style={{
-              display: "flex", alignItems: "center", gap: 8,
+              display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap",
               padding: "10px 0", borderBottom: i < presetNames.length - 1 ? `1px solid ${t.bd}33` : "none",
               position: "relative",
               transform: isDragging ? `translateY(${nd.offset}px) scale(1.01)` : shiftY ? `translateY(${shiftY}px)` : "none",
@@ -8867,6 +8956,9 @@ input, select { padding: 10px 14px; }
                     padding: "7px 12px", minHeight: 36, borderRadius: 8, border: `1px solid ${t.rd}55`,
                     background: t.rdS, color: t.rd, fontSize: 12, fontWeight: 700, cursor: "pointer",
                   }}>削除</button>
+                  <div style={{ flex: "1 0 100%", display: "flex", boxSizing: "border-box", paddingLeft: "min(36px, 9vw)" }}>
+                    <VoicePick t={t} small name={n} value={sexOf(n)} onPick={(v) => pickVoice(n, v)} />
+                  </div>
                 </>
               )}
             </div>
@@ -9652,6 +9744,7 @@ input, select { padding: 10px 14px; }
   const [addedMsg, setAddedMsg] = useState("");            // 直前に登録した名前
   const [addwhoBackTo, setAddwhoBackTo] = useState("members");
   const [newNameInput, setNewNameInput] = useState("");
+  const [newVoice, setNewVoice] = useState("m");           // 登録する人の声
   const [nameErr, setNameErr] = useState("");   // 名簿への追加で同じ名前だったとき
   const [editErr, setEditErr] = useState("");   // 名簿の編集で同じ名前になったとき
   const [editNameIdx, setEditNameIdx] = useState(null);
@@ -9675,6 +9768,7 @@ input, select { padding: 10px 14px; }
   // 始めたときに古い名前で登録し直され、友達への自動送信も止まってしまう
   const renameInGroups = (before, after) => {
     if (!before || !after || before === after) return;
+    editVoiceOf(m => { if (!(before in m)) return m; const { [before]: v, ...rest } = m; return { ...rest, [after]: v }; });   // 声の選択も、新しい名前へ移す
     setGroups(prev => {
       if (!prev.some(g => (g.members || []).includes(before))) return prev;
       const next = prev.map(g => ({ ...g, members: (g.members || []).map(m => (m === before ? after : m)) }));
@@ -10293,7 +10387,7 @@ input, select { padding: 10px 14px; }
       <div data-riichifx style={{ marginTop: 14, paddingTop: 6, borderTop: `1px solid ${t.bd}55` }}>
         {toggleRow("リーチの演出を出す", riichiFx, () => saveRiichiFx(!riichiFx))}
         <div style={{ fontSize: 11, color: t.dm, lineHeight: 1.7 }}>リーチを押すと、リーチ棒が飛んできて、大きな字が出ます（約2秒。押すとすぐ閉じます）。効果音は「音の設定」で、自分の音に変えられます</div>
-        <button onClick={() => { playRiichiSound(true); setRiichiShow({ id: Date.now(), name: (players[0] || "").trim() || myName || "プレーヤー", turn: 0 }); setTimeout(() => playVoice("リーチ", null, true), RIICHI_HIT * 1000 - 20); }} style={{ marginTop: 8, minHeight: 38, padding: "8px 14px", borderRadius: 9, cursor: "pointer", border: `1px solid ${t.bd}`, background: "transparent", color: t.ac, fontSize: 13, fontWeight: 700 }}>▶ 見てみる</button>
+        <button onClick={() => { playRiichiSound(true); setRiichiShow({ id: Date.now(), name: (players[0] || "").trim() || myName || "プレーヤー", turn: 0 }); setTimeout(() => playVoice("リーチ", null, true, sexOf((players[0] || "").trim() || myName)), RIICHI_HIT * 1000 - 20); }} style={{ marginTop: 8, minHeight: 38, padding: "8px 14px", borderRadius: 9, cursor: "pointer", border: `1px solid ${t.bd}`, background: "transparent", color: t.ac, fontSize: 13, fontWeight: 700 }}>▶ 見てみる</button>
       </div>
     </div>
     
@@ -10318,17 +10412,19 @@ input, select { padding: 10px 14px; }
         { label: "🎲 サイコロ音", desc: "振ったときにカラカラ…と鳴ります",
           on: diceSoundOn, save: saveDiceSound, preview: () => playDiceSound(true) },
         { label: "🀄 ロンの声", desc: "放銃した人を確定したときに「ロン！」",
-          on: voiceRonOn, save: saveVoiceRon, preview: () => playVoice("ロン", null, true) },
+          on: voiceRonOn, save: saveVoiceRon, preview: () => playVoice("ロン", null, true, sexOf(myName)) },
         { label: "🔴 リーチの声", desc: "リーチを宣言したときに「リーチ！」",
-          on: voiceRiichiOn, save: saveVoiceRiichi, preview: () => playVoice("リーチ", null, true) },
+          on: voiceRiichiOn, save: saveVoiceRiichi, preview: () => playVoice("リーチ", null, true, sexOf(myName)) },
         { label: "💥 リーチの効果音", desc: mySfx ? `自分で選んだ音：${mySfx.name}` : "リーチ棒が飛んでくる音。自分の音にも変えられます",
           on: riichiSfxOn, save: saveRiichiSfx, preview: () => playRiichiSound(true), more: sfxPicker },
         { label: "✋ ツモの声", desc: "ツモを選んだときに「ツモ！」",
-          on: voiceTsumoOn, save: saveVoiceTsumo, preview: () => playVoice("ツモ", null, true) },
+          on: voiceTsumoOn, save: saveVoiceTsumo, preview: () => playVoice("ツモ", null, true, sexOf(myName)) },
         { label: "📢 局の読み上げ", desc: "局の変わり目に「東一局」と読み上げます",
           on: voiceRoundOn, save: saveVoiceRound, preview: () => playRoundVoice("東", 0, 1, true) },
         { label: "🀫 席決めの牌の声", desc: "めくった牌に応じて「トン」など",
           on: voiceSeatOn, save: saveVoiceSeat, preview: () => playWindVoice("東", true) },
+        { label: "🧮 役と点数の読み上げ", desc: "写真で計算したとき、決定の前に役・合計の翻数・点数を読みます",
+          on: voiceCalcOn, save: saveVoiceCalc, preview: () => sayCalc(["リーチ", "ピンフ", "ドラ イチ", 8, "合計、サンハン", 8, "3900点"], true) },
       ].map((row, i) => (
         <div key={i} style={{
           // 狭い画面ではボタン類が下の行へ折り返す（文字を潰さない）
@@ -10363,10 +10459,9 @@ input, select { padding: 10px 14px; }
           {row.more && <div style={{ flex: "1 1 100%", minWidth: 0 }}>{row.more()}</div>}
         </div>
       ))}
-      <div style={{ fontSize: 10, color: t.dm, marginTop: 12, paddingTop: 12, borderTop: `1px solid ${t.bd}33`, lineHeight: 1.8 }}>
-        掛け声（リーチ・ロン・ツモ）と局の読み上げは収録した音声を再生します
-        （再生できない端末では端末の読み上げで代用）。音が出ないときは、本体の消音（マナーモード）が
-        入っていないか、音量が下がっていないかを確かめてください。
+      <div style={{ display: "grid", gap: 5, fontSize: 12, color: t.dm, marginTop: 12, paddingTop: 12, borderTop: `1px solid ${t.bd}33`, lineHeight: 1.7 }}>
+        {["リーチ・ロン・ツモと、|役・点数は、|その人の声で鳴ります。|女性・男性の声は、|メニューの「メンバー」で|1人ずつ選べます", "女性の声と、|役・点数の読み上げは、|合成音声です。|再生できない端末では、|端末の読み上げで代わりに読みます", "音が出ないときは、|本体の消音（マナーモード）と、|音量を確かめてください"]
+          .map((x, i) => <div key={i} style={{ display: "flex", gap: 4 }}><span style={{ flexShrink: 0 }}>・</span><span>{phrase(x)}</span></div>)}
       </div>
     </div>
     
@@ -10652,7 +10747,7 @@ input, select { padding: 10px 14px; }
               </div>
               {[
                 ["voice", "🔊", "音の設定",
-                  `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn].filter(Boolean).length}/7 がオン`],
+                  `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn, voiceCalcOn].filter(Boolean).length}/8 がオン`],
                 ["dice", "🎲", "サイコロ・リーチの演出", `サイコロの表示時間 ${diceHoldSec}秒・リーチの演出 ${riichiFx ? "オン" : "オフ"}`],
                 ["screen", "💡", "画面設定", "開いている間のスリープ防止"],
               ].map(([id, icon, title, sub]) => (
@@ -11645,9 +11740,12 @@ input, select { padding: 10px 14px; }
             {obErr && (
               <div style={{ fontSize: 12, color: t.rd, fontWeight: 700, lineHeight: 1.8, marginBottom: 12 }}>{obErr}</div>
             )}
+            <div style={{ fontSize: 12, fontWeight: 700, color: t.dm, marginBottom: 7 }}>リーチ・ロンなどの声</div>
+            <div style={{ marginBottom: 14 }}><VoicePick t={t} value={newVoice} onPick={(v) => { setNewVoice(v); pickVoice(null, v); }} /></div>
             <button style={{ ...actionBtn("p"), marginBottom: 0 }} onClick={() => {
               const nm = obNameInput.trim();
               if (!nm) { setObErr("名前を入れてください"); return; }
+              editVoiceOf(m => ({ ...m, [nm]: newVoice })); setNewVoice("m");
               finishOnboard(nm);
             }}>この名前ではじめる</button>
             <button style={{
@@ -11958,10 +12056,13 @@ input, select { padding: 10px 14px; }
                   </div>
                 </div>
               )}
+              {myName && !myEditing && (
+                <div style={{ marginTop: 12 }}><VoicePick t={t} name={myName} value={sexOf(myName)} onPick={(v) => pickVoice(myName, v)} /></div>
+              )}
               <div style={{ fontSize: 11, color: t.dm, lineHeight: 1.8, marginTop: 10, textWrap: "balance" }}>
-                {myName
-                  ? "名簿では「あなた」の印が付きます。友達に表示される名前もこれになります。"
-                  : "決めておくと、名簿に「あなた」の印が付き、友達に登録するときもそのまま使えます。"}
+                {phrase(myName
+                  ? "名簿では|「あなた」の印が|付きます。|友達に表示される名前も、|これになります。"
+                  : "決めておくと、|名簿に「あなた」の|印が付き、|友達に登録するときも|そのまま使えます。")}
               </div>
 
               {/* 自分のことは1か所にまとめる。個人IDとQRもここに置く */}
@@ -12425,7 +12526,7 @@ input, select { padding: 10px 14px; }
             {setOpen === "dice" && dicePanelCard()}
 
             {secHdr("voice", "🔊", "音の設定",
-              `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn].filter(Boolean).length}/7 がオン`)}
+              `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn, voiceCalcOn].filter(Boolean).length}/8 がオン`)}
             {setOpen === "voice" && voicePanelCard()}
 
             {secHdr("screen", "💡", "画面設定", "開いている間のスリープ防止")}
@@ -15029,7 +15130,7 @@ input, select { padding: 10px 14px; }
           {gsOpen === "dice" && dicePanelCard()}
 
           {gsHdr("voice", "🔊", "音の設定",
-            `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn].filter(Boolean).length}/7 がオン`)}
+            `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn, voiceCalcOn].filter(Boolean).length}/8 がオン`)}
           {gsOpen === "voice" && voicePanelCard()}
 
           {gsHdr("screen", "💡", "画面設定", "開いている間のスリープ防止")}
@@ -15087,7 +15188,7 @@ input, select { padding: 10px 14px; }
             </div>
             {pcGroups.length === 0 && (
               <div style={{ fontSize: 10, color: t.dm, marginBottom: 7, lineHeight: 1.7 }}>
-                いまの{PC}人をまとめて登録しておくと、次回からワンタップで呼び出せます
+                {phrase(`いまの${PC}人を|まとめて登録しておくと、|次回からワンタップで|呼び出せます`)}
                 {groups.length > 0 ? `（${PC === 3 ? 4 : 3}人のグループは${PC === 3 ? "四" : "三"}人麻雀で表示されます）` : ""}
               </div>
             )}
@@ -15167,6 +15268,7 @@ input, select { padding: 10px 14px; }
           {/* 席の並べ替え: 行を長押し→ドラッグ */}
           <div style={{ fontSize: 11, color: t.dm, textAlign: "center", marginBottom: 10, lineHeight: 1.7 }}>
             並べ替えは行を<b style={{ color: t.tx }}>長押し</b>して、そのまま上下にドラッグ
+            {window.innerWidth >= 300 && <><br />{phrase("右の👩👨を押すと、|その人の声（女性・男性）が|変わります")}</>}
           </div>
 
           {players.slice(0, PC).map((p, i) => {
@@ -15280,6 +15382,12 @@ input, select { padding: 10px 14px; }
                       })}
                       <option value="__custom__">✏️ 直接入力…</option>
                     </select>
+                  )}
+                  {!isCustom && p && window.innerWidth >= 300 && (
+                    <button data-seatvoice={i} aria-label={`${p}さんの声: ${sexOf(p) === "f" ? "女性" : "男性"}（押すと変わる）`} onClick={() => pickVoice(p, sexOf(p) === "f" ? "m" : "f")} style={{
+                      flexShrink: 0, width: "clamp(38px, 12vw, 46px)", minHeight: 44, padding: 0, borderRadius: 10, border: `1px solid ${t.bd}`, background: t.sf, color: t.tx,
+                      fontFamily: "inherit", fontSize: 11, fontWeight: 800, lineHeight: 1.3, cursor: "pointer",
+                    }}><span style={{ display: "block", fontSize: 16, lineHeight: 1.2 }}>{sexOf(p) === "f" ? "👩" : "👨"}</span>{sexOf(p) === "f" ? "女性" : "男性"}</button>
                   )}
                   <span style={{ flexShrink: 0, color: t.dm, fontSize: 20, lineHeight: 1.2, padding: "0 2px", touchAction: "none", cursor: "grab" }}>≡</span>
                 </div>
@@ -15627,7 +15735,7 @@ input, select { padding: 10px 14px; }
         setRonLoserPick(null);
         setGHan(null); setGFu(null); setGYaku(null); setFuGuide(null);
         setShowGW(true); setGStep(5);
-      });
+      }, false, sexOf(players[[...ronPick].sort((x, y) => ((x - i + PC) % PC) - ((y - i + PC) % PC))[0]]));
     };
     // 席順: players[0]=手前, [1]=右, [2]=向かい, [3]=左（反時計回り＝下家が右）
     // 卓（正方形）の一辺に対する比率で決める。端末サイズが変わっても重ならない
@@ -16203,7 +16311,7 @@ input, select { padding: 10px 14px; }
                     // 結果画面からの訂正で戻ってきた場合にgWinnerが空なので再設定する
                     if (ronPick.length === 1) setGWinner(ronPick[0]);
                     setShowGW(true); setGStep(5);
-                  });
+                  }, false, sexOf(players[ronPick[0]]));
                 }} style={{
                   width: "100%", height: "100%", borderRadius: 16, cursor: "pointer",
                   border: `2px solid ${t.gn}`, ...solid("gnP"),
@@ -16536,8 +16644,8 @@ input, select { padding: 10px 14px; }
                 <div style={{ fontSize: 12, color: t.dm, marginBottom: 4 }}>STEP 2</div>
                 <div style={question}>{phrase(`${players[gWinner] || "あがった人"}は、|どうやって|あがりましたか？`)}</div>
                 <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
-                  <button style={bigBtn(t.gn, t.gnS)} onClick={() => playVoice("ツモ", () => { setGTsumo(true); setGLoser(null); setGStep(4); })}>ツモ{bigSub("自分で引いた牌")}</button>
-                  <button style={bigBtn(t.rd, t.rdS)} onClick={() => playVoice("ロン", () => { setGTsumo(false); setGStep(3); })}>ロン{bigSub("人が捨てた牌")}</button>
+                  <button style={bigBtn(t.gn, t.gnS)} onClick={() => playVoice("ツモ", () => { setGTsumo(true); setGLoser(null); setGStep(4); }, false, sexOf(players[gWinner]))}>ツモ{bigSub("自分で引いた牌")}</button>
+                  <button style={bigBtn(t.rd, t.rdS)} onClick={() => playVoice("ロン", () => { setGTsumo(false); setGStep(3); }, false, sexOf(players[gWinner]))}>ロン{bigSub("人が捨てた牌")}</button>
                 </div>
               </div>
             )}
@@ -18654,7 +18762,8 @@ input, select { padding: 10px 14px; }
       const v = newNameInput.trim();
       const err = addPresetName(v);
       if (err) { setNameErr(err); setAddedMsg(""); return; }
-      setAddedMsg(v); setNewNameInput(""); setNameErr("");
+      editVoiceOf(m => ({ ...m, [v]: newVoice }));
+      setAddedMsg(`${v}」を${newVoice === "f" ? "女性" : "男性"}の声`); setNewNameInput(""); setNameErr("");
     };
     const goRegisterFirst = (what) => {
       setFrError(null); setFrNotice(null);
@@ -18693,11 +18802,11 @@ input, select { padding: 10px 14px; }
             <span key={k} style={{ display: "inline-block" }}>{x}</span>
           ))}</span>
         </span>
-        <span style={{ display: "block", fontSize: 12, color: t.dm, lineHeight: 1.9, marginBottom: 8, textWrap: "balance" }}>{desc}</span>
+        <span style={{ display: "block", fontSize: 12, color: t.dm, lineHeight: 1.9, marginBottom: 8, textWrap: "balance" }}>{phrase(desc)}</span>
         {marks.map(([ok, line], k) => (
           <span key={k} style={{ display: "flex", alignItems: "flex-start", gap: 7, marginTop: 4 }}>
             <span style={{ flexShrink: 0, fontSize: 12, fontWeight: 900, color: ok ? t.gn : t.rd }}>{ok ? "○" : "✕"}</span>
-            <span style={{ minWidth: 0, fontSize: 12, color: ok ? t.tx : t.dm, lineHeight: 1.8 }}>{line}</span>
+            <span style={{ minWidth: 0, fontSize: 12, color: ok ? t.tx : t.dm, lineHeight: 1.8 }}>{phrase(line)}</span>
           </span>
         ))}
       </button>
@@ -18712,33 +18821,33 @@ input, select { padding: 10px 14px; }
         </div>
 
         {wayCard("👤", ["名前だけ", "登録する"],
-          "その場で名前を打つだけ。相手がこのアプリを使っていなくても登録できます。",
+          "その場で|名前を打つだけ。|相手がこのアプリを|使っていなくても|登録できます。",
           [[true, "対局のメンバーに選べます"],
-           [false, "対局結果は共有されません（この端末の中だけの名前です）"]],
+           [false, "対局結果は|共有されません|（この端末の中だけの名前です）"]],
           () => { setAddNameOpen(v => !v); setNameErr(""); setAddedMsg(""); },
           addNameOpen ? "p" : undefined)}
 
         {addNameOpen && (
           <div style={{ ...card, padding: 16, marginBottom: 12, marginTop: -4 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: t.dm, marginBottom: 8 }}>名前を入れて「追加」</div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <input
-                value={newNameInput} autoFocus maxLength={10}
-                onChange={(e) => { setNewNameInput(e.target.value); if (nameErr) setNameErr(""); }}
-                onKeyDown={(e) => { if (e.key === "Enter") doAddName(); }}
-                placeholder="例）はじめ"
-                style={{ ...frInput, flex: 1, minWidth: 0 }} />
-              <button onClick={doAddName} disabled={!newNameInput.trim()} style={{
-                flex: "0 0 64px", borderRadius: 10, cursor: "pointer", border: "none",
-                background: newNameInput.trim() ? t.acB : t.bd, color: "#fff", fontSize: 13, fontWeight: 700,
-              }}>追加</button>
-            </div>
+            <div style={{ fontSize: 12, fontWeight: 700, color: t.dm, marginBottom: 8 }}>名前</div>
+            <input
+              value={newNameInput} autoFocus maxLength={10}
+              onChange={(e) => { setNewNameInput(e.target.value); if (nameErr) setNameErr(""); }}
+              onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+              placeholder="例）はじめ"
+              style={{ ...frInput, width: "100%", boxSizing: "border-box" }} />
+            <div style={{ fontSize: 12, fontWeight: 700, color: t.dm, margin: "14px 0 8px", lineHeight: 1.6 }}>{phrase("声（リーチ・ロン・ツモと、|役・点数の読み上げ）")}</div>
+            <VoicePick t={t} value={newVoice} onPick={(v) => { setNewVoice(v); pickVoice(null, v); }} />
+            <button onClick={doAddName} disabled={!newNameInput.trim()} style={{
+              width: "100%", minHeight: 48, marginTop: 12, borderRadius: 11, cursor: "pointer", border: "none",
+              background: newNameInput.trim() ? t.acB : t.bd, color: "#fff", fontSize: 15, fontWeight: 800,
+            }}>追加</button>
             {nameErr && (
               <div style={{ fontSize: 12, color: t.rd, fontWeight: 700, lineHeight: 1.8, marginTop: 8 }}>{nameErr}</div>
             )}
             {addedMsg && (
               <div style={{ fontSize: 12, color: t.gn, fontWeight: 700, lineHeight: 1.8, marginTop: 8, textWrap: "balance" }}>
-                ✓ 「{addedMsg}」を登録しました
+                ✓ 「{addedMsg}で登録しました
               </div>
             )}
             <div style={{ fontSize: 11, color: t.dm, lineHeight: 1.8, marginTop: 10, textWrap: "balance" }}>
@@ -18938,7 +19047,7 @@ input, select { padding: 10px 14px; }
     // 個人ID・復元キー・AIのキーのような「その人だけの鍵」は、ファイルが人の手に渡ることがあるので入れない
     const data = {
       version: 2, exportedAt: new Date().toISOString(), history: gameHistory,
-      leagues, presetNames, groups, defaultRules,
+      leagues, presetNames, groups, defaultRules, voiceOf,
     };
     const json = JSON.stringify(data, null, 2);
     const now = new Date();
@@ -19014,6 +19123,11 @@ input, select { padding: 10px 14px; }
         if (Array.isArray(data.presetNames)) {
           const names = data.presetNames.filter(isName).map(x => x.trim().slice(0, 20));
           updatePresetNames(prev => [...new Set([...prev, ...names])]);
+        }
+        // 声の選択。この端末で選んであるものは変えない
+        if (data.voiceOf && typeof data.voiceOf === "object" && !Array.isArray(data.voiceOf)) {
+          const add = Object.fromEntries(Object.entries(data.voiceOf).filter(([k, v]) => isName(k) && (v === "f" || v === "m")).slice(0, 300).map(([k, v]) => [k.trim().slice(0, 20), v]));
+          editVoiceOf(m => ({ ...add, ...m }));
         }
         if (Array.isArray(data.groups)) {
           const have = new Set(groups.map(g => String(g.id)));
@@ -19847,6 +19961,17 @@ input, select { padding: 10px 14px; }
     );
   };
 
+  // 役と点数を読む用意。写真の計算を開いたときと、みんなのスマホをつないだときに、使う声を先に取っておき、
+  // 次に画面を押したときに音なしで1回鳴らす（iPhoneは、こうしないとあとから鳴らせない）
+  const sayUse = voiceCalcOn && (photoUI || roomId) ? [...new Set([...players.slice(0, PC), myName].map(sexOf))].join("") : "";
+  React.useEffect(() => {
+    if (!sayUse) return;
+    [...sayUse].forEach(s => { sayLoad(s).catch(() => {}); });
+    if (SAY.ready) return;
+    const off = () => window.removeEventListener("click", f, true), f = () => { off(); sayUnlock(); };
+    window.addEventListener("click", f, true); return off;
+  }, [sayUse]);
+
   // 写真で点数計算の画面。どこから開いたかで、もう決まっていることと、確定したあとの行き先が変わる
   const PhotoScreen = () => {
     const { mode, file } = photoUI;
@@ -19880,6 +20005,7 @@ input, select { padding: 10px 14px; }
         }}
         fixed={mode === "hand" ? { who: gWinner, tsumo: gTsumo, loser: gLoser } : null}
         pc={calcPC} onPc={saveCalcPC} calcRound={cRound} onRound={setCRound}
+        onSay={(parts, force, who) => sayCalc(parts, force, inGame && who != null ? players[who] : null)}
         payText={payLine(n, rl.kiriage)}
         confirmLabel={mode === "win" ? "スコアに反映" : mode === "calc" ? "点数を大きく表示" : "この内容で確定"}
         footNote={mode === "win" && ["double", "triple"].includes(rl.multiRon) ? `2人以上が同時にロンしたときは、${HAND_AT}から1人ずつ写真を使えます` : null}
