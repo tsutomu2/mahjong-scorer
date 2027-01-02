@@ -4780,7 +4780,6 @@ function MahjongApp() {
   //  "win"     : 卓の「写真でアガリ」から（あがった人と、ツモ・ロンも写真の画面で選ぶ）
   //  "hand"    : アガリ入力の途中（翻数のところ）から
   //  "calc"    : 1局だけの計算
-  //  "calchand": 一局計算の途中（翻数のところ）から
   //  "wait"    : リーチの待ちを調べる（「写真でアガリ」の画面から切り替える）
   const [photoUI, setPhotoUI] = useState(null);
   const camOpen = useCamOpen();
@@ -14465,10 +14464,6 @@ input, select { padding: 10px 14px; }
                 onClick={() => { setPickedYaku([]); setPickerDora(0); setPickerUra(0); setPickerNaki(null); setGKnownNaki(null); setYakuPickerOpen(true); }}>
                 📖 役を選んで計算する
               </button>
-              <button style={{ ...actionBtn(), marginBottom: 12, padding: "15px 4px", whiteSpace: "nowrap", fontSize: "clamp(13px, 4vw, 15px)", color: t.gd, border: `1px solid ${t.gd}88`, fontWeight: 800 }}
-                onClick={() => setPhotoUI({ mode: "calchand", file: null })}>
-                📷 写真・牌から計算する
-              </button>
               <div style={{ fontSize: 12, color: t.dm, textAlign: "center", marginBottom: 10 }}>または直接選択</div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 9 }}>
                 {[1,2,3,4,5,6,7,8,9,10,11,12].map(h => (
@@ -19883,7 +19878,7 @@ input, select { padding: 10px 14px; }
           riichi: [0, 1, 2, 3].map(i => !!(declaredRiichi[i] || gRiichi[i])),
           label: `${wind}${gDealer + 1}局${gHonba ? ` ${gHonba}本場` : ""}`,
         }}
-        fixed={mode === "hand" ? { who: gWinner, tsumo: gTsumo, loser: gLoser } : mode === "calchand" ? { parent: cParent, tsumo: cTsumo, seat: cSeat, round: cRound } : null}
+        fixed={mode === "hand" ? { who: gWinner, tsumo: gTsumo, loser: gLoser } : null}
         pc={calcPC} onPc={saveCalcPC} calcRound={cRound} onRound={setCRound}
         payText={payLine(n, rl.kiriage)}
         confirmLabel={mode === "win" ? "スコアに反映" : mode === "calc" ? "点数を大きく表示" : "この内容で確定"}

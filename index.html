@@ -30875,22 +30875,7 @@ input, select { padding: 10px 14px; }
       setGKnownNaki(null);
       setYakuPickerOpen(true);
     }
-  }, "📖 役を選んで計算する"), React.createElement("button", {
-    style: {
-      ...actionBtn(),
-      marginBottom: 12,
-      padding: "15px 4px",
-      whiteSpace: "nowrap",
-      fontSize: "clamp(13px, 4vw, 15px)",
-      color: t.gd,
-      border: `1px solid ${t.gd}88`,
-      fontWeight: 800
-    },
-    onClick: () => setPhotoUI({
-      mode: "calchand",
-      file: null
-    })
-  }, "📷 写真・牌から計算する"), React.createElement("div", {
+  }, "📖 役を選んで計算する"), React.createElement("div", {
     style: {
       fontSize: 12,
       color: t.dm,
@@ -41568,11 +41553,6 @@ input, select { padding: 10px 14px; }
         who: gWinner,
         tsumo: gTsumo,
         loser: gLoser
-      } : mode === "calchand" ? {
-        parent: cParent,
-        tsumo: cTsumo,
-        seat: cSeat,
-        round: cRound
       } : null,
       pc: calcPC,
       onPc: saveCalcPC,
