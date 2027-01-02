@@ -5384,6 +5384,32 @@ const PhotoGuide = ({
     }
   }, "・", naki ? "" : "リーチ・一発・", "海底・河底・嶺上開花・搶槓"))));
 };
+const san = n => /(さん|くん|ちゃん|君|様|さま)$/.test(n) ? n : n + "さん";
+const closeBtn = (t, tight, low) => ({
+  flexShrink: 0,
+  minHeight: low ? 44 : window.innerHeight < 700 ? 48 : 54,
+  minWidth: tight ? 84 : 108,
+  padding: "8px 14px",
+  borderRadius: 13,
+  border: `2px solid ${t.ac}99`,
+  background: t.acS,
+  color: t.tx,
+  fontSize: tight ? 16 : 18,
+  fontWeight: 800,
+  whiteSpace: "nowrap",
+  cursor: "pointer",
+  fontFamily: "inherit"
+});
+const SPEC_NOTE = {
+  一発: ["イッパツ", "一発", "1翻・鳴くと付かない", "リーチしたあと、次の自分のツモまでにあがること。そのあいだに、だれかがポン・チー・カンをすると付きません。"],
+  ダブルリーチ: ["ダブルリーチ", "ダブル立直", "2翻・鳴くと付かない", "自分の最初の捨て牌で、リーチすること。その前に、だれかがポン・チー・カンをしていると付きません。"],
+  海底: ["ハイテイ", "海底摸月", "1翻・鳴いていても付く", "その局の最後の1枚をツモって、あがること。"],
+  河底: ["ホウテイ", "河底撈魚", "1翻・鳴いていても付く", "その局の最後に捨てられた牌で、ロンすること。"],
+  嶺上開花: ["リンシャンカイホウ", "嶺上開花", "1翻・鳴いていても付く", "カンをしたあとに引く1枚（嶺上牌）で、あがること。"],
+  搶槓: ["チャンカン", "搶槓", "1翻・鳴いていても付く", "ほかの人が、ポンした組に4枚目を足してカンしたとき、その牌でロンすること。"],
+  天和: ["テンホウ", "天和", "役満", "親が、はじめに配られた14枚で、もうあがっていること。"],
+  地和: ["チーホウ", "地和", "役満", "子が、最初のツモであがること。その前に、だれかがポン・チー・カンをしていると付きません。"]
+};
 function HandInput({
   t,
   renderTile,
@@ -5482,6 +5508,51 @@ function HandInput({
   const aka = tiles.filter(x => x.red).length + melds.reduce((a, m) => a + (m.red || 0), 0);
   const dora = doraSet === null ? aka : doraSet;
   const waits = tiles.length === need - 1 ? handWaits(tiles.map(x => x.id), plain).filter(id => used[id] < 4) : [];
+  const [yakuNote, setYakuNote] = useState(null),
+    holdRef = React.useRef({
+      t: null,
+      fired: false,
+      at: 0
+    });
+  const closeNote = () => {
+    if (Date.now() - holdRef.current.at > 350) setYakuNote(null);
+  };
+  React.useEffect(() => {
+    if (!yakuNote) return;
+    CAM.set(() => setYakuNote(null));
+    return () => CAM.set(null);
+  }, [!!yakuNote]);
+  React.useEffect(() => () => clearTimeout(holdRef.current.t), []);
+  const hold = (k, onClick) => {
+    const h = holdRef.current,
+      stop = () => clearTimeout(h.t);
+    return {
+      onPointerDown: () => {
+        h.fired = false;
+        stop();
+        h.t = setTimeout(() => {
+          h.fired = true;
+          h.at = Date.now();
+          try {
+            if (navigator.vibrate) navigator.vibrate(12);
+          } catch {}
+          setYakuNote(k);
+        }, 450);
+      },
+      onPointerUp: stop,
+      onPointerLeave: stop,
+      onPointerCancel: stop,
+      onContextMenu: e => e.preventDefault(),
+      onClick: () => {
+        stop();
+        if (h.fired) {
+          h.fired = false;
+          return;
+        }
+        onClick();
+      }
+    };
+  };
   const started = manual || !!photo;
   const asking = started && q !== null,
     showTiles = started && !asking && reading !== 1 && !sub;
@@ -5946,7 +6017,48 @@ function HandInput({
     keyF: [17, 21, 28][room],
     cols: room || colW - 50 < 310 ? 4 : 8
   };
-  const chip = (on, label, onClick, dis, st2) => React.createElement("button", {
+  const chip = (on, label, onClick, dis, st2, info) => info ? React.createElement("button", {
+    key: String(label),
+    "data-yakubtn": info,
+    "aria-disabled": !!dis,
+    "aria-pressed": on,
+    ...hold(info, dis ? () => {} : onClick),
+    style: {
+      minWidth: 0,
+      minHeight: 44,
+      padding: "4px 6px",
+      borderRadius: 11,
+      cursor: dis ? "default" : "pointer",
+      whiteSpace: "nowrap",
+      overflow: "hidden",
+      containerType: "size",
+      border: `2px solid ${on ? t.ac : t.bd}`,
+      background: on ? t.acS : t.sf,
+      color: on ? t.ac : t.tx,
+      fontWeight: 800,
+      lineHeight: 1.35,
+      touchAction: "manipulation",
+      WebkitTouchCallout: "none",
+      WebkitUserSelect: "none",
+      userSelect: "none",
+      ...st2
+    }
+  }, React.createElement("span", {
+    style: {
+      display: "flex",
+      flexDirection: "column",
+      alignItems: "center",
+      justifyContent: "center",
+      height: "100%",
+      opacity: dis ? 0.35 : 1
+    }
+  }, (Array.isArray(label) ? label : [null, label]).map((x, i, a) => x && React.createElement("span", {
+    key: i,
+    style: {
+      fontSize: a[0] === null ? "clamp(14px, min(34cqh, 13cqw), 24px)" : i ? "clamp(14px, min(30cqh, 15cqw), 24px)" : "clamp(11px, min(20cqh, 11cqw), 15px)",
+      color: i || on ? undefined : t.dm
+    }
+  }, x)))) : React.createElement("button", {
     key: String(label),
     disabled: dis,
     "aria-pressed": on,
@@ -6033,7 +6145,7 @@ function HandInput({
   const padTitle = !pad ? "" : pad.mode === "add" ? `追加する牌（あと${Math.max(0, need - tiles.length)}枚）` : pad.mode === "edit" ? "この牌を直す" : pad.mode === "kind" ? "どれをしましたか？" : pad.kind === "chi" ? "チーした3枚のうち、一番小さい牌" : `${KIND[pad.kind]}した牌`;
   const cur = pad && pad.mode === "edit" ? tiles[pad.i] : null;
   const windOf = i => "東南西北"[(i - game.dealer + pc) % pc];
-  const subj = sub ? "あなた" : game && who !== null ? game.names[who] : "あがった人";
+  const subj = sub && game ? san(game.names[sub.who]) : game && who !== null ? san(game.names[who]) : "あがった人";
   const windName = w => TILE_PARTS(w)[0];
   const answerText = !answered ? "" : game ? `あがった人 ${game.names[who]}${tsumo ? "（ツモ）" : `・ロンされた人 ${game.names[loser]}`}` : `${windName(round)}場・${windName(seat)}の席（${parent ? "親" : "子"}）の${tsumo ? "ツモ" : "ロン"}${pc === 3 ? "・三人麻雀" : ""}`;
   const readOK = !!(photo && !reading && note && note.ok);
@@ -6063,7 +6175,9 @@ function HandInput({
   const qGrid = {
     display: "grid",
     gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-    gap: 8
+    gap: 8,
+    gridAutoRows: "minmax(68px, 1fr)",
+    flex: "1 1 auto"
   };
   const qBtn = (on, label, onClick, sub, small) => React.createElement("button", {
     key: label + (sub || ""),
@@ -6071,10 +6185,11 @@ function HandInput({
     "aria-pressed": on,
     onClick: onClick,
     style: {
+      containerType: "size",
       minHeight: 68,
       minWidth: 0,
-      padding: "8px 6px",
-      borderRadius: 12,
+      padding: "6px",
+      borderRadius: 13,
       border: `2px solid ${on ? t.ac : t.bd}`,
       background: on ? t.acS : t.sf,
       color: t.tx,
@@ -6086,7 +6201,7 @@ function HandInput({
   }, sub && React.createElement("span", {
     style: {
       display: "block",
-      fontSize: 12,
+      fontSize: "clamp(12px, min(14cqh, 9cqw), 17px)",
       color: t.dm
     }
   }, sub), React.createElement("span", {
@@ -6094,10 +6209,11 @@ function HandInput({
       display: "block",
       overflow: "hidden",
       ...(small ? {
-        fontSize: tight ? 12 : 13,
+        fontSize: `clamp(${tight ? 12 : 13}px, min(20cqh, ${Math.floor(92 / Math.max(4, Math.min(8, label.length)))}cqw), 22px)`,
         overflowWrap: "anywhere",
         maxHeight: "2.7em"
       } : {
+        fontSize: `clamp(${tight && label.length > 5 ? 15 : 17}px, min(24cqh, ${Math.floor(88 / Math.max(3, label.length))}cqw), 30px)`,
         textOverflow: "ellipsis",
         whiteSpace: "nowrap"
       })
@@ -6135,7 +6251,86 @@ function HandInput({
       paddingLeft: "env(safe-area-inset-left)",
       paddingRight: "env(safe-area-inset-right)"
     }
+  }, yakuNote && SPEC_NOTE[yakuNote] && React.createElement("div", {
+    "data-yakunote": true,
+    role: "dialog",
+    "aria-label": yakuNote + "の説明",
+    onClick: closeNote,
+    style: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      zIndex: 20,
+      background: "rgba(0,0,0,0.82)",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      padding: 18,
+      WebkitUserSelect: "none",
+      userSelect: "none"
+    }
   }, React.createElement("div", {
+    onClick: e => e.stopPropagation(),
+    style: {
+      width: "100%",
+      maxWidth: 400,
+      maxHeight: "100%",
+      overflowY: "auto",
+      boxSizing: "border-box",
+      background: t.card,
+      border: `1px solid ${t.bd}`,
+      borderRadius: 16,
+      padding: 20,
+      textAlign: "center"
+    }
+  }, React.createElement("div", {
+    style: {
+      fontSize: 14,
+      fontWeight: 700,
+      color: t.dm
+    }
+  }, SPEC_NOTE[yakuNote][0]), React.createElement("div", {
+    style: {
+      fontSize: 28,
+      fontWeight: 900,
+      lineHeight: 1.35
+    }
+  }, SPEC_NOTE[yakuNote][1]), React.createElement("div", {
+    style: {
+      fontSize: 15,
+      fontWeight: 800,
+      color: t.gd,
+      lineHeight: 1.6
+    }
+  }, SPEC_NOTE[yakuNote][2]), React.createElement("div", {
+    style: {
+      fontSize: 16,
+      lineHeight: 1.85,
+      textAlign: "left",
+      textWrap: "balance",
+      margin: "14px 0 16px",
+      padding: 14,
+      borderRadius: 11,
+      background: t.sf,
+      border: `1px solid ${t.bd}`
+    }
+  }, SPEC_NOTE[yakuNote][3]), React.createElement("button", {
+    onClick: closeNote,
+    style: {
+      width: "100%",
+      minHeight: 56,
+      borderRadius: 13,
+      border: "none",
+      background: t.acB,
+      color: "#fff",
+      fontSize: 18,
+      fontWeight: 800,
+      cursor: "pointer",
+      fontFamily: "inherit"
+    }
+  }, "とじる"))), React.createElement("div", {
     style: {
       flexShrink: 0,
       background: t.card,
@@ -6185,18 +6380,7 @@ function HandInput({
     }
   }, answerText)), React.createElement("button", {
     onClick: onCancel,
-    style: {
-      minHeight: 40,
-      padding: "8px 14px",
-      borderRadius: 10,
-      border: `1px solid ${t.bd}`,
-      background: t.sf,
-      color: t.tx,
-      fontSize: 13,
-      fontWeight: 700,
-      cursor: "pointer",
-      flexShrink: 0
-    }
+    style: closeBtn(t, tight, side)
   }, "やめる"))), React.createElement("div", {
     style: {
       flex: "1 1 auto",
@@ -6216,7 +6400,12 @@ function HandInput({
       padding: "10px 12px 4px"
     }
   }, React.createElement("div", {
-    style: inner
+    style: asking ? {
+      ...inner,
+      minHeight: "100%",
+      display: "flex",
+      flexDirection: "column"
+    } : inner
   }, !route && !sub && !manual && !(window.claude && window.claude.use) && React.createElement("div", {
     style: box
   }, React.createElement("div", {
@@ -6408,7 +6597,8 @@ function HandInput({
       padding: 8,
       display: "flex",
       alignItems: "center",
-      gap: 10
+      gap: 10,
+      flexShrink: 0
     }
   }, React.createElement("img", {
     src: photo.url,
@@ -6417,6 +6607,7 @@ function HandInput({
       width: 84,
       height: 48,
       objectFit: "cover",
+      objectPosition: "0% 50%",
       borderRadius: 7,
       background: "#000",
       flexShrink: 0
@@ -6479,14 +6670,25 @@ function HandInput({
     "data-ask": q,
     style: {
       ...box,
-      padding: tight ? "14px 10px" : 16
+      padding: tight ? "14px 10px" : 16,
+      flex: "1 0 auto",
+      display: "flex",
+      flexDirection: "column",
+      boxSizing: "border-box",
+      maxHeight: q === "yaku" ? 860 : {
+        who: 470,
+        naki: 320,
+        riichi: 320,
+        how: 520
+      }[q]
     }
   }, React.createElement("div", {
     style: {
       display: "flex",
       alignItems: "center",
       gap: 5,
-      marginBottom: 12
+      marginBottom: 12,
+      flexShrink: 0
     }
   }, asks.map((k, n) => React.createElement("span", {
     key: k,
@@ -6523,7 +6725,7 @@ function HandInput({
     naki: "ポン・チー・カンのこと。|暗カンだけなら「鳴いていない」",
     riichi: "",
     how: "",
-    yaku: `${subj}に|あてはまるものだけ押す`
+    yaku: `${subj}に|あてはまるものだけ|（長押しで説明）`
   }[q])), q === "who" && (game ? React.createElement(React.Fragment, null, React.createElement("div", {
     style: qGrid
   }, game.names.map((n, i) => qBtn(who === i, n, () => answerWho(i), windOf(i) + (i === game.dealer ? "（親）" : "")))), onWait && photo && React.createElement("button", {
@@ -6558,46 +6760,32 @@ function HandInput({
     }
   }, phrase("ロンなら、|ロンされた人（牌を捨てた人）を押す")), React.createElement("div", {
     style: {
-      display: "grid",
-      gridTemplateColumns: `repeat(${pc - 1}, minmax(0, 1fr))`,
-      gap: 8
+      ...qGrid,
+      gridTemplateColumns: `repeat(${pc - 1}, minmax(0, 1fr))`
     }
   }, game.names.map((n, i) => i === who ? null : qBtn(how === i, n, () => answerHow(i), windOf(i), true))))), q === "yaku" && React.createElement(React.Fragment, null, React.createElement("div", {
     style: {
       display: "grid",
       gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
       gap: 8,
-      marginBottom: 14
+      marginBottom: 14,
+      flex: "1 1 auto",
+      gridAutoRows: `minmax(${Z.chip}px, 1fr)`
     }
   }, riichiA && chip(ippatsu, "一発", () => {
     setIppatsu(v => !v);
     if (spec === "rinshan") setSpec(null);
-  }, false, {
-    minHeight: Z.chip,
-    fontSize: Z.chipF
-  }), riichiA && chip(dbl, "ダブルリーチ", () => setDbl(v => !v), false, {
-    minHeight: Z.chip,
-    fontSize: tight ? 14 : Z.chipF
-  }), chip(spec === "haitei", tsumo ? ["ハイテイ", "海底"] : ["ホウテイ", "河底"], () => setSpec(v => v === "haitei" ? null : "haitei"), false, {
-    minHeight: Z.chip,
-    fontSize: Z.chipF
-  }), tsumo ? chip(spec === "rinshan", ["リンシャン", "嶺上開花"], () => {
+  }, false, null, "一発"), riichiA && chip(dbl, "ダブルリーチ", () => setDbl(v => !v), false, null, "ダブルリーチ"), chip(spec === "haitei", tsumo ? ["ハイテイ", "海底"] : ["ホウテイ", "河底"], () => setSpec(v => v === "haitei" ? null : "haitei"), false, null, tsumo ? "海底" : "河底"), tsumo ? chip(spec === "rinshan", ["リンシャン", "嶺上開花"], () => {
     setSpec(v => v === "rinshan" ? null : "rinshan");
     setIppatsu(false);
-  }, !kanOK, {
-    minHeight: Z.chip,
-    fontSize: Z.chipF
-  }) : chip(spec === "chankan", ["チャンカン", "搶槓"], () => setSpec(v => v === "chankan" ? null : "chankan"), false, {
-    minHeight: Z.chip,
-    fontSize: Z.chipF
-  }), canTenho && chip(spec === "tenho", parent ? ["テンホウ", "天和"] : ["チーホウ", "地和"], () => setSpec(v => v === "tenho" ? null : "tenho"), false, {
-    minHeight: Z.chip,
-    fontSize: Z.chipF
-  })), React.createElement("div", {
+  }, !kanOK, null, "嶺上開花") : chip(spec === "chankan", ["チャンカン", "搶槓"], () => setSpec(v => v === "chankan" ? null : "chankan"), false, null, "搶槓"), canTenho && chip(spec === "tenho", parent ? ["テンホウ", "天和"] : ["チーホウ", "地和"], () => setSpec(v => v === "tenho" ? null : "tenho"), false, null, parent ? "天和" : "地和")), React.createElement("div", {
     "data-dorabox": true,
     style: {
       borderTop: `1px solid ${t.bd}`,
-      paddingTop: 14
+      paddingTop: 14,
+      flex: "2.2 1 auto",
+      display: "flex",
+      flexDirection: "column"
     }
   }, React.createElement("div", {
     style: {
@@ -6605,7 +6793,8 @@ function HandInput({
       alignItems: "center",
       justifyContent: "space-between",
       gap: 8,
-      marginBottom: room ? 12 : 10
+      marginBottom: room ? 12 : 10,
+      flexShrink: 0
     }
   }, React.createElement("div", {
     style: {
@@ -6664,7 +6853,9 @@ function HandInput({
     style: {
       display: "grid",
       gridTemplateColumns: `repeat(${Z.cols}, minmax(0, 1fr))`,
-      gap: room ? 8 : 5
+      gap: room ? 8 : 5,
+      flex: "1 1 auto",
+      gridAutoRows: `minmax(${Z.key}px, 1fr)`
     }
   }, [1, 2, 3, 4, 5, 6, 7, 8].map(n => React.createElement("button", {
     key: n,
@@ -6673,7 +6864,8 @@ function HandInput({
     "aria-pressed": dora === n,
     onClick: () => setDoraSet(dora === n ? 0 : n),
     style: {
-      height: Z.key,
+      containerType: "size",
+      minHeight: Z.key,
       padding: 0,
       borderRadius: room ? 12 : 9,
       border: `2px solid ${dora === n ? t.gd : t.bd}`,
@@ -6683,7 +6875,11 @@ function HandInput({
       fontWeight: 900,
       cursor: "pointer"
     }
-  }, n))), aka > 0 && (doraSet === null || doraSet < aka) && React.createElement("div", {
+  }, React.createElement("span", {
+    style: {
+      fontSize: `clamp(${Z.keyF}px, min(42cqh, 46cqw), 44px)`
+    }
+  }, n)))), aka > 0 && (doraSet === null || doraSet < aka) && React.createElement("div", {
     "data-aka": true,
     style: {
       fontSize: 12,
@@ -7828,18 +8024,7 @@ function WaitInput({
     }
   }, windOf(who), " ", game.names[who])), React.createElement("button", {
     onClick: onClose,
-    style: {
-      minHeight: 40,
-      padding: "8px 14px",
-      borderRadius: 10,
-      border: `1px solid ${t.bd}`,
-      background: t.sf,
-      color: t.tx,
-      fontSize: 13,
-      fontWeight: 700,
-      cursor: "pointer",
-      flexShrink: 0
-    }
+    style: closeBtn(t, tight, side)
   }, "とじる"))), React.createElement("div", {
     style: {
       flex: "1 1 auto",
@@ -9209,13 +9394,13 @@ function SubApp({
     };
     const body = React.createElement(React.Fragment, null, React.createElement("span", {
       style: {
-        fontSize: "clamp(14px, 4.2vw, 17px)",
+        fontSize: "clamp(14px, 4.6vw, 20px)",
         fontWeight: 900,
         whiteSpace: "nowrap"
       }
     }, icon, " ", title), React.createElement("span", {
       style: {
-        fontSize: 11,
+        fontSize: small ? 11 : 12,
         fontWeight: 700,
         whiteSpace: "nowrap"
       }
@@ -9251,7 +9436,10 @@ function SubApp({
   return React.createElement("div", {
     "data-sub": true,
     style: {
-      minHeight: "100vh",
+      minHeight: window.innerHeight,
+      boxSizing: "border-box",
+      display: "flex",
+      flexDirection: "column",
       background: t.bg,
       color: t.tx,
       fontFamily: "'Noto Sans JP','Hiragino Kaku Gothic ProN',system-ui,sans-serif",
@@ -9260,7 +9448,11 @@ function SubApp({
   }, React.createElement("div", {
     style: {
       maxWidth: window.innerWidth > window.innerHeight && window.innerWidth >= 560 && (hasScore || idle && last) ? 860 : 440,
-      margin: "0 auto"
+      width: "100%",
+      margin: "0 auto",
+      flex: "1 1 auto",
+      display: "flex",
+      flexDirection: "column"
     }
   }, demo && React.createElement("div", {
     "data-demo": true,
@@ -9460,9 +9652,11 @@ function SubApp({
     "aria-label": "人を変える",
     onClick: () => {
       setMe(null);
-      try {
-        localStorage.removeItem("mj_sub");
-      } catch {}
+      if (!demo) {
+        try {
+          localStorage.removeItem("mj_sub");
+        } catch {}
+      }
       net.remove(`rooms/${room}/members/${uid}`).catch(() => {});
     },
     style: {
@@ -9532,10 +9726,14 @@ function SubApp({
       textAlign: "center"
     }
   }, st.last ? phrase("前の局：|" + st.last) : ""), React.createElement("div", {
+    "data-acts": true,
     style: {
       display: "flex",
       gap: 10,
-      marginTop: 8
+      marginTop: 8,
+      flex: "1 1 auto",
+      minHeight: 64,
+      maxHeight: 132
     }
   }, act("wait", "🀄", "リーチの待ち", st.key === false ? "待ち牌と点数" : "写真で待ちと点数", t.ac, openWait, waitSeen()), st.win !== false && act("win", "📷", "アガった！", "手牌を撮る", t.gd, openShoot, shotSeen())), st.key !== false && st.win !== false && React.createElement("button", {
     onClick: () => openShoot(null),
@@ -40184,17 +40382,7 @@ input, select { padding: 10px 14px; }
       }
     }, "スマホをつなぐ"), React.createElement("button", {
       onClick: () => setRoomOpen(false),
-      style: {
-        minHeight: 40,
-        padding: "8px 14px",
-        borderRadius: 10,
-        border: `1px solid ${t.bd}`,
-        background: t.sf,
-        color: t.tx,
-        fontSize: 13,
-        fontWeight: 700,
-        cursor: "pointer"
-      }
+      style: closeBtn(t, window.innerWidth < 350, window.innerHeight < 500)
     }, "とじる")), !ready && React.createElement("div", {
       style: {
         ...b,

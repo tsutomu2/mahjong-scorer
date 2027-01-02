@@ -2177,6 +2177,22 @@ const PhotoGuide = ({ t, renderTile, w }) => {
   );
 };
 
+// 名前に「さん」を付ける（もう付いている名前には付けない）
+const san = (n) => (/(さん|くん|ちゃん|君|様|さま)$/.test(n) ? n : n + "さん");
+// 写真の画面の「とじる」「やめる」。卓の上でも押しやすい大きさにする
+const closeBtn = (t, tight, low) => ({ flexShrink: 0, minHeight: low ? 44 : window.innerHeight < 700 ? 48 : 54, minWidth: tight ? 84 : 108, padding: "8px 14px", borderRadius: 13, border: `2px solid ${t.ac}99`, background: t.acS, color: t.tx, fontSize: tight ? 16 : 18, fontWeight: 800, whiteSpace: "nowrap", cursor: "pointer", fontFamily: "inherit" });
+// 写真のあとの質問で、役のボタンを長押しすると出す説明 [読み, 名前, 翻, 説明]
+const SPEC_NOTE = {
+  一発: ["イッパツ", "一発", "1翻・鳴くと付かない", "リーチしたあと、次の自分のツモまでにあがること。そのあいだに、だれかがポン・チー・カンをすると付きません。"],
+  ダブルリーチ: ["ダブルリーチ", "ダブル立直", "2翻・鳴くと付かない", "自分の最初の捨て牌で、リーチすること。その前に、だれかがポン・チー・カンをしていると付きません。"],
+  海底: ["ハイテイ", "海底摸月", "1翻・鳴いていても付く", "その局の最後の1枚をツモって、あがること。"],
+  河底: ["ホウテイ", "河底撈魚", "1翻・鳴いていても付く", "その局の最後に捨てられた牌で、ロンすること。"],
+  嶺上開花: ["リンシャンカイホウ", "嶺上開花", "1翻・鳴いていても付く", "カンをしたあとに引く1枚（嶺上牌）で、あがること。"],
+  搶槓: ["チャンカン", "搶槓", "1翻・鳴いていても付く", "ほかの人が、ポンした組に4枚目を足してカンしたとき、その牌でロンすること。"],
+  天和: ["テンホウ", "天和", "役満", "親が、はじめに配られた14枚で、もうあがっていること。"],
+  地和: ["チーホウ", "地和", "役満", "子が、最初のツモであがること。その前に、だれかがポン・チー・カンをしていると付きません。"],
+};
+
 // ── 写真（または手で並べた牌）から点数を出す画面 ──
 // game = 対局中の情報 { names, pc, dealer, round, honba, unit, sticks, riichi, label } / null = 1局だけの計算（人数は pc、変えたら onPc）
 // fixed = すでに決まっていること（対局: { who, tsumo, loser } / 1局計算: { parent, tsumo }）
@@ -2248,6 +2264,20 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
   const aka = tiles.filter(x => x.red).length + melds.reduce((a, m) => a + (m.red || 0), 0);
   const dora = doraSet === null ? aka : doraSet;   // 選ぶまでは、写っている赤ドラの数を入れておく
   const waits = tiles.length === need - 1 ? handWaits(tiles.map(x => x.id), plain).filter(id => used[id] < 4) : [];
+
+  // 役のボタンを長押しすると、役の説明を出す（すぐ離せば、ふつうに選ぶ）
+  const [yakuNote, setYakuNote] = useState(null), holdRef = React.useRef({ t: null, fired: false, at: 0 });
+  const closeNote = () => { if (Date.now() - holdRef.current.at > 350) setYakuNote(null); };   // 長押しの指を離したときに、すぐ閉じてしまわないように
+  React.useEffect(() => { if (!yakuNote) return; CAM.set(() => setYakuNote(null)); return () => CAM.set(null); }, [!!yakuNote]);
+  React.useEffect(() => () => clearTimeout(holdRef.current.t), []);
+  const hold = (k, onClick) => {
+    const h = holdRef.current, stop = () => clearTimeout(h.t);
+    return {
+      onPointerDown: () => { h.fired = false; stop(); h.t = setTimeout(() => { h.fired = true; h.at = Date.now(); try { if (navigator.vibrate) navigator.vibrate(12); } catch {} setYakuNote(k); }, 450); },
+      onPointerUp: stop, onPointerLeave: stop, onPointerCancel: stop, onContextMenu: (e) => e.preventDefault(),
+      onClick: () => { stop(); if (h.fired) { h.fired = false; return; } onClick(); },
+    };
+  };
 
   // 出すものは必要になってから: 撮る前=カメラだけ / 撮ったら=質問を1つずつ / 全部答えたら=牌と点数
   const started = manual || !!photo;
@@ -2465,7 +2495,13 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
   const room = side ? 0 : vh >= 740 ? 2 : vh >= 640 ? 1 : 0;
   const Z = { chip: [52, 48, 60][room], chipF: [14, 14, 17][room], lab: [13, 15, 18][room], sub: [12, 12, 13][room], step: [44, 52, 64][room], stepF: [19, 24, 32][room], num: [22, 30, 44][room], numW: [34, 44, 62][room], key: [44, 50, 66][room], keyF: [17, 21, 28][room], cols: room || colW - 50 < 310 ? 4 : 8 };
   // label を [小さい字, 大きい字] にすると2段になる
-  const chip = (on, label, onClick, dis, st2) => (
+  // info = 長押しで説明を出す役の名前。大きさは入れ物に合わせて伸び、字も一緒に大きくなる
+  const chip = (on, label, onClick, dis, st2, info) => info ? (
+    <button key={String(label)} data-yakubtn={info} aria-disabled={!!dis} aria-pressed={on} {...hold(info, dis ? () => {} : onClick)} style={{
+      minWidth: 0, minHeight: 44, padding: "4px 6px", borderRadius: 11, cursor: dis ? "default" : "pointer", whiteSpace: "nowrap", overflow: "hidden", containerType: "size",
+      border: `2px solid ${on ? t.ac : t.bd}`, background: on ? t.acS : t.sf, color: on ? t.ac : t.tx, fontWeight: 800, lineHeight: 1.35, touchAction: "manipulation", WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none", ...st2,
+    }}><span style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", height: "100%", opacity: dis ? 0.35 : 1 }}>{(Array.isArray(label) ? label : [null, label]).map((x, i, a) => x && <span key={i} style={{ fontSize: a[0] === null ? "clamp(14px, min(34cqh, 13cqw), 24px)" : i ? "clamp(14px, min(30cqh, 15cqw), 24px)" : "clamp(11px, min(20cqh, 11cqw), 15px)", color: i || on ? undefined : t.dm }}>{x}</span>)}</span></button>
+  ) : (
     <button key={String(label)} disabled={dis} aria-pressed={on} onClick={onClick} style={{
       flex: "1 1 auto", minHeight: 44, padding: Array.isArray(label) ? "5px 8px" : "8px 10px", borderRadius: 9, cursor: dis ? "default" : "pointer", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0,
       border: `1.5px solid ${on ? t.ac : t.bd}`, background: on ? t.acS : "transparent", color: on ? t.ac : t.tx,
@@ -2492,7 +2528,7 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
   const cur = pad && pad.mode === "edit" ? tiles[pad.i] : null;
   const windOf = (i) => "東南西北"[(i - game.dealer + pc) % pc];
   // だれに聞いているのか、だれのことなのかが分かるように、いつも人を主語にして書く
-  const subj = sub ? "あなた" : game && who !== null ? game.names[who] : "あがった人";
+  const subj = sub && game ? san(game.names[sub.who]) : game && who !== null ? san(game.names[who]) : "あがった人";
   const windName = (w) => TILE_PARTS(w)[0];
   const answerText = !answered ? "" : game ? `あがった人 ${game.names[who]}${tsumo ? "（ツモ）" : `・ロンされた人 ${game.names[loser]}`}`
     : `${windName(round)}場・${windName(seat)}の席（${parent ? "親" : "子"}）の${tsumo ? "ツモ" : "ロン"}${pc === 3 ? "・三人麻雀" : ""}`;
@@ -2509,17 +2545,28 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
   };
   // 場風・自風は、どの牌のことかまで書く
   const yakuName = (n) => (n === "立直" ? "リーチ" : n === "門前清自摸和" ? "ツモ" : n === "場風牌" ? `場風 ${windName(round)}` : n === "自風牌" ? `自風 ${windName(seat)}` : n);
-  const qGrid = { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 };
+  const qGrid = { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8, gridAutoRows: "minmax(68px, 1fr)", flex: "1 1 auto" };
   const qBtn = (on, label, onClick, sub, small) => (
-    <button key={label + (sub || "")} data-q aria-pressed={on} onClick={onClick} style={{ minHeight: 68, minWidth: 0, padding: "8px 6px", borderRadius: 12, border: `2px solid ${on ? t.ac : t.bd}`, background: on ? t.acS : t.sf, color: t.tx, fontSize: tight && label.length > 5 ? 15 : 17, fontWeight: 800, lineHeight: 1.35, cursor: "pointer" }}>
-      {sub && <span style={{ display: "block", fontSize: 12, color: t.dm }}>{sub}</span>}
-      <span style={{ display: "block", overflow: "hidden", ...(small ? { fontSize: tight ? 12 : 13, overflowWrap: "anywhere", maxHeight: "2.7em" } : { textOverflow: "ellipsis", whiteSpace: "nowrap" }) }}>{label}</span>
+    <button key={label + (sub || "")} data-q aria-pressed={on} onClick={onClick} style={{ containerType: "size", minHeight: 68, minWidth: 0, padding: "6px", borderRadius: 13, border: `2px solid ${on ? t.ac : t.bd}`, background: on ? t.acS : t.sf, color: t.tx, fontSize: tight && label.length > 5 ? 15 : 17, fontWeight: 800, lineHeight: 1.35, cursor: "pointer" }}>
+      {sub && <span style={{ display: "block", fontSize: "clamp(12px, min(14cqh, 9cqw), 17px)", color: t.dm }}>{sub}</span>}
+      <span style={{ display: "block", overflow: "hidden", ...(small ? { fontSize: `clamp(${tight ? 12 : 13}px, min(20cqh, ${Math.floor(92 / Math.max(4, Math.min(8, label.length)))}cqw), 22px)`, overflowWrap: "anywhere", maxHeight: "2.7em" } : { fontSize: `clamp(${tight && label.length > 5 ? 15 : 17}px, min(24cqh, ${Math.floor(88 / Math.max(3, label.length))}cqw), 30px)`, textOverflow: "ellipsis", whiteSpace: "nowrap" }) }}>{label}</span>
     </button>
   );
   const pickBtn = { display: "flex", alignItems: "center", justifyContent: "center", minHeight: 44, borderRadius: 10, flex: 1, background: t.sf, color: t.tx, border: `1px solid ${t.bd}`, fontSize: 13, fontWeight: 700, padding: "6px 10px", textAlign: "center" };
 
   return (
     <div data-handinput style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 160, background: t.bg, color: t.tx, display: "flex", flexDirection: "column", paddingTop: "env(safe-area-inset-top)", paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)" }}>
+      {yakuNote && SPEC_NOTE[yakuNote] && (
+        <div data-yakunote role="dialog" aria-label={yakuNote + "の説明"} onClick={closeNote} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 20, background: "rgba(0,0,0,0.82)", display: "flex", alignItems: "center", justifyContent: "center", padding: 18, WebkitUserSelect: "none", userSelect: "none" }}>
+          <div onClick={(e) => e.stopPropagation()} style={{ width: "100%", maxWidth: 400, maxHeight: "100%", overflowY: "auto", boxSizing: "border-box", background: t.card, border: `1px solid ${t.bd}`, borderRadius: 16, padding: 20, textAlign: "center" }}>
+            <div style={{ fontSize: 14, fontWeight: 700, color: t.dm }}>{SPEC_NOTE[yakuNote][0]}</div>
+            <div style={{ fontSize: 28, fontWeight: 900, lineHeight: 1.35 }}>{SPEC_NOTE[yakuNote][1]}</div>
+            <div style={{ fontSize: 15, fontWeight: 800, color: t.gd, lineHeight: 1.6 }}>{SPEC_NOTE[yakuNote][2]}</div>
+            <div style={{ fontSize: 16, lineHeight: 1.85, textAlign: "left", textWrap: "balance", margin: "14px 0 16px", padding: 14, borderRadius: 11, background: t.sf, border: `1px solid ${t.bd}` }}>{SPEC_NOTE[yakuNote][3]}</div>
+            <button onClick={closeNote} style={{ width: "100%", minHeight: 56, borderRadius: 13, border: "none", background: t.acB, color: "#fff", fontSize: 18, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>とじる</button>
+          </div>
+        </div>
+      )}
       <div style={{ flexShrink: 0, background: t.card, borderBottom: `1px solid ${t.bd}`, padding: side ? "6px 14px" : "10px 14px" }}>
       <div style={{ ...inner, maxWidth: side ? "none" : 520, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -2529,13 +2576,13 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
           </div>
           {fixed && <div data-answer style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.5 }}>{answerText}</div>}
         </div>
-        <button onClick={onCancel} style={{ minHeight: 40, padding: "8px 14px", borderRadius: 10, border: `1px solid ${t.bd}`, background: t.sf, color: t.tx, fontSize: 13, fontWeight: 700, cursor: "pointer", flexShrink: 0 }}>やめる</button>
+        <button onClick={onCancel} style={closeBtn(t, tight, side)}>やめる</button>
       </div>
       </div>
 
       <div style={{ flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: side ? "row" : "column" }}>
       <div data-scroll style={{ flex: "1 1 auto", minWidth: 0, minHeight: 0, overflowY: "auto", WebkitOverflowScrolling: "touch", overscrollBehavior: "contain", padding: "10px 12px 4px" }}>
-      <div style={inner}>
+      <div style={asking ? { ...inner, minHeight: "100%", display: "flex", flexDirection: "column" } : inner}>
         {/* 写真 */}
         {!route && !sub && !manual && !(window.claude && window.claude.use) && (
           <div style={box}>
@@ -2576,8 +2623,8 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
         {/* 質問（1画面に1つ）。撮った写真は、この裏で読み取っている */}
         {asking && (<>
           {photo && (
-            <div data-readbar style={{ ...box, padding: 8, display: "flex", alignItems: "center", gap: 10 }}>
-              <img src={photo.url} alt="撮った手牌" style={{ width: 84, height: 48, objectFit: "cover", borderRadius: 7, background: "#000", flexShrink: 0 }} />
+            <div data-readbar style={{ ...box, padding: 8, display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
+              <img src={photo.url} alt="撮った手牌" style={{ width: 84, height: 48, objectFit: "cover", objectPosition: "0% 50%", borderRadius: 7, background: "#000", flexShrink: 0 }} />
               <div role="status" style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 700, lineHeight: 1.5, color: reading ? t.gd : note && note.ok ? t.gn : t.gd }}>{reading ? (sub ? "メインへ送りました。先に質問へ答えてください" : remote ? `読み取り中。質問は ${remote.name} のスマホでも答えられます` : "読み取り中。先に質問へ答えてください") : note && note.ok ? (sub ? note.text : remote ? `牌を読み取りました。質問は ${remote.name} のスマホでも答えられます` : "牌を読み取りました") : note ? (sub ? note.text : tiles.length || melds.length ? "うまく読めていません。撮り直すか、あとで直せます" : note.text) : "読み取りを止めました"}</div>
               {!reading && note && !note.ok && <PhotoPick label="撮り直す" camera onFile={readPhoto} style={{ ...pickBtn, flex: "0 0 auto", whiteSpace: "nowrap" }} />}
             </div>
@@ -2593,12 +2640,12 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
               ))}
             </div>
           )}
-          <div data-ask={q} style={{ ...box, padding: tight ? "14px 10px" : 16 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 12 }}>
+          <div data-ask={q} style={{ ...box, padding: tight ? "14px 10px" : 16, flex: "1 0 auto", display: "flex", flexDirection: "column", boxSizing: "border-box", maxHeight: q === "yaku" ? 860 : { who: 470, naki: 320, riichi: 320, how: 520 }[q] }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 12, flexShrink: 0 }}>
               {asks.map((k, n) => <span key={k} style={{ flex: 1, height: 4, borderRadius: 2, background: n <= asks.indexOf(q) ? t.ac : t.bd }} />)}
             </div>
             <div style={{ fontSize: tight ? 17 : 19, fontWeight: 900, lineHeight: 1.4, marginBottom: 4, textWrap: "balance" }}>{phrase({ who: game ? "あがった人は、|だれですか？" : "あがった人の席は、|どこですか？", naki: `${subj}は、|鳴きましたか？`, riichi: `${subj}は、|リーチしましたか？`, how: `${subj}は、|どうやって|あがりましたか？`, yaku: "写真ではわからない|役とドラ" }[q])}</div>
-            <div style={{ fontSize: 13, color: t.dm, lineHeight: 1.6, marginBottom: 12, minHeight: 21 }}>{phrase({ who: game ? "" : "東の席の人が親です", naki: "ポン・チー・カンのこと。|暗カンだけなら「鳴いていない」", riichi: "", how: "", yaku: `${subj}に|あてはまるものだけ押す` }[q])}</div>
+            <div style={{ fontSize: 13, color: t.dm, lineHeight: 1.6, marginBottom: 12, minHeight: 21 }}>{phrase({ who: game ? "" : "東の席の人が親です", naki: "ポン・チー・カンのこと。|暗カンだけなら「鳴いていない」", riichi: "", how: "", yaku: `${subj}に|あてはまるものだけ|（長押しで説明）` }[q])}</div>
             {q === "who" && (game
               ? (<>
                 <div style={qGrid}>{game.names.map((n, i) => qBtn(who === i, n, () => answerWho(i), windOf(i) + (i === game.dealer ? "（親）" : "")))}</div>
@@ -2616,20 +2663,20 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
               </div>
               {game && (<>
                 <div style={{ marginTop: 16, marginBottom: 7, fontSize: 13, fontWeight: 800, lineHeight: 1.6 }}>{phrase("ロンなら、|ロンされた人（牌を捨てた人）を押す")}</div>
-                <div style={{ display: "grid", gridTemplateColumns: `repeat(${pc - 1}, minmax(0, 1fr))`, gap: 8 }}>{game.names.map((n, i) => (i === who ? null : qBtn(how === i, n, () => answerHow(i), windOf(i), true)))}</div>
+                <div style={{ ...qGrid, gridTemplateColumns: `repeat(${pc - 1}, minmax(0, 1fr))` }}>{game.names.map((n, i) => (i === who ? null : qBtn(how === i, n, () => answerHow(i), windOf(i), true)))}</div>
               </>)}
             </>)}
             {q === "yaku" && (<>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8, marginBottom: 14 }}>
-                {riichiA && chip(ippatsu, "一発", () => { setIppatsu(v => !v); if (spec === "rinshan") setSpec(null); }, false, { minHeight: Z.chip, fontSize: Z.chipF })}
-                {riichiA && chip(dbl, "ダブルリーチ", () => setDbl(v => !v), false, { minHeight: Z.chip, fontSize: tight ? 14 : Z.chipF })}
-                {chip(spec === "haitei", tsumo ? ["ハイテイ", "海底"] : ["ホウテイ", "河底"], () => setSpec(v => (v === "haitei" ? null : "haitei")), false, { minHeight: Z.chip, fontSize: Z.chipF })}
-                {tsumo ? chip(spec === "rinshan", ["リンシャン", "嶺上開花"], () => { setSpec(v => (v === "rinshan" ? null : "rinshan")); setIppatsu(false); }, !kanOK, { minHeight: Z.chip, fontSize: Z.chipF })
-                  : chip(spec === "chankan", ["チャンカン", "搶槓"], () => setSpec(v => (v === "chankan" ? null : "chankan")), false, { minHeight: Z.chip, fontSize: Z.chipF })}
-                {canTenho && chip(spec === "tenho", parent ? ["テンホウ", "天和"] : ["チーホウ", "地和"], () => setSpec(v => (v === "tenho" ? null : "tenho")), false, { minHeight: Z.chip, fontSize: Z.chipF })}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8, marginBottom: 14, flex: "1 1 auto", gridAutoRows: `minmax(${Z.chip}px, 1fr)` }}>
+                {riichiA && chip(ippatsu, "一発", () => { setIppatsu(v => !v); if (spec === "rinshan") setSpec(null); }, false, null, "一発")}
+                {riichiA && chip(dbl, "ダブルリーチ", () => setDbl(v => !v), false, null, "ダブルリーチ")}
+                {chip(spec === "haitei", tsumo ? ["ハイテイ", "海底"] : ["ホウテイ", "河底"], () => setSpec(v => (v === "haitei" ? null : "haitei")), false, null, tsumo ? "海底" : "河底")}
+                {tsumo ? chip(spec === "rinshan", ["リンシャン", "嶺上開花"], () => { setSpec(v => (v === "rinshan" ? null : "rinshan")); setIppatsu(false); }, !kanOK, null, "嶺上開花")
+                  : chip(spec === "chankan", ["チャンカン", "搶槓"], () => setSpec(v => (v === "chankan" ? null : "chankan")), false, null, "搶槓")}
+                {canTenho && chip(spec === "tenho", parent ? ["テンホウ", "天和"] : ["チーホウ", "地和"], () => setSpec(v => (v === "tenho" ? null : "tenho")), false, null, parent ? "天和" : "地和")}
               </div>
-              <div data-dorabox style={{ borderTop: `1px solid ${t.bd}`, paddingTop: 14 }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: room ? 12 : 10 }}>
+              <div data-dorabox style={{ borderTop: `1px solid ${t.bd}`, paddingTop: 14, flex: "2.2 1 auto", display: "flex", flexDirection: "column" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: room ? 12 : 10, flexShrink: 0 }}>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: Z.lab, fontWeight: 900 }}>ドラの数</div>
               <div style={{ fontSize: Z.sub, color: t.dm, lineHeight: 1.5 }}>{phrase(`裏ドラ・|赤ドラ${pc === 3 ? "・|抜きドラ" : ""}も|入れた合計`)}</div>
@@ -2641,9 +2688,9 @@ function HandInput({ t, renderTile, rules, payText, game, fixed, pc: calcN, onPc
               <span data-dora role="status" style={{ order: 0, minWidth: tight ? Math.min(44, Z.numW) : Z.numW, textAlign: "center", fontSize: Z.num, lineHeight: 1.2, fontWeight: 900, fontVariantNumeric: "tabular-nums", color: dora ? t.gd : t.dm }}>{dora}</span>
             </div>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: `repeat(${Z.cols}, minmax(0, 1fr))`, gap: room ? 8 : 5 }}>
+          <div style={{ display: "grid", gridTemplateColumns: `repeat(${Z.cols}, minmax(0, 1fr))`, gap: room ? 8 : 5, flex: "1 1 auto", gridAutoRows: `minmax(${Z.key}px, 1fr)` }}>
             {[1, 2, 3, 4, 5, 6, 7, 8].map(n => (
-              <button key={n} data-doran={n} aria-label={`ドラ${n}`} aria-pressed={dora === n} onClick={() => setDoraSet(dora === n ? 0 : n)} style={{ height: Z.key, padding: 0, borderRadius: room ? 12 : 9, border: `2px solid ${dora === n ? t.gd : t.bd}`, background: dora === n ? t.gdS : t.sf, color: dora === n ? t.gd : t.tx, fontSize: Z.keyF, fontWeight: 900, cursor: "pointer" }}>{n}</button>
+              <button key={n} data-doran={n} aria-label={`ドラ${n}`} aria-pressed={dora === n} onClick={() => setDoraSet(dora === n ? 0 : n)} style={{ containerType: "size", minHeight: Z.key, padding: 0, borderRadius: room ? 12 : 9, border: `2px solid ${dora === n ? t.gd : t.bd}`, background: dora === n ? t.gdS : t.sf, color: dora === n ? t.gd : t.tx, fontSize: Z.keyF, fontWeight: 900, cursor: "pointer" }}><span style={{ fontSize: `clamp(${Z.keyF}px, min(42cqh, 46cqw), 44px)` }}>{n}</span></button>
             ))}
           </div>
           {aka > 0 && (doraSet === null || doraSet < aka) && <div data-aka style={{ fontSize: 12, color: t.gd, lineHeight: 1.6, marginTop: 8 }}>{doraSet === null ? `写っている赤ドラ${aka}枚は、もう入れてあります` : `赤ドラが${aka}枚写っています。合計に入っているか確かめてください`}</div>}
@@ -2992,7 +3039,7 @@ function WaitInput({ t, renderTile, rules, game, who: whoFixed, start, reader, o
             </div>
             {who !== null && <div data-answer style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{windOf(who)} {game.names[who]}</div>}
           </div>
-          <button onClick={onClose} style={{ minHeight: 40, padding: "8px 14px", borderRadius: 10, border: `1px solid ${t.bd}`, background: t.sf, color: t.tx, fontSize: 13, fontWeight: 700, cursor: "pointer", flexShrink: 0 }}>とじる</button>
+          <button onClick={onClose} style={closeBtn(t, tight, side)}>とじる</button>
         </div>
       </div>
       <div style={{ flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: side ? "row" : "column" }}>
@@ -3355,15 +3402,15 @@ function SubApp({ room, demo, onExit }) {
   const small = window.innerWidth < 350;
   const act = (kind, icon, title, sub2, color, onFile, seen) => {
     const style = { flex: "1 1 0", minWidth: 0, minHeight: 64, padding: "8px 4px", borderRadius: 14, border: "none", background: color, color: "#1a1a1a", fontFamily: "inherit", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, cursor: "pointer", lineHeight: 1.35, textAlign: "center", opacity: away ? 0.45 : 1 };
-    const body = <><span style={{ fontSize: "clamp(14px, 4.2vw, 17px)", fontWeight: 900, whiteSpace: "nowrap" }}>{icon} {title}</span><span style={{ fontSize: 11, fontWeight: 700, whiteSpace: "nowrap" }}>{sub2}</span></>;
+    const body = <><span style={{ fontSize: "clamp(14px, 4.6vw, 20px)", fontWeight: 900, whiteSpace: "nowrap" }}>{icon} {title}</span><span style={{ fontSize: small ? 11 : 12, fontWeight: 700, whiteSpace: "nowrap" }}>{sub2}</span></>;
     if (away) return <button key={kind} data-act={kind} disabled style={style}>{body}</button>;
     if (seen && st.key !== false) return <div key={kind} data-act={kind} style={{ flex: "1 1 0", minWidth: 0, display: "flex" }}><PhotoPick label={title} camera wait={kind === "wait"} onFile={onFile} style={style}>{body}</PhotoPick></div>;
     return <button key={kind} data-act={kind} onClick={() => (kind === "win" && st.key === false ? window.alert("メインのスマホにAPIキーが入っていないので、写真は使えません。\nアガリは、メインの「アガリ入力」から入れてください。") : onFile(null))} style={style}>{body}</button>;
   };
 
   return (
-    <div data-sub style={{ minHeight: "100vh", background: t.bg, color: t.tx, fontFamily: "'Noto Sans JP','Hiragino Kaku Gothic ProN',system-ui,sans-serif", padding: "calc(14px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom))" }}>
-      <div style={{ maxWidth: window.innerWidth > window.innerHeight && window.innerWidth >= 560 && (hasScore || (idle && last)) ? 860 : 440, margin: "0 auto" }}>
+    <div data-sub style={{ minHeight: window.innerHeight, boxSizing: "border-box", display: "flex", flexDirection: "column", background: t.bg, color: t.tx, fontFamily: "'Noto Sans JP','Hiragino Kaku Gothic ProN',system-ui,sans-serif", padding: "calc(14px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom))" }}>
+      <div style={{ maxWidth: window.innerWidth > window.innerHeight && window.innerWidth >= 560 && (hasScore || (idle && last)) ? 860 : 440, width: "100%", margin: "0 auto", flex: "1 1 auto", display: "flex", flexDirection: "column" }}>
         {demo && (
           <div data-demo style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, minHeight: 46, padding: "5px 6px 5px 12px", marginBottom: 10, borderRadius: 12, background: t.acS, border: `1px solid ${t.ac}66` }}>
             <span style={{ minWidth: 0, fontSize: 12, fontWeight: 700, lineHeight: 1.5 }}>{phrase("見本の画面です。|写真は撮らず、|例の牌が出ます")}</span>
@@ -3406,7 +3453,7 @@ function SubApp({ room, demo, onExit }) {
               <span data-round style={{ fontSize: small ? 17 : 21, fontWeight: 900, whiteSpace: "nowrap" }}>{st.label}</span>
               {st.sticks > 0 && <span data-sticks style={{ fontSize: 13, fontWeight: 700, color: t.ac, whiteSpace: "nowrap" }}>リーチ棒{st.sticks}本</span>}
             </div>
-            <button aria-label="人を変える" onClick={() => { setMe(null); try { localStorage.removeItem("mj_sub"); } catch {} net.remove(`rooms/${room}/members/${uid}`).catch(() => {}); }} style={{ display: "flex", alignItems: "center", gap: 6, maxWidth: "52%", minHeight: 40, padding: "8px 10px", borderRadius: 10, border: `1px solid ${t.bd}`, background: t.card, color: t.tx, fontSize: 13, fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>
+            <button aria-label="人を変える" onClick={() => { setMe(null); if (!demo) { try { localStorage.removeItem("mj_sub"); } catch {} } net.remove(`rooms/${room}/members/${uid}`).catch(() => {}); }} style={{ display: "flex", alignItems: "center", gap: 6, maxWidth: "52%", minHeight: 40, padding: "8px 10px", borderRadius: 10, border: `1px solid ${t.bd}`, background: t.card, color: t.tx, fontSize: 13, fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>
               <span style={{ fontSize: 10, color: away ? t.rd : members[uid] ? t.gn : t.dm, flexShrink: 0 }}>●</span>
               <span data-me style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{names[seat]}</span>
               <span style={{ color: t.ac, flexShrink: 0 }}>{small ? "▼" : "変える"}</span>
@@ -3415,7 +3462,7 @@ function SubApp({ room, demo, onExit }) {
           {away && <div role="status" data-away style={{ fontSize: 13, lineHeight: 1.6, padding: "8px 11px", borderRadius: 10, marginTop: 6, color: t.gd, background: t.gdS, border: `1px solid ${t.gd}55` }}>{phrase(online === false ? "このスマホの電波が届いていません。|戻ると、自動でつながり直します" : "メインのスマホと|つながっていません。|画面がついているか、|確かめてもらってください")}</div>}
           <div style={{ padding: "10px 0 8px" }}><SubScores t={t} st={st} seat={seat} room={(away ? 64 : 0) + (demo ? 60 : 0) + 238} /></div>
           <div data-last style={{ fontSize: 13, color: t.dm, lineHeight: 1.6, minHeight: 21, textAlign: "center" }}>{st.last ? phrase("前の局：|" + st.last) : ""}</div>
-          <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
+          <div data-acts style={{ display: "flex", gap: 10, marginTop: 8, flex: "1 1 auto", minHeight: 64, maxHeight: 132 }}>
             {act("wait", "🀄", "リーチの待ち", st.key === false ? "待ち牌と点数" : "写真で待ちと点数", t.ac, openWait, waitSeen())}
             {st.win !== false && act("win", "📷", "アガった！", "手牌を撮る", t.gd, openShoot, shotSeen())}
           </div>
@@ -19477,7 +19524,7 @@ input, select { padding: 10px 14px; }
         <div style={{ maxWidth: 440, margin: "0 auto" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12 }}>
             <span style={{ fontSize: 17, fontWeight: 900 }}>スマホをつなぐ</span>
-            <button onClick={() => setRoomOpen(false)} style={{ minHeight: 40, padding: "8px 14px", borderRadius: 10, border: `1px solid ${t.bd}`, background: t.sf, color: t.tx, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>とじる</button>
+            <button onClick={() => setRoomOpen(false)} style={closeBtn(t, window.innerWidth < 350, window.innerHeight < 500)}>とじる</button>
           </div>
           {!ready && (
             <div style={{ ...b, padding: "10px 12px 10px 16px" }}>
