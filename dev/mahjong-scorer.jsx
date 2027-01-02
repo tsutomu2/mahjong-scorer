@@ -7232,9 +7232,9 @@ function MahjongApp() {
               <span style={{ fontSize: 16, color: t.dm, fontWeight: 700 }}>合計</span>
               <span style={{ fontSize: 40, fontWeight: 900, color: t.ac, lineHeight: 1.1 }}>{result.total.toLocaleString()}</span>
             </div>
-            <div style={{ padding: "12px 0", borderTop: `1px solid ${t.bd}`, display: "flex", alignItems: "baseline", justifyContent: "center", gap: 12 }}>
+            <div style={{ padding: "12px 0", borderTop: `1px solid ${t.bd}`, display: "flex", flexWrap: "wrap", alignItems: "baseline", justifyContent: "center", gap: "4px 12px" }}>
               <span style={{ fontSize: 18, color: t.gd, fontWeight: 800, whiteSpace: "nowrap" }}>ほかの{nPC - 1}人から</span>
-              <span style={{ fontSize: 34, fontWeight: 900, color: t.gd, lineHeight: 1.1 }}>
+              <span style={{ fontSize: 34, fontWeight: 900, color: t.gd, lineHeight: 1.1, whiteSpace: "nowrap" }}>
                 {eachAmt().toLocaleString()}
                 <span style={{ fontSize: 15, fontWeight: 800, color: t.dm, marginLeft: 5 }}>×{nPC - 1}</span>
               </span>
@@ -8846,12 +8846,12 @@ input, select { padding: 10px 14px; }
           </div>
           {presetNames.length > 0 && (
             <div style={{ fontSize: 11, color: t.dm, marginBottom: 4, lineHeight: 1.6 }}>
-              声は、リーチ・ロン・ツモと、役・点数の読み上げに使います
+              {phrase("声は、|リーチ・ロン・ツモと、|役・点数の読み上げに|使います")}
             </div>
           )}
           {presetNames.length > 1 && (
             <div style={{ fontSize: 11, color: t.dm, marginBottom: 8, lineHeight: 1.6 }}>
-              行を<b style={{ color: t.tx }}>長押し</b>して、そのまま上下にドラッグで並べ替え
+              行を<b style={{ color: t.tx }}>長押し</b>{phrase("して、|そのまま|上下にドラッグで|並べ替え")}
             </div>
           )}
           {presetNames.length === 0 ? (
@@ -10460,7 +10460,7 @@ input, select { padding: 10px 14px; }
         </div>
       ))}
       <div style={{ display: "grid", gap: 5, fontSize: 12, color: t.dm, marginTop: 12, paddingTop: 12, borderTop: `1px solid ${t.bd}33`, lineHeight: 1.7 }}>
-        {["リーチ・ロン・ツモと、|役・点数は、|その人の声で鳴ります。|女性・男性の声は、|メニューの「メンバー」で|1人ずつ選べます", "女性の声と、|役・点数の読み上げは、|合成音声です。|再生できない端末では、|端末の読み上げで代わりに読みます", "音が出ないときは、|本体の消音（マナーモード）と、|音量を確かめてください"]
+        {["リーチ・ロン・ツモと、|役・点数は、|その人の声で鳴ります。|女性・男性の声は、|メニューの「メンバー」で|1人ずつ選べます", "女性の声と、|役・点数の読み上げは、|合成音声です。|再生できない端末では、|端末の読み上げで|代わりに読みます", "音が出ないときは、|本体の消音（マナーモード）と、|音量を確かめてください"]
           .map((x, i) => <div key={i} style={{ display: "flex", gap: 4 }}><span style={{ flexShrink: 0 }}>・</span><span>{phrase(x)}</span></div>)}
       </div>
     </div>
@@ -15267,7 +15267,7 @@ input, select { padding: 10px 14px; }
 
           {/* 席の並べ替え: 行を長押し→ドラッグ */}
           <div style={{ fontSize: 11, color: t.dm, textAlign: "center", marginBottom: 10, lineHeight: 1.7 }}>
-            並べ替えは行を<b style={{ color: t.tx }}>長押し</b>して、そのまま上下にドラッグ
+            {phrase("並べ替えは|行を")}<b style={{ color: t.tx }}>長押し</b>{phrase("して、|そのまま|上下にドラッグ")}
             {window.innerWidth >= 300 && <><br />{phrase("右の👩👨を押すと、|その人の声（女性・男性）が|変わります")}</>}
           </div>
 
@@ -18944,7 +18944,7 @@ input, select { padding: 10px 14px; }
         )}
 
         <button style={actionBtn()} onClick={goBack}>
-          {addwhoBackTo === "names" ? "← メンバー・お友達リストに戻る" : "← メンバーに戻る"}
+          {phrase(addwhoBackTo === "names" ? "← メンバー・|お友達リストに戻る" : "← メンバーに戻る")}
         </button>
       </div>
     );

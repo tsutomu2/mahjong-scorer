@@ -16632,9 +16632,10 @@ function MahjongApp() {
         padding: "12px 0",
         borderTop: `1px solid ${t.bd}`,
         display: "flex",
+        flexWrap: "wrap",
         alignItems: "baseline",
         justifyContent: "center",
-        gap: 12
+        gap: "4px 12px"
       }
     }, React.createElement("span", {
       style: {
@@ -16648,7 +16649,8 @@ function MahjongApp() {
         fontSize: 34,
         fontWeight: 900,
         color: t.gd,
-        lineHeight: 1.1
+        lineHeight: 1.1,
+        whiteSpace: "nowrap"
       }
     }, eachAmt().toLocaleString(), React.createElement("span", {
       style: {
@@ -20448,7 +20450,7 @@ input, select { padding: 10px 14px; }
         marginBottom: 4,
         lineHeight: 1.6
       }
-    }, "声は、リーチ・ロン・ツモと、役・点数の読み上げに使います"), presetNames.length > 1 && React.createElement("div", {
+    }, phrase("声は、|リーチ・ロン・ツモと、|役・点数の読み上げに|使います")), presetNames.length > 1 && React.createElement("div", {
       style: {
         fontSize: 11,
         color: t.dm,
@@ -20459,7 +20461,7 @@ input, select { padding: 10px 14px; }
       style: {
         color: t.tx
       }
-    }, "長押し"), "して、そのまま上下にドラッグで並べ替え"), presetNames.length === 0 ? React.createElement("div", {
+    }, "長押し"), phrase("して、|そのまま|上下にドラッグで|並べ替え")), presetNames.length === 0 ? React.createElement("div", {
       style: {
         textAlign: "center",
         padding: "18px 8px",
@@ -23534,7 +23536,7 @@ input, select { padding: 10px 14px; }
       borderTop: `1px solid ${t.bd}33`,
       lineHeight: 1.7
     }
-  }, ["リーチ・ロン・ツモと、|役・点数は、|その人の声で鳴ります。|女性・男性の声は、|メニューの「メンバー」で|1人ずつ選べます", "女性の声と、|役・点数の読み上げは、|合成音声です。|再生できない端末では、|端末の読み上げで代わりに読みます", "音が出ないときは、|本体の消音（マナーモード）と、|音量を確かめてください"].map((x, i) => React.createElement("div", {
+  }, ["リーチ・ロン・ツモと、|役・点数は、|その人の声で鳴ります。|女性・男性の声は、|メニューの「メンバー」で|1人ずつ選べます", "女性の声と、|役・点数の読み上げは、|合成音声です。|再生できない端末では、|端末の読み上げで|代わりに読みます", "音が出ないときは、|本体の消音（マナーモード）と、|音量を確かめてください"].map((x, i) => React.createElement("div", {
     key: i,
     style: {
       display: "flex",
@@ -32640,11 +32642,11 @@ input, select { padding: 10px 14px; }
         marginBottom: 10,
         lineHeight: 1.7
       }
-    }, "並べ替えは行を", React.createElement("b", {
+    }, phrase("並べ替えは|行を"), React.createElement("b", {
       style: {
         color: t.tx
       }
-    }, "長押し"), "して、そのまま上下にドラッグ", window.innerWidth >= 300 && React.createElement(React.Fragment, null, React.createElement("br", null), phrase("右の👩👨を押すと、|その人の声（女性・男性）が|変わります"))), players.slice(0, PC).map((p, i) => {
+    }, "長押し"), phrase("して、|そのまま|上下にドラッグ"), window.innerWidth >= 300 && React.createElement(React.Fragment, null, React.createElement("br", null), phrase("右の👩👨を押すと、|その人の声（女性・男性）が|変わります"))), players.slice(0, PC).map((p, i) => {
       const isCustom = playerMode[i];
       const ds = dragSeat;
       const isDragging = ds && ds.from === i;
@@ -39529,7 +39531,7 @@ input, select { padding: 10px 14px; }
     }, "QRやリンクで友達になると、対局結果を送り合えます。このアプリではまだ準備中のため、いまは名前だけの登録が使えます。")), React.createElement("button", {
       style: actionBtn(),
       onClick: goBack
-    }, addwhoBackTo === "names" ? "← メンバー・お友達リストに戻る" : "← メンバーに戻る"));
+    }, phrase(addwhoBackTo === "names" ? "← メンバー・|お友達リストに戻る" : "← メンバーに戻る")));
   };
   const renderSendModal = () => {
     const games = gameHistory.filter(g => sendPick.ids.includes(g.id));
