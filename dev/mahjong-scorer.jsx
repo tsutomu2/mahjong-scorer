@@ -1823,7 +1823,7 @@ function TableArea({ pc, list, hold, children }) {
 // ── 枠つきのカメラ ──
 // 撮る場所を枠で見せて、枠の中だけを切り取って渡す（ほかの牌や手が入らず、牌も大きく写る）。
 // カメラを開けない・許可されないときは、いつものカメラ（ファイル選択）でも撮れるようにする
-const CAM = { demo: null, close: null, tilt: null, asking: false, subs: new Set(), set(f) { CAM.close = f; CAM.subs.forEach(g => g(!!f)); } };
+const CAM = { demo: null, close: null, tilt: null, tilted: false, asking: false, first: null, no: 0, subs: new Set(), set(f) { CAM.close = f; CAM.subs.forEach(g => g(!!f)); } };
 const useCamOpen = () => {
   const [v, setV] = useState(!!CAM.close);
   React.useEffect(() => { CAM.subs.add(setV); return () => { CAM.subs.delete(setV); }; }, []);
@@ -1839,10 +1839,10 @@ const camLoad = (k) => { try { return localStorage.getItem(k); } catch { return 
 // mj_cam_tilt: "no"=断られた / "free"=画面のほうが回る端末（聞かなくてよい）。どちらも、「枠を回す」を押したときだけ聞き直す
 const askTilt = (force) => {
   const D = window.DeviceOrientationEvent;
-  if (!D || typeof D.requestPermission !== "function" || (!force && camLoad("mj_cam_tilt"))) return Promise.resolve();
+  if (!D || typeof D.requestPermission !== "function" || (!force && (CAM.tilted || camLoad("mj_cam_tilt")))) return Promise.resolve();
   CAM.asking = true;
   let p; try { p = D.requestPermission(); } catch { p = null; }
-  return Promise.race([Promise.resolve(p).then(r => { if (r) camSave("mj_cam_tilt", r === "granted" ? "" : "no"); }, () => {}), new Promise(ok => setTimeout(ok, 15000))]).then(() => { CAM.asking = false; });
+  return Promise.race([Promise.resolve(p).then(r => { if (r) { CAM.tilted = true; camSave("mj_cam_tilt", r === "granted" ? "" : "no"); } }, () => {}), new Promise(ok => setTimeout(ok, 15000))]).then(() => { CAM.asking = false; });
 };
 // 傾き（beta・gamma）と画面の回り具合から、持ち方を出す。0=縦 / 1=左へ倒して横 / -1=右へ倒して横 / null=ほぼ水平で、どちらとも言えない
 const holdOf = (beta, gamma, angle) => {
@@ -1868,6 +1868,16 @@ const widerCamera = async (track) => {
   const best = (await md.enumerateDevices()).map(d => [rate(d), d.deviceId]).sort((a, b) => b[0] - a[0])[0];
   return best && best[0] > 0 && best[1] !== track.getSettings().deviceId ? best[1] : null;
 };
+// 背面カメラの映像を頼む。4:3 で受け取る（16:9 より上下が広く、縦に持っても左右がせまくならない）
+const CAM_SIZE = { facingMode: { ideal: "environment" }, width: { ideal: 4032 }, height: { ideal: 3024 } };
+const camVideo = () => {
+  const id = camLoad("mj_cam_id");
+  try { return navigator.mediaDevices.getUserMedia({ audio: false, video: id ? { ...CAM_SIZE, deviceId: { ideal: id } } : CAM_SIZE }); } catch (e) { return Promise.reject(e); }
+};
+// 枠つきのカメラを開くボタンを押したとき。映像は、押したその場で頼む（CameraShot が CAM.first を受け取る）。
+// iPhoneは、一度「許可しない」を選ぶと、そのあとは聞かずに断る。押したその場で頼んだときだけ、もう一度聞いてくれる（時間がたってからの聞き直しも減る）。
+// 持ち方の許可をこれから聞くときだけは、2つの問いが重ならないよう、そちらが済んでから頼む
+const askCam = () => { CAM.tilt = askTilt(); CAM.first = CAM.asking ? null : camVideo(); if (CAM.first) CAM.first.catch(() => {}); };
 // 枠の中を切り取る。turn: 0=そのまま / 1=左へ90度回す（左へ倒して横に持った） / -1=右へ90度回す
 const cutFrame = (v, box, max, turn) => {
   const b = v.getBoundingClientRect(), vw = v.videoWidth, vh = v.videoHeight;
@@ -1961,16 +1971,15 @@ function CameraShot({ wait, onShot, onClose }) {
     stop(); setSt("open");
     const L = live.current, my = L.n, gone = () => L.dead || my !== L.n || !vid.current; L.busy = true;
     try {
-      await CAM.tilt; if (gone()) return;
-      redraw(n => n + 1);
-      // 4:3 で受け取る（16:9 より上下が広く、縦に持っても左右がせまくならない）
-      const size = { facingMode: { ideal: "environment" }, width: { ideal: 4032 }, height: { ideal: 3024 } }, md = navigator.mediaDevices, id = camLoad("mj_cam_id");
-      let s = await md.getUserMedia({ audio: false, video: id ? { ...size, deviceId: { ideal: id } } : size });
+      const first = CAM.first; CAM.first = null;
+      if (!first) { await CAM.tilt; if (gone()) return; redraw(n => n + 1); }
+      let s = await (first || camVideo());
       if (gone()) { stopAll(s); return; }
+      CAM.no = 0;
       const wider = await widerCamera(s.getVideoTracks()[0]).catch(() => null);
       if (wider && !gone()) {
         let late = false;                          // 返ってこなければ、最初のカメラのまま進む（遅れて届いたほうは止める）
-        const t = await Promise.race([md.getUserMedia({ audio: false, video: { ...size, deviceId: { exact: wider } } }).then(x => { if (late) { stopAll(x); return null; } return x; }, () => null), new Promise(ok => setTimeout(() => { late = true; ok(null); }, 5000))]);
+        const t = await Promise.race([navigator.mediaDevices.getUserMedia({ audio: false, video: { ...CAM_SIZE, deviceId: { exact: wider } } }).then(x => { if (late) { stopAll(x); return null; } return x; }, () => null), new Promise(ok => setTimeout(() => { late = true; ok(null); }, 5000))]);
         if (t) { stopAll(s); s = t; camSave("mj_cam_id", wider); }
       }
       if (!gone()) await zoomTo(s.getVideoTracks()[0], camLoad("mj_cam_lens") === "1" ? 1 : 0.5);
@@ -1981,9 +1990,11 @@ function CameraShot({ wait, onShot, onClose }) {
       const p = v.play(); if (p && p.catch) p.catch(() => {});
     } catch (e) {
       if (L.dead || my !== L.n) return;
-      L.busy = false; setSt(/NotAllowed|Security|Permission/.test((e && e.name) || "") ? "denied" : "none");
+      const no = /NotAllowed|Security|Permission/.test((e && e.name) || ""); if (no) CAM.no++;
+      L.busy = false; setSt(no ? "denied" : "none");
     }
   };
+  const again = () => { CAM.first = camVideo(); CAM.first.catch(() => {}); start(); };   // もう一度開く。押したその場で頼むので、許可をもう一度聞いてくれる
   const pickLens = (v) => { camSave("mj_cam_lens", v === 1 ? "1" : ""); const s = live.current.s; if (s) zoomTo(s.getVideoTracks()[0], v); };
   const closeRef = React.useRef(onClose); closeRef.current = onClose;
   React.useEffect(() => {
@@ -2052,11 +2063,26 @@ function CameraShot({ wait, onShot, onClose }) {
     }}>
       <video ref={vid} playsInline muted autoPlay onPlaying={() => setSt(s => (s === "open" ? "on" : s))} onLoadedMetadata={() => placeRef.current()} onResize={() => placeRef.current()} style={{ position: "absolute", maxWidth: "none", objectFit: "cover", visibility: bad ? "hidden" : "visible" }} />
       {bad ? (
-        <div style={{ ...cover, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, padding: 24, color: "#fff", textAlign: "center" }}>
-          <div style={{ fontSize: 18, fontWeight: 900, lineHeight: 1.6 }}>{phrase(st === "denied" ? "カメラの使用が|許可されていません" : "枠つきのカメラを|開けませんでした")}</div>
-          <div style={{ fontSize: 14, lineHeight: 1.8 }}>{phrase(st === "denied" ? "アプリを開き直して|「許可」を選ぶか、|いつものカメラで|撮ってください" : "いつものカメラなら、|このまま撮れます")}</div>
-          {native({ ...btn, minWidth: 240, minHeight: 56, background: "#eab308", color: "#1a1a1a", border: "none", fontSize: 16, fontWeight: 900 }, <span>📷 いつものカメラで撮る</span>)}
-          <button onClick={onClose} style={{ ...btn, minWidth: 240 }}>やめる</button>
+        <div style={{ ...cover, overflowY: "auto", display: "flex", padding: land ? `12px ${safe("right", 16)} ${safe("bottom", 12)} ${safe("left", 16)}` : 20, color: "#fff", textAlign: "center" }}>
+          <div style={{ margin: "auto", maxWidth: "100%", display: "grid", gridTemplateColumns: land ? "minmax(0, 320px) minmax(0, 272px)" : "minmax(0, 1fr)", gridTemplateAreas: land ? '"t b" "s b"' : '"t" "b" "s"', justifyItems: "center", alignItems: "center", gap: land ? "10px 32px" : 18 }}>
+            <div style={{ gridArea: "t" }}>
+              <div style={{ fontSize: land && small ? 17 : 19, fontWeight: 900, lineHeight: 1.5 }}>{phrase(st === "denied" ? "カメラの使用が|許可されていません" : "枠つきのカメラを|開けませんでした")}</div>
+              <div style={{ marginTop: land ? 4 : 8, fontSize: land && small ? 14 : 15, lineHeight: land ? 1.6 : 1.8 }}>{phrase(st === "denied" ? "下のボタンを押して、|「許可」を|選んでください".replace("下の", land ? "右の" : "下の") : "もう一度開くか、|いつものカメラで|撮ってください")}</div>
+            </div>
+            <div style={{ gridArea: "b", width: 272, maxWidth: "100%", display: "flex", flexDirection: "column", gap: 12 }}>
+              <button data-camagain onClick={again} style={{ ...btn, minHeight: 64, background: "#eab308", color: "#1a1a1a", border: "none", fontSize: 17, fontWeight: 900 }}>📷 枠つきのカメラを開く</button>
+              {native(btn, <span>いつものカメラで撮る</span>)}
+              <button onClick={onClose} style={btn}>やめる</button>
+            </div>
+            {/* 2回断られたら、聞かれずに断られている（端末の設定で止まっている）かもしれないので、直し方を出す */}
+            {st === "denied" && CAM.no > 1 && (
+              <div data-camset style={{ gridArea: "s", boxSizing: "border-box", width: 320, maxWidth: "100%", padding: "12px 14px", borderRadius: 12, background: "rgba(255,255,255,0.12)", textAlign: "left", fontSize: 14, lineHeight: 1.7 }}>
+                <div style={{ fontWeight: 900, color: "#ffd84d", marginBottom: 4 }}>{phrase("「許可」を|聞かれないときは")}</div>
+                {(isIOSDevice() ? ["iPhoneの|「設定」を開く", "「アプリ」→|「Safari」→|「カメラ」", "「確認」を選ぶ", "このアプリを|開き直す"] : ["スマホの|「設定」を開く", "「アプリ」→|「Chrome」→|「権限」", "「カメラ」を|許可する", "このアプリを|開き直す"])
+                  .map((x, i) => <div key={i} style={{ display: "flex", gap: 8 }}><span style={{ flexShrink: 0, fontWeight: 900 }}>{i + 1}</span><span>{phrase(x)}</span></div>)}
+              </div>
+            )}
+          </div>
         </div>
       ) : (
         // 縦と横で、部品は同じものを使い、置き場所（gridArea）だけを替える（いつものカメラを開いている途中に向きが変わっても、選んだ写真を取りこぼさない）
@@ -2104,7 +2130,7 @@ function PhotoPick({ label, style, camera, wait, onFile, children }) {
   const s = style || {}, full = s.width === undefined && !/auto/.test(s.flex || "") && /^(flex|block)$/.test(s.display || "");
   if (CAM.demo) return <button type="button" aria-label={label} onClick={() => CAM.demo(!!wait).then(onFile)} style={{ margin: 0, border: "none", background: "none", color: "inherit", font: "inherit", boxSizing: "border-box", cursor: "pointer", ...(full ? { width: "100%" } : {}), ...s }}>{children || label}</button>;
   if (camera && camReady()) return (<>
-    <button type="button" aria-label={label} onClick={() => { CAM.tilt = askTilt(); setOpen(true); }} style={{ margin: 0, border: "none", background: "none", color: "inherit", font: "inherit", boxSizing: "border-box", cursor: "pointer", ...(full ? { width: "100%" } : {}), ...s }}>{children || label}</button>
+    <button type="button" aria-label={label} onClick={() => { askCam(); setOpen(true); }} style={{ margin: 0, border: "none", background: "none", color: "inherit", font: "inherit", boxSizing: "border-box", cursor: "pointer", ...(full ? { width: "100%" } : {}), ...s }}>{children || label}</button>
     {open && ReactDOM.createPortal(<CameraShot wait={wait} onShot={(f) => { onFile(f); setOpen(false); }} onClose={() => setOpen(false)} />, document.body)}
   </>);
   return (
