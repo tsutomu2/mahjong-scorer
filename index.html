@@ -1562,6 +1562,118 @@ const Tile = ({
   sub: sub,
   size: size
 }));
+const WIND_ART = {
+  st: "",
+  subs: new Set()
+};
+const loadWindArt = () => {
+  if (WIND_ART.st && WIND_ART.st !== "bad") return;
+  WIND_ART.st = "wait";
+  const one = n => new Promise((ok, ng) => {
+    const i = new Image();
+    i.onload = ok;
+    i.onerror = ng;
+    i.src = `assets/tiles/${n}.webp`;
+  });
+  Promise.all([one("wind"), one("wind-flip")]).then(() => "ok", () => "bad").then(v => {
+    WIND_ART.st = v;
+    WIND_ART.subs.forEach(f => f(v));
+  });
+};
+function WindTile({
+  wind,
+  open,
+  size
+}) {
+  const [art, setArt] = useState(WIND_ART.st),
+    [f, setF] = useState(open ? 12 : 0),
+    was = React.useRef(open);
+  React.useEffect(() => {
+    WIND_ART.subs.add(setArt);
+    setArt(WIND_ART.st);
+    return () => {
+      WIND_ART.subs.delete(setArt);
+    };
+  }, []);
+  React.useEffect(() => {
+    if (open === was.current) return;
+    was.current = open;
+    if (!open || window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setF(open ? 12 : 0);
+      return;
+    }
+    let id = 0,
+      t0 = 0;
+    const step = now => {
+      t0 = t0 || now;
+      const p = Math.min(1, (now - t0) / 560),
+        e = p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p);
+      setF(Math.round(e * 12));
+      if (p < 1) id = requestAnimationFrame(step);
+    };
+    id = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(id);
+  }, [open]);
+  const u = size / 2.1,
+    w = 3.6 * u,
+    h = 4.7 * u,
+    k = "東南西北".indexOf(wind),
+    box = {
+      position: "relative",
+      display: "block",
+      width: size,
+      height: 3.286 * u
+    };
+  if (art !== "ok") return React.createElement("span", {
+    "data-windtile": open ? wind : "back",
+    style: {
+      ...box,
+      borderRadius: size * 0.12,
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      background: open ? "linear-gradient(160deg, #fbf9f2, #e6e1d0)" : "linear-gradient(160deg, #e7b256, #b97f27)",
+      boxShadow: `0 ${size * 0.07}px 0 ${open ? "#c9862a" : "#e9e5d8"}, 0 ${size * 0.12}px ${size * 0.16}px rgba(0,0,0,0.5)`,
+      color: "#17171a",
+      fontSize: size * 0.62,
+      fontWeight: 900,
+      fontFamily: "serif",
+      lineHeight: 1
+    }
+  }, open ? wind : "");
+  const rest = f === 0 || f === 12,
+    col = rest ? f ? k + 1 : 0 : f < 7 ? f % 6 : f - 7,
+    row = rest ? 0 : f < 6 ? 0 : f === 6 ? 1 : k + 2,
+    cols = rest ? 5 : 6,
+    rows = rest ? 1 : 6;
+  return React.createElement("span", {
+    "data-windtile": open ? wind : "back",
+    "data-windframe": f,
+    role: "img",
+    "aria-label": open ? wind : "伏せた牌",
+    style: box
+  }, React.createElement("i", {
+    style: {
+      position: "absolute",
+      left: 0,
+      top: 0,
+      width: 1,
+      height: 1,
+      opacity: 0.01,
+      background: `url(assets/tiles/wind-flip.webp) 0 0 / ${w * 6}px ${h * 6}px`
+    }
+  }), React.createElement("i", {
+    style: {
+      position: "absolute",
+      left: -0.75 * u,
+      top: -1.007 * u,
+      width: w,
+      height: h,
+      pointerEvents: "none",
+      background: `url(assets/tiles/${rest ? "wind" : "wind-flip"}.webp) ${-col * w}px ${-row * h}px / ${w * cols}px ${h * rows}px no-repeat`
+    }
+  }));
+}
 const YAKU_SHORT = {
   "立直": "リーチ",
   "ダブル立直": "ダブルリーチ",
@@ -9009,6 +9121,9 @@ function MahjongApp() {
     setSeatTurn(0);
     setSeatDone(false);
   };
+  React.useEffect(() => {
+    if (view === "game" || view === "leaguestart") loadWindArt();
+  }, [view]);
   const drawSeatTile = pos => {
     if (seatDone || seatTiles[pos]?.by !== null) return;
     const next = seatTiles.map((s, i) => i === pos ? {
@@ -9020,7 +9135,7 @@ function MahjongApp() {
     try {
       if (navigator.vibrate) navigator.vibrate(10);
     } catch {}
-    playWindVoice(seatTiles[pos].wind);
+    setTimeout(() => playWindVoice(seatTiles[pos].wind), 260);
     if (seatTurn + 1 >= PC) {
       const byWind = {};
       next.forEach(s => {
@@ -28852,7 +28967,7 @@ input, select { padding: 10px 14px; }
       marginBottom: 16,
       lineHeight: 1.7
     }
-  }, "伏せた牌を1人ずつ引いて席を決めます"), !seatDone && React.createElement("div", {
+  }, phrase("伏せた牌を|1人ずつ引いて|席を決めます")), !seatDone && React.createElement("div", {
     style: {
       textAlign: "center",
       padding: "12px 10px",
@@ -28873,62 +28988,70 @@ input, select { padding: 10px 14px; }
       fontWeight: 900,
       color: t.ac
     }
-  }, players[seatTurn], " さんが引く")), React.createElement("div", {
+  }, players[seatTurn], " ", React.createElement("span", {
     style: {
+      display: "inline-block"
+    }
+  }, "さんが引く"))), React.createElement("div", {
+    "data-seattray": true,
+    style: {
+      padding: 7,
+      borderRadius: 18,
+      marginBottom: 16,
+      background: "linear-gradient(160deg, #b8683c, #7c3d20 38%, #4d2411 78%, #6b351b)",
+      boxShadow: "inset 0 2px 1px rgba(255,225,190,0.5), inset 0 -2px 3px rgba(0,0,0,0.5), 0 4px 0 #2c1307, 0 12px 22px rgba(0,0,0,0.5)"
+    }
+  }, React.createElement("div", {
+    style: {
+      borderRadius: 12,
+      padding: "20px 4px 10px",
+      background: "radial-gradient(120% 130% at 42% 22%, #24875a, #145f40 55%, #0a3c28)",
+      boxShadow: "inset 0 6px 16px rgba(0,0,0,0.6), inset 0 -1px 0 rgba(255,255,255,0.12)",
       display: "flex",
-      justifyContent: "center",
-      gap: 10,
-      marginBottom: 18
+      justifyContent: "center"
     }
   }, seatTiles.map((s, i) => {
-    const open = s.by !== null;
+    const open = s.by !== null,
+      w = Math.min(64, Math.floor((Math.min(window.innerWidth, 480) - 112) / PC) - 9);
     return React.createElement("button", {
       key: i,
+      "data-seattile": i,
       onClick: () => drawSeatTile(i),
       disabled: open || seatDone,
+      "aria-label": open ? `${s.wind} ${s.byName ?? players[s.by]}` : `${i + 1}枚目の伏せた牌を引く`,
       style: {
-        width: 62,
-        height: 84,
-        borderRadius: 8,
+        flex: `0 1 ${w + 20}px`,
+        minWidth: 0,
         padding: 0,
+        margin: 0,
+        border: "none",
+        background: "transparent",
         cursor: open || seatDone ? "default" : "pointer",
-        border: open ? `2px solid ${t.gd}` : `2px solid ${t.bd}`,
-        background: open ? "linear-gradient(160deg, #f8f6ef, #e6e1d0)" : "linear-gradient(160deg, #1f6f4a, #145234)",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
-        justifyContent: "center",
-        gap: 3,
-        boxShadow: "0 2px 6px rgba(0,0,0,0.45)",
-        transition: "background 0.2s"
+        gap: 9,
+        position: "relative"
       }
-    }, open ? React.createElement(React.Fragment, null, React.createElement("span", {
+    }, React.createElement(WindTile, {
+      wind: s.wind,
+      open: open,
+      size: w
+    }), React.createElement("span", {
       style: {
-        fontSize: 30,
-        fontWeight: 900,
-        color: "#1a1a1a",
-        fontFamily: "serif",
-        lineHeight: 1
-      }
-    }, s.wind), React.createElement("span", {
-      style: {
-        fontSize: 9,
-        color: "#5a5a5a",
-        maxWidth: 56,
+        maxWidth: "96%",
+        height: 20,
+        fontSize: 12,
+        fontWeight: 800,
+        lineHeight: "20px",
+        color: "#ffe39a",
         overflow: "hidden",
         textOverflow: "ellipsis",
-        whiteSpace: "nowrap"
+        whiteSpace: "nowrap",
+        textShadow: "0 1px 2px rgba(0,0,0,0.8)"
       }
-    }, s.byName ?? players[s.by])) : React.createElement("span", {
-      style: {
-        width: 44,
-        height: 60,
-        borderRadius: 6,
-        border: "2.5px solid rgba(255,255,255,0.6)",
-        background: "rgba(255,255,255,0.12)"
-      }
-    }));
-  })), seatDone && React.createElement("div", {
+    }, open ? s.byName ?? players[s.by] : ""));
+  }))), seatDone && React.createElement("div", {
     style: {
       padding: 14,
       borderRadius: 11,

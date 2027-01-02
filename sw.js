@@ -6,7 +6,7 @@
 //
 // ★ このファイルは手で置いているが、下の2行は build.js が書き替える。
 //   VERSION が変わると新しい入れ物に入れ直し、古いものは捨てる。
-const VERSION = "fdd3be6db581";
+const VERSION = "11e66ef675ca";
 const EXTRA = [];   // React など、外から読み込むもの（build.js が入れる）
 
 const CACHE = "ponzuke-" + VERSION;
@@ -21,6 +21,8 @@ const SHELL = [
   "./apple-touch-icon.png",
   "./assets/table.jpg",
   "./assets/intro.jpg",
+  "./assets/tiles/wind.webp",
+  "./assets/tiles/wind-flip.webp",
   "./vendor/react.production.min.js",
   "./vendor/react-dom.production.min.js",
 ];
