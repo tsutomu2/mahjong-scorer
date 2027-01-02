@@ -2864,7 +2864,7 @@ const farErrorText = e => {
   return ["bad_key", "org_blocked", "billing", "spend_limit", "forbidden", "no_model", "free_over", "region", "main_offline"].includes(c) ? "メインのスマホで|読み取れませんでした。|" + CLAUDE_ERROR[c === "main_offline" ? "offline" : c] : CLAUDE_ERROR[c] || "うまく読み取れませんでした。|もう一度撮ってください";
 };
 const claudeErrorText = e => e && CLAUDE_ERROR[e.code] || (e && e.code === "api_error" ? `${e.ai ? AIS[e.ai].name : "Claude"}からエラーが返りました（${e.status}${e.detail ? ": " + e.detail : ""}）` : "うまく読み取れませんでした。もう一度撮ってください");
-const PHOTO_PROMPT = (pc, wait) => `${wait ? "麻雀で、これからリーチする人（またはリーチした人）の手牌を撮った写真です。まだアガっていません。" : "麻雀でアガった人の手牌を撮った写真です。"}写っている牌を、見えたとおりに読み取ってください。
+const PHOTO_PROMPT = (pc, wait) => `${wait ? "麻雀をしている途中の、ひとりの手牌を撮った写真です。まだアガっていません。" : "麻雀でアガった人の手牌を撮った写真です。"}写っている牌を、見えたとおりに読み取ってください。
 
 牌の書き方
 - 萬子は 1m〜9m、筒子は 1p〜9p、索子は 1s〜9s。赤く塗られた5は 0m 0p 0s。字牌は 東 南 西 北 白 發 中。
@@ -2872,13 +2872,13 @@ const PHOTO_PROMPT = (pc, wait) => `${wait ? "麻雀で、これからリーチ�
 - 筒子は丸の数、索子は棒の数を数えて決める（6・7・8・9 は特に間違えやすい）。萬子は上の漢数字を読む。${pc === 3 ? "\n- 三人麻雀なので、2m〜8m はない。" : ""}
 
 どこに書くか
-- concealed: 横一列に並んだ手牌を、左から順に全部。${wait ? "右端で少し離れている1枚（ツモってきた牌）も、続けて最後に書く。ふつうは13枚か14枚（カンがあればその分少ない）。\n- win: いつも null。" : "\n- win: アガリ牌。手牌の列の左はしに、1枚だけ横向き（まわりの牌から90度回した向き）で置いた牌（右はしに置く人もいる）。手牌の列に横向きの牌が無ければ、手牌から少し離した1枚。concealed にも、見えた順のまま入れたうえで書く。見当たらなければ null。"}
+- concealed: 横一列に並んだ手牌を、左から順に全部。${wait ? "右端で少し離れている1枚（ツモってきた牌）も、続けて最後に書く。ふつうは13枚か14枚（鳴いた組やカンがあれば、1組につき3枚少ない）。\n- win: いつも null。" : "\n- win: アガリ牌。手牌の列の左はしに、1枚だけ横向き（まわりの牌から90度回した向き）で置いた牌（右はしに置く人もいる）。手牌の列に横向きの牌が無ければ、手牌から少し離した1枚。concealed にも、見えた順のまま入れたうえで書く。見当たらなければ null。"}
 - melds: 鳴いた組。手牌の列から離して置いた3枚か4枚の組。その中の1枚は横向きのことが多い（${wait ? "" : "この横向きの牌はアガリ牌ではない。反対に、"}手牌の列のはしにある横向きの1枚だけなら、鳴いた組ではない）。type は chi / pon / minkan。両端の2枚が伏せてある4枚の組は ankan。${wait ? "" : "\n- 手牌（アガリ牌も入れて）と鳴いた組を合わせると、ふつう14枚（カン1つにつき1枚多い）。"}
 - 捨て牌、ドラ表示牌（手牌から離れた奥にある表向きの牌や、伏せた牌の山の上で表を向いている牌）、ほかの人の手牌、伏せた牌は書かない。
 
 注意
 - 牌が逆さや斜めに写っていても、向きを直して読む。手牌の列が縦に写っているときは、牌の字の向きに合わせて左右を決める。
-- ${wait ? "テンパイ" : "アガリ"}の形になるように推測で直さない。見えたとおりに書く。
+- ${wait ? "きれいな形" : "アガリの形"}になるように推測で直さない。見えたとおりに書く。
 - 自信のない牌は、concealed の中での番号（左端が0）を unsure に入れる。
 - 牌が写っていない、または読めないときは concealed を空にして、note に理由を20字以内で書く。
 
@@ -2886,7 +2886,7 @@ const PHOTO_PROMPT = (pc, wait) => `${wait ? "麻雀で、これからリーチ�
 {"concealed":["4m","2m","3m","0p","東"],"melds":[{"type":"pon","tiles":["白","白","白"]}],"win":"4m","unsure":[3],"note":""}`;
 const PHOTO_RETRY = (prev, wait) => `
 
-前回は次のように読み取りましたが、枚数か形が${wait ? "テンパイ" : "アガリ"}の手になりませんでした。写真をもう一度、左端から1枚ずつ見直してください。読み飛ばし、二重に数えた牌、数の読み違いがないかを確かめます。形を合わせるための推測はせず、見えたとおりに書き直してください。
+前回は次のように読み取りましたが、${wait ? "枚数が合いませんでした" : "枚数か形がアガリの手になりませんでした"}。写真をもう一度、左端から1枚ずつ見直してください。読み飛ばし、二重に数えた牌、数の読み違いがないかを確かめます。形を合わせるための推測はせず、見えたとおりに書き直してください。
 前回: ${JSON.stringify(prev)}`;
 const shrinkPhoto = async (file, max, q) => {
   const url = URL.createObjectURL(file);
@@ -3025,10 +3025,7 @@ const parseRead = (d, wait) => {
     }
   }
   const ids = list.map(x => x.id);
-  const good = ids.length === need - 1 ? handWaits(ids, melds).length > 0 : ids.length !== need ? false : wait ? [...new Set(ids)].some(x => {
-    const i = ids.indexOf(x);
-    return handWaits(ids.filter((_, k) => k !== i), melds).length > 0;
-  }) : handShapeOK(ids, melds);
+  const good = wait ? (ids.length === need || ids.length === need - 1) && ids.every(x => ids.filter(y => y === x).length + melds.reduce((a, m) => a + (m.k === "s" ? x >= m.t && x <= m.t + 2 && x < 27 ? 1 : 0 : m.t === x ? m.k === "k" ? 4 : 3 : 0), 0) <= 4) : ids.length === need - 1 ? handWaits(ids, melds).length > 0 : ids.length !== need ? false : handShapeOK(ids, melds);
   const off = wait && ids.length < need ? need - 1 - ids.length : Math.abs(ids.length - need);
   return {
     list,
@@ -3130,6 +3127,165 @@ const waitPlan = ({
       waits
     };
   }).filter(p => p.waits.length > 0);
+};
+const SH_NAME = [["テンパイ", "聴牌"], ["イーシャンテン", "一向聴"], ["リャンシャンテン", "二向聴"], ["サンシャンテン", "三向聴"], ["スーシャンテン", "四向聴"], ["ウーシャンテン", "五向聴"], ["ローシャンテン", "六向聴"]];
+const shantenOf = (() => {
+  const memo = new Map(),
+    BIG = 99;
+  const part = (c, lim, z) => {
+    const key = z + c.join("") + "/" + lim.join(""),
+      hit = memo.get(key);
+    if (hit) return hit;
+    let S = new Map([["0,0,0,0", 0]]);
+    for (let i = 0; i < c.length; i++) {
+      const N = new Map();
+      for (const [k, cost] of S) {
+        const [h, m, x, y] = k.split(",").map(Number);
+        for (let r = 0; r <= (z || i > c.length - 3 ? 0 : 2); r++) for (let p = 0; p < 2; p++) for (let q = 0; q + h < 2; q++) {
+          const t = r + x + y + 3 * p + 2 * q,
+            mm = m + r + p;
+          if (mm > 4 || t > lim[i]) continue;
+          const kk = `${h + q},${mm},${r},${x}`,
+            v = cost + Math.max(0, t - c[i]);
+          if (!(N.get(kk) <= v)) N.set(kk, v);
+        }
+      }
+      S = N;
+    }
+    const res = [new Array(5).fill(BIG), new Array(5).fill(BIG)];
+    for (const [k, v] of S) {
+      const [h, m] = k.split(",").map(Number);
+      res[h][m] = Math.min(res[h][m], v);
+    }
+    if (memo.size > 60000) memo.clear();
+    memo.set(key, res);
+    return res;
+  };
+  const join = (p, q) => {
+    const r = [new Array(5).fill(BIG), new Array(5).fill(BIG)];
+    for (let h = 0; h < 2; h++) for (let m = 0; m < 5; m++) if (p[h][m] < BIG) for (let x = 0; x + h < 2; x++) for (let y = 0; y + m < 5; y++) r[h + x][m + y] = Math.min(r[h + x][m + y], p[h][m] + q[x][y]);
+    return r;
+  };
+  return (c, lim, melds) => {
+    const cut = a => [a.slice(0, 9), a.slice(9, 18), a.slice(18, 27), a.slice(27)],
+      C = cut(c),
+      L = cut(lim);
+    const std = [0, 1, 2, 3].map(i => part(C[i], L[i], i === 3 ? "z" : "")).reduce(join)[1][4 - melds] - 1;
+    let seven = BIG,
+      kokushi = BIG;
+    if (!melds) {
+      const kinds = c.filter(n => n > 0).length,
+        pairs = c.filter(n => n > 1).length,
+        yao = [0, 8, 9, 17, 18, 26, 27, 28, 29, 30, 31, 32, 33].map(i => c[i]);
+      seven = 6 - pairs + Math.max(0, 7 - kinds);
+      kokushi = 13 - yao.filter(n => n > 0).length - (yao.some(n => n > 1) ? 1 : 0);
+    }
+    return {
+      n: Math.min(std, seven, kokushi),
+      std,
+      seven,
+      kokushi
+    };
+  };
+})();
+const handPlan = ({
+  tiles,
+  melds,
+  pc
+}) => {
+  const c = new Array(34).fill(0),
+    lim = new Array(34).fill(4),
+    k = melds.length,
+    need = (4 - k) * 3 + 2;
+  tiles.forEach(x => c[x.id]++);
+  melds.forEach(m => m.k === "s" ? [0, 1, 2].forEach(d => lim[m.t + d]--) : lim[m.t] -= m.k === "k" ? 4 : 3);
+  if (pc === 3) for (let i = 1; i <= 7; i++) lim[i] = c[i];
+  const now = shantenOf(c, lim, k),
+    kind = now.n < now.std ? now.seven === now.n ? "七対子（チートイツ）" : "国士無双（コクシムソウ）" : null;
+  const draws = () => {
+    const r = [];
+    for (let id = 0; id < 34; id++) {
+      const left = lim[id] - c[id];
+      if (left <= 0) continue;
+      c[id]++;
+      if (shantenOf(c, lim, k).n < now.n) r.push({
+        id,
+        left
+      });
+      c[id]--;
+    }
+    return r;
+  };
+  const lone = id => id >= 27 ? 2 : id % 9 === 0 || id % 9 === 8 ? 1 : 0;
+  const plans = [];
+  if (tiles.length === need - 1) plans.push({
+    cut: null,
+    draws: draws()
+  });else for (let id = 0; id < 34; id++) {
+    if (!c[id]) continue;
+    c[id]--;
+    lim[id]--;
+    if (shantenOf(c, lim, k).n === now.n) plans.push({
+      cut: id,
+      draws: draws()
+    });
+    c[id]++;
+    lim[id]++;
+  }
+  plans.forEach(p => {
+    p.total = p.draws.reduce((a, x) => a + x.left, 0);
+  });
+  plans.sort((a, b) => b.total - a.total || b.draws.length - a.draws.length || lone(b.cut) - lone(a.cut) || a.cut - b.cut);
+  return {
+    n: now.n,
+    kind,
+    plans
+  };
+};
+const nextWait = ({
+  tiles,
+  melds,
+  pc
+}, cut, id) => {
+  const c = new Array(34).fill(0),
+    lim = new Array(34).fill(4),
+    k = melds.length;
+  tiles.forEach(x => c[x.id]++);
+  melds.forEach(m => m.k === "s" ? [0, 1, 2].forEach(d => lim[m.t + d]--) : lim[m.t] -= m.k === "k" ? 4 : 3);
+  if (pc === 3) for (let i = 1; i <= 7; i++) lim[i] = c[i];
+  if (cut !== null) {
+    c[cut]--;
+    lim[cut]--;
+  }
+  c[id]++;
+  let best = null;
+  for (let x = 0; x < 34; x++) {
+    if (!c[x]) continue;
+    c[x]--;
+    lim[x]--;
+    if (shantenOf(c, lim, k).n === 0) {
+      const waits = [];
+      for (let w = 0; w < 34; w++) {
+        const left = lim[w] - c[w];
+        if (left <= 0) continue;
+        c[w]++;
+        if (shantenOf(c, lim, k).n < 0) waits.push({
+          id: w,
+          left
+        });
+        c[w]--;
+      }
+      const total = waits.reduce((a, w) => a + w.left, 0);
+      if (!best || total > best.total || total === best.total && waits.length > best.waits.length) best = {
+        cut: x,
+        waits,
+        total
+      };
+    }
+    c[x]++;
+    lim[x]++;
+  }
+  return best;
 };
 const bestHan = (b, rules) => b.yakuman ? 13 * b.times : Math.min(b.han, rules.kazoeYakuman === false ? 12 : 13);
 const hanFuLabel = (b, rules) => {
@@ -4528,7 +4684,7 @@ function CameraShot({
         gridRow: 3
       })
     }
-  }, phrase(wait ? "手牌を|横1列に並べる" : "手牌を横1列・|アガリ牌は|一番左に横向き")), ex && !flat && st === "on" && React.createElement("div", {
+  }, phrase(wait ? "手牌を横1列・|鳴いた牌は|右はしに離して" : "手牌を横1列・|アガリ牌は|一番左に横向き")), ex && !flat && st === "on" && React.createElement("div", {
     style: {
       gridRow: 4
     }
@@ -4912,7 +5068,13 @@ function PhotoAiPanel({
         color: on ? t.ac : t.dm
       }
     }, k === "gemini" ? "無料枠あり" : phrase("使った分だけ|有料")));
-  })), has ? React.createElement(React.Fragment, null, React.createElement("div", {
+  })), React.createElement("div", {
+    "data-aikeep": true,
+    style: {
+      ...note,
+      margin: "-4px 0 12px"
+    }
+  }, phrase("キーは、AIごとに残ります。|切り替えても、|入れ直しは要りません")), has ? React.createElement(React.Fragment, null, React.createElement("div", {
     style: {
       display: "flex",
       flexWrap: "wrap",
@@ -6477,7 +6639,7 @@ function HandInput({
       fontWeight: 700,
       cursor: "pointer"
     }
-  }, "リーチの待ちを調べる"), photo && !asking && !sub && React.createElement("div", {
+  }, "いまの状況を確認する（待ち・あと何枚か）"), photo && !asking && !sub && React.createElement("div", {
     style: {
       ...box,
       padding: 8
@@ -6739,7 +6901,7 @@ function HandInput({
       marginTop: 8,
       textAlign: "center"
     }
-  }, "アガリではなく、リーチの待ちを調べる")) : React.createElement(React.Fragment, null, React.createElement("div", {
+  }, "アガリではなく、いまの状況を確認する")) : React.createElement(React.Fragment, null, React.createElement("div", {
     style: qGrid
   }, [27, 28, 29, 30].slice(0, pc).map(w => qBtn(st === w, windName(w) + "の席", () => answerWho(w), w === 27 ? "親" : "子"))))), q === "naki" && React.createElement("div", {
     style: qGrid
@@ -7525,6 +7687,7 @@ function WaitInput({
   const [tiles, setTiles] = useState([]);
   const [melds, setMelds] = useState([]);
   const [pad, setPad] = useState(null);
+  const [look, setLook] = useState(null);
   const [dama, setDama] = useState(false);
   const [doraSet, setDoraSet] = useState(null);
   const [cutSel, setCutSel] = useState(null);
@@ -7547,15 +7710,27 @@ function WaitInput({
   const used = new Array(34).fill(0);
   tiles.forEach(x => used[x.id]++);
   melds.forEach(m => {
-    used[m.t] += 4;
+    if (m.k === "s") {
+      used[m.t]++;
+      used[m.t + 1]++;
+      used[m.t + 2]++;
+    } else used[m.t] += m.k === "k" ? 4 : 3;
   });
   const aka = tiles.filter(x => x.red).length + melds.reduce((a, m) => a + (m.red || 0), 0),
     dora = doraSet === null ? aka : doraSet;
-  const declared = who !== null && !!game.riichi[who],
-    riichi = declared || !dama;
+  const menzen = melds.every(m => !m.open),
+    declared = who !== null && !!game.riichi[who],
+    riichi = menzen && (declared || !dama);
   const parent = who === game.dealer,
     seat = who === null ? 28 : 27 + (who - game.dealer + pc) % pc;
   const fill = r => {
+    if (!declared) {
+      setTiles(r.list);
+      setMelds(r.melds);
+      setPad(null);
+      setCutSel(null);
+      return r;
+    }
     const back = r.melds.filter(m => m.k !== "k").flatMap(m => (m.k === "s" ? [0, 1, 2].map(d => m.t + d) : [m.t, m.t, m.t]).map((id, i) => ({
       id,
       red: i < (m.red || 0) && id < 27 && id % 9 === 4,
@@ -7613,14 +7788,14 @@ function WaitInput({
         return;
       }
       r = fill(r);
-      const n = r.list.length + r.melds.length * 4,
+      const n = r.list.length + r.melds.reduce((a, m) => a + (m.k === "k" ? 4 : 3), 0),
         un = r.list.some(x => x.unsure);
       setNote(r.good ? {
         ok: true,
         text: `${n}枚を読み取りました。|` + (un ? "点線の牌は|自信がないので、|確かめてください" : "違う牌は|タップして直せます")
       } : {
         ok: false,
-        text: (r.off ? `手牌が${r.off}枚${r.list.length < r.need ? "足りません" : "多いです"}。` : "テンパイになっていません。") + "|写真と見比べて、|違う牌を直してください"
+        text: (r.off ? `手牌が${r.off}枚${r.list.length < r.need ? "足りません" : "多いです"}。` : "同じ牌が5枚以上あります。") + "|写真と見比べて、|違う牌を直してください"
       });
       if (!r.good) setPhoto(p => p && {
         ...p,
@@ -7663,6 +7838,13 @@ function WaitInput({
   const touched = () => {
     setNote(n => n && !n.ok ? null : n);
     setCutSel(null);
+    setLook(null);
+  };
+  const KIND = {
+    chi: "チー",
+    pon: "ポン",
+    minkan: "明カン",
+    ankan: "暗カン"
   };
   const onPad = id => {
     touched();
@@ -7678,19 +7860,50 @@ function WaitInput({
         red: false
       } : x));
       setPad(null);
-    } else {
-      const red = tiles.filter(x => x.id === id && x.red).length;
-      setTiles(a => a.filter(x => x.id !== id));
+    } else if (pad.mode === "meld") {
+      const m = {
+        chi: {
+          k: "s",
+          open: true
+        },
+        pon: {
+          k: "p",
+          open: true
+        },
+        minkan: {
+          k: "k",
+          open: true
+        },
+        ankan: {
+          k: "k",
+          open: false
+        }
+      }[pad.kind];
+      const ids = m.k === "s" ? [id, id + 1, id + 2] : new Array(m.k === "k" ? 4 : 3).fill(id),
+        rest = [...tiles],
+        moved = [];
+      if (tiles.length > need - 3) ids.forEach(x => {
+        const k = rest.findIndex(y => y.id === x);
+        if (k >= 0) moved.push(rest.splice(k, 1)[0]);
+      });
+      if (moved.length) setTiles(rest);
       setMelds(a => [...a, {
-        k: "k",
+        ...m,
         t: id,
-        open: false,
-        red
+        red: moved.filter(x => x.red).length
       }]);
       setPad(null);
     }
   };
-  const padOff = id => pc === 3 && id >= 1 && id <= 7 || (pad.mode === "add" ? used[id] >= 4 || tiles.length >= need : pad.mode === "edit" ? used[id] - (tiles[pad.i] && tiles[pad.i].id === id ? 1 : 0) >= 4 : melds.some(m => m.t === id));
+  const padOff = id => {
+    if (pc === 3 && id >= 1 && id <= 7) return true;
+    if (pad.mode === "add") return used[id] >= 4 || tiles.length >= need;
+    if (pad.mode === "edit") return used[id] - (tiles[pad.i] && tiles[pad.i].id === id ? 1 : 0) >= 4;
+    const inHand = x => tiles.length > need - 3 ? tiles.filter(y => y.id === x).length : 0;
+    if (pad.kind === "chi") return id >= 27 || id % 9 > 6 || [0, 1, 2].some(d => used[id + d] - Math.min(1, inHand(id + d)) >= 4);
+    const n = pad.kind === "pon" ? 3 : 4;
+    return used[id] - Math.min(n, inHand(id)) + n > 4;
+  };
   const arg = who !== null && !reading && (tiles.length === need || tiles.length === need - 1) ? {
     tiles: tiles.map(({
       id,
@@ -7709,13 +7922,36 @@ function WaitInput({
   } : null;
   const key = arg ? JSON.stringify(arg) : "";
   const plans = useMemo(() => arg ? waitPlan(arg) : [], [key]);
+  const far2 = useMemo(() => arg && !plans.length && used.every(n => n <= 4) ? handPlan(arg) : null, [key]);
+  const farCut = far2 ? far2.plans.find(x => x.cut !== null && x.cut === cutSel) || far2.plans[0] : null;
+  const firstLook = useMemo(() => {
+    if (!far2 || far2.n !== 1 || !farCut) return null;
+    const top = [...farCut.draws].sort((a, b) => b.left - a.left).slice(0, 8).map(d => {
+      const x = nextWait(arg, farCut.cut, d.id);
+      return {
+        id: d.id,
+        total: x ? x.total : 0
+      };
+    });
+    return top.length ? top.reduce((a, d) => d.total > a.total ? d : a).id : null;
+  }, [key, farCut && farCut.cut]);
+  const won = useMemo(() => !!arg && tiles.length === need && handShapeOK(arg.tiles.map(x => x.id), melds.map(({
+    k,
+    t: b,
+    open
+  }) => ({
+    k,
+    t: b,
+    open
+  }))), [key]);
   const score = p => p.waits.reduce((a, w) => a + w.left, 0) * 100 + p.waits.length;
   const plan = plans.find(p => p.cut !== null && p.cut === cutSel) || plans.reduce((a, p) => !a || score(p) > score(a) ? p : a, null);
-  const cutAt = !plan || plan.cut === null ? -1 : (() => {
-    const i = tiles.findIndex(x => x.id === plan.cut && !x.red);
-    return i >= 0 ? i : tiles.findIndex(x => x.id === plan.cut);
+  const cutId = won ? null : plan ? plan.cut : farCut ? farCut.cut : null;
+  const cutAt = cutId === null ? -1 : (() => {
+    const i = tiles.findIndex(x => x.id === cutId && !x.red);
+    return i >= 0 ? i : tiles.findIndex(x => x.id === cutId);
   })();
-  const status = reading ? "牌を読み取っています…" : who === null ? "だれの手牌か、選んでください" : !tiles.length ? "手牌を並べてください" : tiles.length > need ? `手牌が${tiles.length - need}枚多いです` : tiles.length < need - 1 ? `手牌があと${need - 1 - tiles.length}枚足りません` : used.some(n => n > 4) ? "同じ牌が5枚以上あります" : tiles.length === need ? "どれを切っても|テンパイになりません。|違う牌があれば直してください" : "テンパイになっていません。|違う牌があれば直してください";
+  const status = reading ? "牌を読み取っています…" : who === null ? "だれの手牌か、選んでください" : !tiles.length ? "手牌を並べてください" : tiles.length > need ? `手牌が${tiles.length - need}枚多いです` : tiles.length < need - 1 ? `手牌があと${need - 1 - tiles.length}枚足りません` : "同じ牌が5枚以上あります。|違う牌を直してください";
   const vw = window.innerWidth,
     vh = window.innerHeight,
     side = vw > vh && vw >= 600,
@@ -7782,7 +8018,212 @@ function WaitInput({
     showTiles = manual || !!photo && !reading;
   const cur = pad && pad.mode === "edit" ? tiles[pad.i] : null;
   const honba = [game.honba > 0 && `${game.honba}本場 +${(game.honba * game.unit).toLocaleString()}`, game.sticks > 0 && `リーチ棒 +${(game.sticks * 1000).toLocaleString()}`].filter(Boolean).join("・|");
+  const stateHead = (n, right) => React.createElement("div", {
+    "data-shanten": n,
+    role: "status",
+    style: {
+      display: "flex",
+      alignItems: "baseline",
+      justifyContent: "space-between",
+      flexWrap: "wrap",
+      gap: "0 10px",
+      marginBottom: 7
+    }
+  }, React.createElement("span", {
+    style: {
+      fontSize: n >= 2 ? tight ? 18 : 22 : tight ? 21 : 25,
+      fontWeight: 900,
+      lineHeight: 1.35,
+      color: n > 0 ? t.gd : t.gn,
+      whiteSpace: "nowrap"
+    }
+  }, n < 0 ? "アガリの形" : SH_NAME[n][0], n >= 0 && React.createElement("span", {
+    style: {
+      fontSize: 13,
+      color: t.dm,
+      marginLeft: 7
+    }
+  }, SH_NAME[n][1])), React.createElement("span", {
+    style: {
+      fontSize: tight ? 13 : n >= 2 ? 14 : 15,
+      fontWeight: 800,
+      whiteSpace: "nowrap"
+    }
+  }, right));
+  const small = {
+    fontSize: 13,
+    color: t.dm,
+    lineHeight: 1.7
+  };
+  const farResult = P => {
+    const p = farCut,
+      n = P.n;
+    const see = n === 1 && p.draws.length ? p.draws.some(d => d.id === look) ? look : firstLook : null,
+      nx = see === null ? null : nextWait(arg, p.cut, see);
+    const mini = (id, size) => React.createElement("span", {
+      key: id,
+      style: {
+        flexShrink: 0
+      }
+    }, renderTile(...TILE_PARTS(id), size));
+    return React.createElement("div", {
+      "data-far": n
+    }, stateHead(n, `テンパイまで あと${n}枚`), P.kind && React.createElement("div", {
+      "data-farkind": true,
+      style: {
+        ...small,
+        color: t.tx,
+        marginBottom: 6
+      }
+    }, phrase(`いちばん近いのは、|${P.kind}です`)), p.cut !== null && React.createElement("div", {
+      style: {
+        marginBottom: 9
+      }
+    }, React.createElement("div", {
+      style: {
+        fontSize: 14,
+        fontWeight: 800,
+        marginBottom: 5
+      }
+    }, "切る牌", React.createElement("span", {
+      style: {
+        ...small,
+        fontWeight: 700,
+        marginLeft: 8
+      }
+    }, "（よい順）")), React.createElement("div", {
+      style: {
+        display: "flex",
+        flexWrap: "wrap",
+        gap: "8px 10px"
+      }
+    }, P.plans.slice(0, 8).map(x => React.createElement("button", {
+      key: x.cut,
+      "data-cut": x.cut,
+      "aria-pressed": x === p,
+      "aria-label": `${MJ.tileName(x.cut)}を切る。引きたい牌は${x.total}枚`,
+      onClick: () => {
+        setCutSel(x.cut);
+        setLook(null);
+      },
+      style: {
+        ...plainBtn,
+        minWidth: 36,
+        color: x === p ? t.gd : t.dm,
+        opacity: x === p ? 1 : 0.75,
+        fontFamily: "inherit"
+      }
+    }, React.createElement("span", {
+      style: {
+        display: "block",
+        borderRadius: 6,
+        outline: x === p ? `3px solid ${t.gd}` : "none",
+        outlineOffset: 1
+      }
+    }, renderTile(...TILE_PARTS(x.cut), 34)), React.createElement("span", {
+      style: {
+        display: "block",
+        fontSize: 12,
+        fontWeight: 800,
+        lineHeight: 1.3,
+        marginTop: 5
+      }
+    }, x.total, "枚"))))), React.createElement("div", {
+      "data-draws": true,
+      style: {
+        fontSize: 14,
+        fontWeight: 800,
+        marginBottom: 5
+      }
+    }, "引きたい牌 ", p.draws.length, "種・残り", p.total, "枚"), React.createElement("div", {
+      style: {
+        display: "flex",
+        flexWrap: "wrap",
+        gap: "7px 9px",
+        marginBottom: 9
+      }
+    }, p.draws.map(d => {
+      const on = d.id === see,
+        tile = React.createElement(React.Fragment, null, React.createElement("span", {
+          style: {
+            display: "block",
+            borderRadius: 6,
+            outline: on ? `3px solid ${t.ac}` : "none",
+            outlineOffset: 1
+          }
+        }, renderTile(...TILE_PARTS(d.id), p.draws.length > 10 ? 27 : 32)), React.createElement("span", {
+          style: {
+            display: "block",
+            fontSize: 12,
+            fontWeight: 700,
+            color: on ? t.ac : t.dm,
+            lineHeight: 1.3,
+            marginTop: 4,
+            textAlign: "center"
+          }
+        }, "残り", d.left));
+      return n === 1 ? React.createElement("button", {
+        key: d.id,
+        "data-draw": d.id,
+        "aria-pressed": on,
+        "aria-label": `${MJ.tileName(d.id)}を引いたあとを見る`,
+        onClick: () => setLook(d.id),
+        style: {
+          ...plainBtn,
+          minWidth: 34,
+          fontFamily: "inherit"
+        }
+      }, tile) : React.createElement("span", {
+        key: d.id,
+        "data-draw": d.id,
+        style: {
+          minWidth: 34
+        }
+      }, tile);
+    })), nx && React.createElement("div", {
+      "data-next": see,
+      style: {
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        gap: "6px 7px",
+        padding: "9px 11px",
+        marginBottom: 9,
+        borderRadius: 11,
+        background: t.sf,
+        border: `1px solid ${t.ac}66`,
+        fontSize: 13,
+        fontWeight: 800,
+        lineHeight: 1.5
+      }
+    }, mini(see, 27), React.createElement("span", null, "を引いたら"), mini(nx.cut, 27), React.createElement("span", null, "を切ってテンパイ"), React.createElement("span", {
+      style: {
+        flexBasis: "100%",
+        height: 0
+      }
+    }), React.createElement("span", {
+      style: {
+        color: t.gn
+      }
+    }, "待ち"), nx.waits.map(w => mini(w.id, 27)), React.createElement("span", {
+      style: {
+        color: t.dm
+      }
+    }, "残り", nx.total, "枚")), React.createElement("div", {
+      "data-farnote": true,
+      style: small
+    }, phrase(n === 1 ? "イーシャンテンは、|あと1枚でテンパイになる形です。|引きたい牌のどれかが来たら|テンパイです。|牌を押すと、|引いたあとの待ちが見られます" : n === 2 ? "リャンシャンテンは、|テンパイまで|あと2枚の形です。|引きたい牌が来ると、|イーシャンテンに進みます" : `テンパイまで、|あと${n}枚の形です。|引きたい牌が来ると、|${SH_NAME[n - 1][0]}に進みます。|1枚だけの字牌や、|はなれた端の牌から|切るのが基本です`)), !menzen && React.createElement("div", {
+      style: {
+        ...small,
+        color: t.gd
+      }
+    }, phrase("鳴いているので、|役がないと|あがれません")));
+  };
   const result = () => {
+    if (won) return React.createElement(React.Fragment, null, stateHead(-1, "もうあがっています"), React.createElement("div", {
+      style: small
+    }, phrase("「アガった！」から撮ると、|点数が出ます。|違う牌があれば、|タップして直してください")));
+    if (!plan && far2) return farResult(far2);
     if (!plan) return React.createElement("div", {
       role: "status",
       "data-status": true,
@@ -7856,7 +8297,7 @@ function WaitInput({
     const yakuOf = b => b ? (b.yakuman || [...b.yaku, ...(b.doraHan ? [["ドラ", b.doraHan]] : [])]).map(([n, h]) => n === "立直" ? "リーチ" : n === "ドラ" ? "ドラ" + h : n === "門前清自摸和" ? "ツモ" : n === "場風牌" ? `場風 ${TILE_PARTS(game.round)[0]}` : n === "自風牌" ? `自風 ${TILE_PARTS(seat)[0]}` : n).join("・") : "";
     return React.createElement("div", {
       "data-waits": true
-    }, plan.cut !== null && React.createElement("div", {
+    }, stateHead(0, "あと1枚であがり"), plan.cut !== null && React.createElement("div", {
       style: {
         display: "flex",
         alignItems: "center",
@@ -8002,11 +8443,11 @@ function WaitInput({
     }
   }, React.createElement("span", {
     style: {
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: 900,
       whiteSpace: "nowrap"
     }
-  }, "リーチの待ちと点数"), React.createElement("span", {
+  }, "いまの状況"), React.createElement("span", {
     style: {
       fontSize: 12,
       color: t.dm,
@@ -8101,7 +8542,7 @@ function WaitInput({
       fontSize: 13,
       lineHeight: 1.8
     }
-  }, ["手牌を横1列に並べて、全部写す", "切る前の14枚でもよい（切る牌ごとに待ちが出る）", ...(far ? ["結果は、このスマホだけに出る"] : [])].map(x => React.createElement("div", {
+  }, ["手牌を横1列に並べて、全部写す", "切る前の14枚でもよい（切る牌も分かる）", "鳴いた牌は右はしに、離して置く", "テンパイなら待ち牌と点数、まだなら あと何枚か・引きたい牌・切る牌が出る", ...(far ? ["結果は、このスマホだけに出る"] : [])].map(x => React.createElement("div", {
     key: x,
     style: {
       paddingLeft: "1em",
@@ -8406,16 +8847,16 @@ function WaitInput({
     style: {
       fontSize: 11,
       fontWeight: 800,
-      color: t.ac
+      color: m.open ? t.gn : t.ac
     }
-  }, "暗カン", m.red ? " 赤" + m.red : ""), React.createElement("span", {
+  }, m.k === "s" ? "チー" : m.k === "p" ? "ポン" : m.open ? "明カン" : "暗カン", m.red ? " 赤" + m.red : ""), React.createElement("span", {
     style: {
       display: "flex",
       gap: 1
     }
-  }, [0, 1, 2, 3].map(k => React.createElement("span", {
+  }, (m.k === "s" ? [0, 1, 2].map(d => m.t + d) : new Array(m.k === "k" ? 4 : 3).fill(m.t)).map((id, k) => React.createElement("span", {
     key: k
-  }, renderTile(...TILE_PARTS(m.t), 25)))), React.createElement("button", {
+  }, renderTile(...TILE_PARTS(id), 25)))), React.createElement("button", {
     "aria-label": "この組を消す",
     onClick: () => {
       touched();
@@ -8434,8 +8875,11 @@ function WaitInput({
     }
   }, "✕")))), melds.length < 4 && React.createElement("button", {
     "data-kan": true,
-    onClick: () => setPad(p => p && p.mode === "kan" ? null : {
-      mode: "kan"
+    onClick: () => setPad(p => p && p.mode === "kind" ? null : declared ? {
+      mode: "meld",
+      kind: "ankan"
+    } : {
+      mode: "kind"
     }),
     style: {
       width: "100%",
@@ -8449,7 +8893,7 @@ function WaitInput({
       fontWeight: 700,
       cursor: "pointer"
     }
-  }, "＋ 暗カンがある")), React.createElement("div", {
+  }, declared ? "＋ 暗カンがある" : "＋ ポン・チー・カン（暗カンも）")), plan && !won && React.createElement("div", {
     style: box
   }, React.createElement("div", {
     style: {
@@ -8457,7 +8901,20 @@ function WaitInput({
       gap: 6,
       marginBottom: 12
     }
-  }, declared ? React.createElement("div", {
+  }, !menzen ? React.createElement("div", {
+    style: {
+      flex: 1,
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      minHeight: 44,
+      borderRadius: 9,
+      background: t.sf,
+      color: t.dm,
+      fontSize: 13,
+      fontWeight: 800
+    }
+  }, "鳴いた手（リーチできません）") : declared ? React.createElement("div", {
     style: {
       flex: 1,
       display: "flex",
@@ -8578,7 +9035,7 @@ function WaitInput({
       fontWeight: 800,
       color: t.ac
     }
-  }, pad.mode === "add" ? "追加する牌" : pad.mode === "edit" ? "この牌を直す" : "暗カンした牌"), React.createElement("button", {
+  }, pad.mode === "add" ? "追加する牌" : pad.mode === "edit" ? "この牌を直す" : pad.mode === "kind" ? "どれをしましたか？" : pad.kind === "chi" ? "チーした3枚のうち、一番小さい牌" : `${KIND[pad.kind]}した牌`), React.createElement("button", {
     onClick: () => setPad(null),
     style: {
       background: "none",
@@ -8616,7 +9073,15 @@ function WaitInput({
     touched();
     setTiles(a => a.filter((_, k) => k !== i));
     setPad(null);
-  })), React.createElement("div", {
+  })), pad.mode === "kind" ? React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 6
+    }
+  }, ["pon", "chi", "minkan", "ankan"].filter(k => !(k === "chi" && pc === 3)).map(k => chip(false, KIND[k], () => setPad({
+    mode: "meld",
+    kind: k
+  })))) : React.createElement("div", {
     style: {
       display: "grid",
       gridTemplateColumns: "repeat(9, minmax(0, 1fr))",
@@ -8650,7 +9115,7 @@ function WaitInput({
         width: sideW,
         borderLeft: `1px solid ${t.bd}`
       } : {
-        maxHeight: "50%",
+        maxHeight: "62%",
         borderTop: `1px solid ${t.bd}`
       })
     }
@@ -8809,19 +9274,34 @@ const loadSub = room => {
 };
 const DEMO_HAND = {
   wait: ["2m", "3m", "4m", "5p", "6p", "7p", "3s", "4s", "5s", "6s", "7s", "9m", "9m"],
-  win: "8s"
+  win: "8s",
+  at: -1,
+  waits: [{
+    c: "2m 3m 4m 5p 6p 7p 3s 4s 5s 6s 7s 9m 9m"
+  }, {
+    c: "2m 3m 4m 5p 6p 3s 4s 5s 6s 8s 9m 9m 1p 東"
+  }, {
+    c: "2m 3m 4m 5p 6p 3s 5s 6s 8s 9m 9m 1p 東"
+  }, {
+    c: "4m 5m 6m 3p 4p 5p 6s 7s 2m 2m",
+    melds: [{
+      type: "pon",
+      tiles: ["中", "中", "中"]
+    }]
+  }]
 };
 const demoShot = async wait => {
+  if (wait) DEMO_HAND.at = (DEMO_HAND.at + 1) % DEMO_HAND.waits.length;
   try {
-    const r = await fetch(`assets/demo/${wait ? "wait" : "win"}.jpg`);
+    const r = await fetch(`assets/demo/${wait ? "wait" + DEMO_HAND.at : "win"}.jpg`);
     if (r.ok) return await r.blob();
   } catch {}
   const c = document.createElement("canvas");
   c.width = 1000;
-  c.height = 400;
+  c.height = 240;
   const g = c.getContext("2d");
   g.fillStyle = "#0d5537";
-  g.fillRect(0, 0, 1000, 400);
+  g.fillRect(0, 0, 1000, 240);
   return new Promise(k => c.toBlob(k, "image/jpeg"));
 };
 const demoNet = () => {
@@ -8990,13 +9470,13 @@ const demoNet = () => {
         later(1500, () => put("replies", String(v.id).startsWith("W-") ? {
           s: "tiles",
           id: v.id,
-          d: JSON.stringify({
-            concealed: DEMO_HAND.wait,
-            melds: [],
+          d: JSON.stringify((w => ({
+            concealed: w.c.split(" "),
+            melds: w.melds || [],
             win: null,
             unsure: [],
             note: ""
-          })
+          }))(DEMO_HAND.waits[Math.max(0, DEMO_HAND.at)]))
         } : {
           s: "read",
           id: v.id
@@ -9027,6 +9507,7 @@ function SubApp({
   const net = useMemo(() => demo ? demoNet() : Net, [demo]);
   React.useEffect(() => {
     if (!demo) return;
+    DEMO_HAND.at = -1;
     CAM.demo = demoShot;
     return () => {
       CAM.demo = null;
@@ -9735,7 +10216,7 @@ function SubApp({
       minHeight: 64,
       maxHeight: 132
     }
-  }, act("wait", "🀄", "リーチの待ち", st.key === false ? "待ち牌と点数" : "写真で待ちと点数", t.ac, openWait, waitSeen()), st.win !== false && act("win", "📷", "アガった！", "手牌を撮る", t.gd, openShoot, shotSeen())), st.key !== false && st.win !== false && React.createElement("button", {
+  }, act("wait", "🀄", "いまの状況", st.key === false ? "待ち・あと何枚か" : "手牌を撮って確認", t.ac, openWait, waitSeen()), st.win !== false && act("win", "📷", "アガった！", "手牌を撮る", t.gd, openShoot, shotSeen())), st.key !== false && st.win !== false && React.createElement("button", {
     onClick: () => openShoot(null),
     style: {
       ...link,
@@ -25044,7 +25525,7 @@ input, select { padding: 10px 14px; }
         lineHeight: 1.8,
         marginBottom: 12
       }
-    }, "スマホを卓の真ん中に置いたまま、4人で見て使えます"), [["🀄", "卓の真ん中に置く", "4人ぶんの点数がそれぞれの席の向きで表示されます。対局中は画面が動かないので、置きっぱなしで大丈夫です"], ["👥", "メンバーと席を決める", "名前を登録しておけばワンタップ。牌を引いて席を決めることもできます"], ["🔴", "リーチはボタンを押すだけ", "1,000点の減算と供託への持ち越しは自動です。「リーチ」と読み上げます"], ["🏆", "アガリは選ぶだけ", "あがった人・ツモかロン・翻・符を選ぶと点数を計算します。誰がいくら払うかは矢印で表示します"], ["📷", "写真でアガリ", "手牌を撮ると、牌を読み取って役・符・点数を出します。読み取りを待つあいだに、あがった人・鳴き・リーチ・ツモかロンか・ドラなどの質問に答えます。はじめに、トップページの「読み取りAI設定」でAPIキーを入れます"], ["📱", "みんなのスマホをつなぐ", "対局の画面の「📱 つなぐ」で出るQRコードを、それぞれのスマホで読み取ります。手元で、みんなの点数と、リーチの待ち・点数が見られます。あがった人が自分のスマホで手牌を撮ると、このスマホが計算します"], ["📋", "流局・本場・連荘も自動", "テンパイした人を選べば、ノーテン罰符と親の継続を判定します"]].map(([icon, title, desc], i) => React.createElement("div", {
+    }, "スマホを卓の真ん中に置いたまま、4人で見て使えます"), [["🀄", "卓の真ん中に置く", "4人ぶんの点数がそれぞれの席の向きで表示されます。対局中は画面が動かないので、置きっぱなしで大丈夫です"], ["👥", "メンバーと席を決める", "名前を登録しておけばワンタップ。牌を引いて席を決めることもできます"], ["🔴", "リーチはボタンを押すだけ", "1,000点の減算と供託への持ち越しは自動です。「リーチ」と読み上げます"], ["🏆", "アガリは選ぶだけ", "あがった人・ツモかロン・翻・符を選ぶと点数を計算します。誰がいくら払うかは矢印で表示します"], ["📷", "写真でアガリ", "手牌を撮ると、牌を読み取って役・符・点数を出します。読み取りを待つあいだに、あがった人・鳴き・リーチ・ツモかロンか・ドラなどの質問に答えます。はじめに、トップページの「読み取りAI設定」でAPIキーを入れます"], ["📱", "みんなのスマホをつなぐ", "対局の画面の「📱 つなぐ」で出るQRコードを、それぞれのスマホで読み取ります。手元で、みんなの点数と、いまの手の状況（待ち・テンパイまであと何枚か）が見られます。あがった人が自分のスマホで手牌を撮ると、このスマホが計算します"], ["📋", "流局・本場・連荘も自動", "テンパイした人を選べば、ノーテン罰符と親の継続を判定します"]].map(([icon, title, desc], i) => React.createElement("div", {
       key: i,
       style: {
         display: "flex",
@@ -32095,7 +32576,7 @@ input, select { padding: 10px 14px; }
       close();
       setTmDrawMode(false);
       openHandWinRef.current();
-    }), !byPhoto && idle && item("🔍", "リーチの待ちを調べる", phrase("手牌の写真か、|並べた牌から、|待ち牌と点数を出します"), () => {
+    }), !byPhoto && idle && item("🔍", "いまの状況を確認", phrase("手牌の写真か、|並べた牌から、|待ち牌や、あと何枚かを|出します"), () => {
       close();
       setPhotoUI({
         mode: "wait",
@@ -40485,7 +40966,7 @@ input, select { padding: 10px 14px; }
         lineHeight: 1.8,
         marginBottom: 14
       }
-    }, "それぞれのスマホで、みんなの点数と、リーチの待ちが見られます。あがった人が自分のスマホで手牌を撮ると、このスマホ（メイン）が点数を計算します。"), React.createElement("button", {
+    }, "それぞれのスマホで、みんなの点数と、いまの手の状況（待ち牌や、あと何枚か）が見られます。あがった人が自分のスマホで手牌を撮ると、このスマホ（メイン）が点数を計算します。"), React.createElement("button", {
       "data-roomstart": true,
       disabled: roomBusy,
       onClick: startRoom,
