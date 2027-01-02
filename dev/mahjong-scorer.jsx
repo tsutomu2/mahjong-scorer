@@ -686,6 +686,84 @@ function DiceShow({ a, b, turn, onHits, onDone }) {
   );
 }
 
+// ── リーチの演出 ──
+// 宣言した人の側（turn だけ回した画面の下）から、リーチ棒が回りながら飛んできて、真ん中に落ちた瞬間に「リーチ」の字が出る。
+// 字と棒はふつうの要素、光・集中線・火花はキャンバスに描く。画面が光るのは落ちたときの1回だけ（点滅させない）。押すと、すぐ閉じる
+const RIICHI_HIT = 0.46, RIICHI_END = 1.95;   // 棒が落ちる時刻・終わる時刻（秒）
+function RiichiShow({ name, turn, onDone }) {
+  const side = Math.abs(turn || 0) === 90, W = window.innerWidth, H = window.innerHeight, across = side ? H : W, reach = (side ? W : H) / 2;   // 回した画面の横幅 / 真ん中から手前のふちまで
+  const fs = Math.min(across * 0.285, (side ? W : H) * 0.33, 190), SW = Math.min(across * 0.8, fs * 2.9), SH = SW * 96 / 940, land = fs * 0.66 + SH;
+  const cv = React.useRef(null), stage = React.useRef(null), stick = React.useRef(null), shade = React.useRef(null), ch = React.useRef([]), nm = React.useRef(null), st = React.useRef({});
+  const close = () => { if (!st.current.done) { st.current.done = true; onDone(); } };
+  React.useLayoutEffect(() => {
+    const calm = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches), end = calm ? 1.1 : RIICHI_END;   // 動きを減らす設定の端末では、字と棒を出すだけ
+    const c = cv.current, g = c.getContext("2d"), k = Math.min(1.5, window.devicePixelRatio || 1); c.width = Math.round(W * k); c.height = Math.round(H * k);
+    const R = Math.hypot(W, H) / 2 + 20, rnd = (a, b) => a + Math.random() * (b - a), lim = (v) => Math.max(0, Math.min(1, v)), out3 = (p) => 1 - Math.pow(1 - p, 3);
+    const sets = Array.from({ length: 6 }, () => Array.from({ length: 54 }, () => [rnd(0, Math.PI * 2), rnd(0.006, 0.03), rnd(0.62, 1.05) * fs * 1.7, rnd(0.25, 0.85), Math.random() < 0.55]));   // 集中線
+    const sparks = Array.from({ length: 54 }, () => { const a = rnd(0, Math.PI * 2), v = rnd(0.5, 1.9) * fs * 4.2; return [Math.cos(a) * v, Math.sin(a) * v, rnd(0.35, 0.95), rnd(1.2, 3.4)]; });
+    const embers = Array.from({ length: 34 }, () => [rnd(-0.5, 0.5) * across, rnd(-0.2, 1) * reach, rnd(60, 190), rnd(1, 2.8), rnd(0, 6)]);
+    const bolt = () => { const P = [[0, reach + 10]], n = 9; for (let i = 1; i < n; i++) P.push([rnd(-1, 1) * fs * 0.42 * Math.sin(Math.PI * i / n), (reach + 10) + (land - reach - 10) * i / n]); P.push([0, land]); return P; };
+    let id = 0, t0 = 0, bolts = [bolt(), bolt()], seen = 0;
+    const frame = (now) => {
+      t0 = t0 || now; const t = (now - t0) / 1000, h = calm ? t + RIICHI_HIT : t, d = h - RIICHI_HIT, fade = 1 - lim((t - (end - 0.3)) / 0.3);
+      g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, W, H); g.globalCompositeOperation = "source-over"; g.fillStyle = `rgba(10,2,5,${0.88 * lim(t / 0.12) * fade})`; g.fillRect(0, 0, W, H);
+      g.translate(W / 2, H / 2); g.rotate((turn || 0) * Math.PI / 180);
+      const p = lim(h / RIICHI_HIT), e = Math.pow(p, 1.08), from = reach + SW * 0.3, y = from + (land - from) * e;
+      if (!calm) {
+        g.globalCompositeOperation = "lighter";
+        if (d < 0) {                                     // 飛んでくるあいだ: 光の帯と稲妻
+          const b = g.createLinearGradient(0, reach, 0, y); b.addColorStop(0, "rgba(255,60,20,0)"); b.addColorStop(1, `rgba(255,120,40,${0.75 * p})`); g.fillStyle = b;
+          g.beginPath(); g.moveTo(-fs * 0.1, reach + 10); g.lineTo(-fs * 0.5, y); g.lineTo(fs * 0.5, y); g.lineTo(fs * 0.1, reach + 10); g.fill();
+          if (t - seen > 0.07) { seen = t; bolts = [bolt(), bolt()]; }
+          bolts.forEach((B, i) => [[9, "rgba(255,90,40,0.22)"], [3.4, "rgba(255,190,120,0.55)"], [1.4, "rgba(255,255,255,0.95)"]].forEach(([w, s]) => { g.lineWidth = w; g.strokeStyle = s; g.globalAlpha = (i ? 0.6 : 1) * p; g.beginPath(); B.forEach(([a, q], j) => (q < y - 4 ? 0 : j ? g.lineTo(a, q) : g.moveTo(a, q))); g.stroke(); })); g.globalAlpha = 1;
+        } else {
+          const glow = (0.55 + 0.45 * Math.exp(-d * 3.2)) * fade, G = g.createRadialGradient(0, 0, 0, 0, 0, R * 0.92);
+          G.addColorStop(0, `rgba(255,214,120,${0.62 * glow})`); G.addColorStop(0.28, `rgba(255,92,28,${0.55 * glow})`); G.addColorStop(0.62, `rgba(170,14,20,${0.42 * glow})`); G.addColorStop(1, "rgba(60,0,10,0)"); g.fillStyle = G; g.fillRect(-R, -R, R * 2, R * 2);
+          const L = sets[Math.floor(d / 0.055) % sets.length], open = out3(lim(d / 0.16));
+          L.forEach(([a, w, r0, al, gold]) => { const r = R + (r0 - R) * open; g.fillStyle = gold ? `rgba(255,205,110,${al * 0.6 * fade})` : `rgba(255,255,255,${al * 0.5 * fade})`; g.beginPath(); g.moveTo(Math.cos(a) * r, Math.sin(a) * r); g.lineTo(Math.cos(a - w) * R * 1.05, Math.sin(a - w) * R * 1.05); g.lineTo(Math.cos(a + w) * R * 1.05, Math.sin(a + w) * R * 1.05); g.fill(); });
+          [0, 0.07].forEach((q, i) => { const v = lim((d - q) / 0.5); if (v <= 0 || v >= 1) return; g.strokeStyle = `rgba(255,${i ? 150 : 236},${i ? 70 : 190},${(1 - v) * 0.9})`; g.lineWidth = (i ? 7 : 15) * (1 - v) + 1; g.beginPath(); g.ellipse(0, land, R * 1.1 * out3(v), R * 1.1 * out3(v) * 0.9, 0, 0, Math.PI * 2); g.stroke(); });
+          sparks.forEach(([vx, vy, life, w]) => { const q = d / life; if (q >= 1) return; const s = (1 - Math.exp(-d * 3.4)) / 3.4, x = vx * s, yy = land + vy * s + 260 * d * d, n = 0.03 * (1 - q); g.strokeStyle = q < 0.3 ? "rgba(255,250,225,0.95)" : `rgba(255,${Math.round(190 - 130 * q)},60,${1 - q})`; g.lineWidth = w; g.beginPath(); g.moveTo(x, yy); g.lineTo(x - vx * n, yy - vy * n); g.stroke(); });
+        }
+        embers.forEach(([x, y0, v, r, f]) => { const yy = y0 - v * t, a = 0.75 * lim(h / 0.3) * fade * (0.6 + 0.4 * Math.sin(t * 9 + f)); g.fillStyle = `rgba(255,150,60,${a})`; g.beginPath(); g.arc(x + Math.sin(t * 3 + f) * 9, yy, r, 0, Math.PI * 2); g.fill(); });
+        if (d >= 0 && d < 0.2) { g.globalCompositeOperation = "source-over"; g.fillStyle = `rgba(255,248,230,${0.94 * Math.pow(1 - d / 0.2, 2)})`; g.fillRect(-R, -R, R * 2, R * 2); }
+      }
+      // 棒: 大きく見えるところ（手前の空中）から、回りながら小さくなって落ちる
+      const up = d < 0 && !calm ? 1 - e : 0, hop = d >= 0 && d < 0.2 && !calm ? Math.sin(Math.PI * d / 0.2) * fs * 0.07 : 0, rot = up * -940 + (d >= 0 && d < 0.3 ? Math.sin(d * 42) * 3.2 * (1 - d / 0.3) : 0);
+      const tf = (dx, dy, s) => `translate(-50%,-50%) translate(${dx}px,${(d < 0 && !calm ? y : land) - hop + dy}px) rotate(${rot}deg) scale(${s})`;
+      if (stick.current) { stick.current.style.transform = tf(0, 0, 1 + up * 1.7); stick.current.style.opacity = lim(h / 0.06) * fade; }
+      if (shade.current) { shade.current.style.transform = tf(up * 46 + 3, up * 80 + 7, 1 + up * 1.4); shade.current.style.opacity = (0.62 - up * 0.42) * fade; }
+      ch.current.forEach((x, i) => { if (!x) return; const q = lim((d - 0.02 - i * 0.07) / 0.19), b = lim((d - 0.21 - i * 0.07) / 0.22); x.style.opacity = calm ? fade : lim(q * 2.2) * fade; x.style.transform = `scale(${calm ? 1 : (1 + 2.6 * Math.pow(1 - q, 2.2) - (q >= 1 ? 0.07 * Math.sin(Math.PI * b) : 0)) * (1 + 0.12 * (1 - fade))})`; });
+      if (nm.current) { const q = calm ? 1 : out3(lim((d - 0.16) / 0.22)); nm.current.style.opacity = q * fade; nm.current.style.transform = `translate(-50%,-50%) translateX(${(1 - q) * across * 0.3}px)`; }
+      if (stage.current) { const a = d >= 0 && d < 0.34 && !calm ? (1 - d / 0.34) * 9 : 0; stage.current.style.transform = `translate(${Math.sin(d * 95) * a}px,${Math.cos(d * 78) * a}px) rotate(${turn || 0}deg)`; }
+      if (t >= end) { close(); return; }
+      id = requestAnimationFrame(frame);
+    };
+    id = requestAnimationFrame(frame);
+    const late = setTimeout(close, (end + 1.5) * 1000);   // 画面を離れていてコマが進まないときも、残らないように
+    return () => { cancelAnimationFrame(id); clearTimeout(late); };
+  }, []);
+  const word = { position: "absolute", left: 0, top: 0, whiteSpace: "pre" };
+  return (
+    <div data-riichishow role="status" aria-label={`${name}さん、リーチ`} onClick={(e) => { e.stopPropagation(); close(); }} style={{ position: "fixed", inset: 0, zIndex: 400, overflow: "hidden", cursor: "pointer", userSelect: "none", WebkitUserSelect: "none", WebkitTapHighlightColor: "transparent" }}>
+      <canvas ref={cv} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />
+      <div ref={stage} style={{ position: "absolute", left: "50%", top: "50%", width: 0, height: 0, transform: `rotate(${turn || 0}deg)` }}>
+        <div ref={shade} style={{ position: "absolute", width: SW, height: SH, borderRadius: SH * 0.2, background: "rgba(0,0,0,0.9)", opacity: 0 }} />
+        <div ref={stick} style={{ position: "absolute", width: SW, height: SH, opacity: 0, borderRadius: SH * 0.12, background: "url(assets/tiles/stick.webp) center / 100% 100% no-repeat, radial-gradient(circle at 50% 50%, #c81e1e 0, #c81e1e " + SH * 0.27 + "px, #f4f1e8 " + SH * 0.3 + "px)", boxShadow: "0 0 18px rgba(255,190,110,0.55)" }} />
+        <div style={{ position: "absolute", left: 0, top: -fs * 0.2, transform: "translate(-50%,-50%) skewX(-9deg)", display: "flex", lineHeight: 1, fontSize: fs, fontWeight: 900, letterSpacing: 0, whiteSpace: "nowrap" }}>
+          {["リ", "ー", "チ"].map((x, i) => (
+            <span key={i} ref={e => { ch.current[i] = e; }} style={{ position: "relative", display: "inline-block", width: fs * (i === 1 ? 0.92 : 0.96), height: fs, opacity: 0 }}>
+              <span aria-hidden="true" style={{ ...word, color: "#2a0203", WebkitTextStroke: `${fs * 0.19}px #2a0203`, textShadow: `0 ${fs * 0.05}px 0 #150001, 0 0 ${fs * 0.34}px rgba(255,70,20,0.85)` }}>{x}</span>
+              <span aria-hidden="true" style={{ ...word, color: "#fff4d2", WebkitTextStroke: `${fs * 0.085}px #fff4d2` }}>{x}</span>
+              <span style={{ ...word, color: "transparent", backgroundImage: "linear-gradient(180deg, #fff2a6 8%, #ffc42e 40%, #ff5b1d 62%, #c90d0b 94%)", WebkitBackgroundClip: "text", backgroundClip: "text" }}>{x}</span>
+            </span>
+          ))}
+        </div>
+        <div ref={nm} style={{ position: "absolute", left: 0, top: -fs * 1.06, opacity: 0, maxWidth: across * 0.86, padding: `${fs * 0.03}px ${fs * 0.5}px`, boxSizing: "border-box", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "center", color: "#fff", fontSize: Math.max(18, fs * 0.3), fontWeight: 900, lineHeight: 1.35, background: "linear-gradient(90deg, rgba(0,0,0,0), rgba(0,0,0,0.72) 22%, rgba(0,0,0,0.72) 78%, rgba(0,0,0,0))", textShadow: "0 2px 6px rgba(0,0,0,0.9)" }}>{name}</div>
+      </div>
+    </div>
+  );
+}
+
 // ══════════════════════════════════
 // ── 配色 ──
 const THEME = { bg: "#0c1117", sf: "#161d27", card: "#1c2533", ac: "#5b9bff", acB: "#2f6fd6", acS: "rgba(91,155,255,0.14)", gn: "#34d872", gnS: "rgba(52,216,114,0.14)", rd: "#f26d6d", rdS: "rgba(242,109,109,0.14)", gd: "#f2c14e", gdS: "rgba(242,193,78,0.14)", tx: "#f5f8fc", dm: "#9db0c7", bd: "#35415a" };
@@ -4284,15 +4362,20 @@ function MahjongApp() {
     } catch { fail(); }
   };
 
-  const toggleDeclaredRiichi = (i) => {
+  // turn = 演出の向き（卓では、宣言した人の方へ向ける）
+  const toggleDeclaredRiichi = (i, turn) => {
     if (!declaredRiichi[i] && scores[i] < 1000 &&
       !window.confirm(`${players[i]}さんの持ち点は${scores[i].toLocaleString()}点です。リーチ棒を出すとマイナスになります。リーチしますか？`)) return;
+    // 宣言したときだけ、演出と「リーチ」の声を出す（取り消しでは出さない）。声は、字が出るのに合わせる
+    if (!declaredRiichi[i]) {
+      if (riichiFx) { setRiichiShow({ id: Date.now(), name: players[i], turn: turn || 0 }); playRiichiSound(); setTimeout(() => playVoice("リーチ"), RIICHI_HIT * 1000 - 20); }
+      else playVoice("リーチ");
+      try { if (navigator.vibrate) navigator.vibrate(riichiFx ? [0, RIICHI_HIT * 1000, 60] : 15); } catch {}
+    }
     setDeclaredRiichi(prev => {
       const next = [...prev];
       const wasDeclared = next[i];
       next[i] = !wasDeclared;
-      // 宣言したときだけ「リーチ」と読み上げる（取り消しでは鳴らさない）
-      if (!wasDeclared) playVoice("リーチ");
       setScores(s => { const ns = [...s]; ns[i] += wasDeclared ? 1000 : -1000; return ns; });
       setRiichiBets(b => b + (wasDeclared ? -1 : 1));
       return next;
@@ -9289,6 +9372,10 @@ input, select { padding: 10px 14px; }
   const [diceOpen, setDiceOpen] = useState(false);
   const [diceVals, setDiceVals] = useState([1, 1]);
   const [diceRolling, setDiceRolling] = useState(false);
+  const [riichiShow, setRiichiShow] = useState(null);   // リーチの演出 { id, name, turn }
+  const [riichiFx, setRiichiFx] = useState(() => { try { return localStorage.getItem("mj_riichi_show") !== "0"; } catch { return true; } });
+  const saveRiichiFx = (v) => { setRiichiFx(v); try { if (v) localStorage.removeItem("mj_riichi_show"); else localStorage.setItem("mj_riichi_show", "0"); } catch {} };
+  React.useEffect(() => { if (view === "game" && riichiFx) { const i = new Image(); i.src = "assets/tiles/stick.webp"; } }, [view, riichiFx]);   // リーチ棒の絵を、先に取っておく
   const [diceShow, setDiceShow] = useState(null);   // 大きく見せる演出 { id, a, b, turn, done: 閉じたあとにすること }
   // サイコロの効果音（Web Audioでその場で合成。ファイル不要・オフラインOK）
   const [diceSoundOn, setDiceSoundOn] = useState(() => {
@@ -9308,6 +9395,19 @@ input, select { padding: 10px 14px; }
       if (audioCtxRef.current.state !== "running") audioCtxRef.current.resume();
       return audioCtxRef.current;
     } catch { return null; }
+  };
+  // リーチの演出の音: 棒が飛んでくる風の音 → 落ちた低い音と、きらっとした余韻（「リーチの声」がオフなら鳴らさない）
+  const playRiichiSound = (force) => {
+    if (!voiceRiichiOn && !force) return;
+    try {
+      const ctx = wakeAudio(); if (!ctx) return;
+      const t0 = ctx.currentTime + 0.01, hit = t0 + RIICHI_HIT, noise = (sec, pow) => { const b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * sec), ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, pow); const s = ctx.createBufferSource(); s.buffer = b; return s; };
+      const w = noise(RIICHI_HIT + 0.06, 0), bp = ctx.createBiquadFilter(), g = ctx.createGain(); bp.type = "bandpass"; bp.Q.value = 1.3; bp.frequency.setValueAtTime(320, t0); bp.frequency.exponentialRampToValueAtTime(2600, hit);
+      g.gain.setValueAtTime(0.001, t0); g.gain.exponentialRampToValueAtTime(0.3, hit - 0.03); g.gain.exponentialRampToValueAtTime(0.001, hit + 0.05); w.connect(bp); bp.connect(g); g.connect(ctx.destination); w.start(t0); w.stop(hit + 0.06);
+      const o = ctx.createOscillator(), og = ctx.createGain(); o.type = "sine"; o.frequency.setValueAtTime(165, hit); o.frequency.exponentialRampToValueAtTime(44, hit + 0.3); og.gain.setValueAtTime(0.75, hit); og.gain.exponentialRampToValueAtTime(0.001, hit + 0.55); o.connect(og); og.connect(ctx.destination); o.start(hit); o.stop(hit + 0.56);
+      const n = noise(0.22, 2.4), lp = ctx.createBiquadFilter(), ng = ctx.createGain(); lp.type = "lowpass"; lp.frequency.value = 1500; ng.gain.value = 0.5; n.connect(lp); lp.connect(ng); ng.connect(ctx.destination); n.start(hit);
+      [[1480, 0.05], [2217, 0.035], [2960, 0.022]].forEach(([f, v], i) => { const s = ctx.createOscillator(), sg = ctx.createGain(); s.type = "triangle"; s.frequency.value = f; sg.gain.setValueAtTime(0.0001, hit + 0.02 + i * 0.03); sg.gain.exponentialRampToValueAtTime(v, hit + 0.05 + i * 0.03); sg.gain.exponentialRampToValueAtTime(0.0001, hit + 0.95); s.connect(sg); sg.connect(ctx.destination); s.start(hit); s.stop(hit + 1); });
+    } catch {}
   };
   // force は設定画面の試聴用（オフでも鳴らす） / hits = はねる時刻と強さ [[秒, 0〜1]]。演出のサイコロに合わせて鳴らす
   const playDiceSound = (force, hits) => {
@@ -9832,6 +9932,11 @@ input, select { padding: 10px 14px; }
         振った後、サイコロと「この山を割る」の点滅が自動で消えるまでの時間です。
         効果音は「音の設定」にあります
       </div>
+      <div data-riichifx style={{ marginTop: 14, paddingTop: 6, borderTop: `1px solid ${t.bd}55` }}>
+        {toggleRow("リーチの演出を出す", riichiFx, () => saveRiichiFx(!riichiFx))}
+        <div style={{ fontSize: 11, color: t.dm, lineHeight: 1.7 }}>リーチを押すと、リーチ棒が飛んできて、大きな字が出ます（約2秒。押すとすぐ閉じます）</div>
+        <button onClick={() => { setRiichiShow({ id: Date.now(), name: (players[0] || "").trim() || myName || "プレーヤー", turn: 0 }); playRiichiSound(true); setTimeout(() => playVoice("リーチ", null, true), RIICHI_HIT * 1000 - 20); }} style={{ marginTop: 8, minHeight: 38, padding: "8px 14px", borderRadius: 9, cursor: "pointer", border: `1px solid ${t.bd}`, background: "transparent", color: t.ac, fontSize: 13, fontWeight: 700 }}>▶ 見てみる</button>
+      </div>
     </div>
     
   );
@@ -10173,7 +10278,7 @@ input, select { padding: 10px 14px; }
               {[
                 ["voice", "🔊", "音の設定",
                   `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn].filter(Boolean).length}/6 がオン`],
-                ["dice", "🎲", "サイコロ設定", `結果の表示時間 ${diceHoldSec}秒`],
+                ["dice", "🎲", "サイコロ・リーチの演出", `サイコロの表示時間 ${diceHoldSec}秒・リーチの演出 ${riichiFx ? "オン" : "オフ"}`],
                 ["screen", "💡", "画面設定", "開いている間のスリープ防止"],
               ].map(([id, icon, title, sub]) => (
                 <React.Fragment key={id}>
@@ -11916,7 +12021,7 @@ input, select { padding: 10px 14px; }
               </div>
             )}
 
-            {secHdr("dice", "🎲", "サイコロ設定", "結果の表示時間")}
+            {secHdr("dice", "🎲", "サイコロ・リーチの演出", "サイコロの表示時間・リーチの演出")}
             {setOpen === "dice" && dicePanelCard()}
 
             {secHdr("voice", "🔊", "音の設定",
@@ -14520,7 +14625,7 @@ input, select { padding: 10px 14px; }
             </div>
           )}
 
-          {gsHdr("dice", "🎲", "サイコロ設定", "結果の表示時間")}
+          {gsHdr("dice", "🎲", "サイコロ・リーチの演出", "サイコロの表示時間・リーチの演出")}
           {gsOpen === "dice" && dicePanelCard()}
 
           {gsHdr("voice", "🔊", "音の設定",
@@ -14977,7 +15082,7 @@ input, select { padding: 10px 14px; }
       </button>
     );
     const SETS = [["voice", "🔊", "音の設定", () => voicePanelCard()], ["photo", "📷", "写真の読み取り", () => <PhotoAiPanel t={t} onSaved={() => setPhotoConfTick(n => n + 1)} onChange={() => setPhotoConfTick(n => n + 1)} />],
-      ["winby", "🀄", "アガリの入れ方", () => winByPanel()], ["dice", "🎲", "サイコロ", () => dicePanelCard()], ["screen", "💡", "画面", () => screenPanelCard()]];
+      ["winby", "🀄", "アガリの入れ方", () => winByPanel()], ["dice", "🎲", "演出", () => dicePanelCard()], ["screen", "💡", "画面", () => screenPanelCard()]];
     const cur = SETS.find(x => x[0] === tmMenu);
     return (
       <div data-tablemenu={tmMenu} style={{
@@ -15348,7 +15453,7 @@ input, select { padding: 10px 14px; }
                 )}
               </div>
               {/* リーチボタン */}
-              <button onClick={(e) => { e.stopPropagation(); toggleDeclaredRiichi(i); }} style={{
+              <button onClick={(e) => { e.stopPropagation(); toggleDeclaredRiichi(i, rotOf(i)); }} style={{
                 // 指で押せる高さ（32px以上）と読める文字を確保する。
                 // 卓上モードは cqmin が基本だが、狭い画面では潰れて押せなくなるため
                 // 高さと文字だけ最低値を持たせている（大小関係は名前・点数より小さいまま）
@@ -19075,6 +19180,7 @@ input, select { padding: 10px 14px; }
   appBackRef.current = () => {
     // 開いている小さな画面を先に閉じる
     if (diceShow) { const e = document.querySelector("[data-diceshow]"); if (e) e.click(); return true; }
+    if (riichiShow) { setRiichiShow(null); return true; }
     if (CAM.close) { CAM.close(); return true; }
     if (photoUI) { setPhotoUI(null); return true; }
     if (roomOpen) { setRoomOpen(false); return true; }
@@ -19426,6 +19532,7 @@ input, select { padding: 10px 14px; }
     <>
       <style>{globalStyle}</style>
       {/* サイコロの演出は、いちばん手前に出す */}
+      {riichiShow && <RiichiShow key={riichiShow.id} name={riichiShow.name} turn={riichiShow.turn} onDone={() => setRiichiShow(null)} />}
       {diceShow && <DiceShow key={diceShow.id} a={diceShow.a} b={diceShow.b} turn={diceShow.turn} onHits={(h) => playDiceSound(false, h)} onDone={() => { setDiceShow(null); diceShow.done(); }} />}
       <div style={{
         minHeight: "100vh", background: t.bg, color: t.tx,
