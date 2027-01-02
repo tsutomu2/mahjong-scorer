@@ -30593,7 +30593,7 @@ input, select { padding: 10px 14px; }
       setSetupStep(nextStep);
     };
     const roll = () => {
-      if (oyaRolling || diceShow) return;
+      if (oyaRolling || diceShow || oyaDice?.sum > 0) return;
       setOyaRolling(true);
       const [d1, d2] = throwDice(() => 0, (a, b) => {
         setOyaDice({
@@ -30735,13 +30735,14 @@ input, select { padding: 10px 14px; }
         lineHeight: 1.7
       }
     }, phrase("仮親から|反時計回りに|数えて、|出た目の席の人が|起家（最初の親）になります"))), React.createElement("button", {
+      "data-oyadice": true,
       onClick: roll,
-      disabled: oyaRolling,
+      disabled: oyaRolling || oyaDice?.sum > 0,
       style: {
         width: "100%",
-        padding: "14px 12px",
+        padding: oyaDice?.sum > 0 ? "14px 12px 0" : "14px 12px",
         borderRadius: 16,
-        cursor: oyaRolling ? "default" : "pointer",
+        cursor: oyaRolling || oyaDice?.sum > 0 ? "default" : "pointer",
         border: `2px solid ${t.gd}55`,
         background: "linear-gradient(160deg, #1f5c3d, #14402b)",
         marginBottom: 12
@@ -30760,14 +30761,14 @@ input, select { padding: 10px 14px; }
     }), React.createElement(Die, {
       value: oyaDice?.d2 || 1,
       size: 56
-    }))), React.createElement("div", {
+    }))), !(oyaDice?.sum > 0) && React.createElement("div", {
       style: {
         fontSize: 12,
         color: "rgba(255,255,255,0.85)",
         fontWeight: 700,
         marginTop: 12
       }
-    }, oyaRolling ? "振っています…" : oyaDice?.sum ? "もう一度振る" : "タップしてサイコロを振る")), React.createElement("button", {
+    }, oyaRolling ? "振っています…" : "タップしてサイコロを振る")), React.createElement("button", {
       style: oyaDice?.sum > 0 ? actionBtn("p") : {
         ...actionBtn(),
         background: t.card,
@@ -30776,7 +30777,7 @@ input, select { padding: 10px 14px; }
       },
       disabled: !(oyaDice?.sum > 0),
       onClick: applyOya
-    }, "次へ"), React.createElement("button", {
+    }, "次へ"), !(oyaDice?.sum > 0) && !oyaRolling && React.createElement("button", {
       style: actionBtn(),
       onClick: () => setSetupStep(nextStep)
     }, ["サイコロを使わない", "（今の東が親）"].map((x, k) => React.createElement("span", {

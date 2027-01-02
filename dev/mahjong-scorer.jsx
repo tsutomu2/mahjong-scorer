@@ -14427,7 +14427,7 @@ input, select { padding: 10px 14px; }
           setSetupStep(nextStep);
         };
         const roll = () => {
-          if (oyaRolling || diceShow) return;
+          if (oyaRolling || diceShow || oyaDice?.sum > 0) return;
           setOyaRolling(true);
           // 止まって演出が閉じてから結果を出す（sum が 0 の間は結果を見せない）
           const [d1, d2] = throwDice(() => 0, (a, b) => { setOyaDice({ d1: a, d2: b, sum: a + b }); setOyaRolling(false); });
@@ -14484,28 +14484,29 @@ input, select { padding: 10px 14px; }
               </>
             )}
 
-            <button onClick={roll} disabled={oyaRolling} style={{
-              width: "100%", padding: "14px 12px", borderRadius: 16, cursor: oyaRolling ? "default" : "pointer",
+            {/* 決まったら、もう振れない（振り直しで結果を選べないように）。やり直すときは「戻る」から */}
+            <button data-oyadice onClick={roll} disabled={oyaRolling || oyaDice?.sum > 0} style={{
+              width: "100%", padding: oyaDice?.sum > 0 ? "14px 12px 0" : "14px 12px", borderRadius: 16, cursor: oyaRolling || oyaDice?.sum > 0 ? "default" : "pointer",
               border: `2px solid ${t.gd}55`, background: "linear-gradient(160deg, #1f5c3d, #14402b)",
               marginBottom: 12,
             }}>
               <div style={{ display: "flex", gap: 24, justifyContent: "center", margin: "8px 0 24px", height: 56 }}>
                 {!oyaRolling && <><Die value={oyaDice?.d1 || 1} size={56} /><Die value={oyaDice?.d2 || 1} size={56} /></>}
               </div>
-              <div style={{ fontSize: 12, color: "rgba(255,255,255,0.85)", fontWeight: 700, marginTop: 12 }}>
-                {oyaRolling ? "振っています…" : oyaDice?.sum ? "もう一度振る" : "タップしてサイコロを振る"}
-              </div>
+              {!(oyaDice?.sum > 0) && <div style={{ fontSize: 12, color: "rgba(255,255,255,0.85)", fontWeight: 700, marginTop: 12 }}>
+                {oyaRolling ? "振っています…" : "タップしてサイコロを振る"}
+              </div>}
             </button>
 
             <button style={oyaDice?.sum > 0 ? actionBtn("p")
                 : { ...actionBtn(), background: t.card, color: "#6b7a90", cursor: "default" }}
               disabled={!(oyaDice?.sum > 0)} onClick={applyOya}>次へ</button>
-            <button style={actionBtn()} onClick={() => setSetupStep(nextStep)}>
+            {!(oyaDice?.sum > 0) && !oyaRolling && <button style={actionBtn()} onClick={() => setSetupStep(nextStep)}>
               {/* 最終行に数文字だけ残らないよう意味の切れ目で区切る */}
               {["サイコロを使わない", "（今の東が親）"].map((x, k) => (
                 <span key={k} style={{ display: "inline-block" }}>{x}</span>
               ))}
-            </button>
+            </button>}
           </div>
         );
       })()}
