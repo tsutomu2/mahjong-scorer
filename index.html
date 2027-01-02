@@ -8135,7 +8135,7 @@ function WaitInput({
       key: x.cut,
       "data-cut": x.cut,
       "aria-pressed": x === p,
-      "aria-label": `${MJ.tileName(x.cut)}を切る。引きたい牌は${x.total}枚`,
+      "aria-label": `${MJ.tileName(x.cut)}を切る`,
       onClick: () => {
         setCutSel(x.cut);
         setLook(null);
@@ -8154,48 +8154,30 @@ function WaitInput({
         outline: x === p ? `3px solid ${t.gd}` : "none",
         outlineOffset: 1
       }
-    }, renderTile(...TILE_PARTS(x.cut), 34)), React.createElement("span", {
-      style: {
-        display: "block",
-        fontSize: 12,
-        fontWeight: 800,
-        lineHeight: 1.3,
-        marginTop: 5
-      }
-    }, x.total, "枚"))))), React.createElement("div", {
+    }, renderTile(...TILE_PARTS(x.cut), 38)))))), React.createElement("div", {
       "data-draws": true,
       style: {
         fontSize: 14,
         fontWeight: 800,
         marginBottom: 5
       }
-    }, "引きたい牌 ", p.draws.length, "種・残り", p.total, "枚"), React.createElement("div", {
+    }, "引きたい牌 ", p.draws.length, "種"), React.createElement("div", {
       style: {
         display: "flex",
         flexWrap: "wrap",
-        gap: "7px 9px",
-        marginBottom: 9
+        gap: "8px 9px",
+        marginBottom: 10
       }
     }, p.draws.map(d => {
       const on = d.id === see,
-        tile = React.createElement(React.Fragment, null, React.createElement("span", {
+        tile = React.createElement("span", {
           style: {
             display: "block",
             borderRadius: 6,
             outline: on ? `3px solid ${t.ac}` : "none",
             outlineOffset: 1
           }
-        }, renderTile(...TILE_PARTS(d.id), p.draws.length > 10 ? 27 : 32)), React.createElement("span", {
-          style: {
-            display: "block",
-            fontSize: 12,
-            fontWeight: 700,
-            color: on ? t.ac : t.dm,
-            lineHeight: 1.3,
-            marginTop: 4,
-            textAlign: "center"
-          }
-        }, "残り", d.left));
+        }, renderTile(...TILE_PARTS(d.id), p.draws.length > 14 ? 32 : 38));
       return n === 1 ? React.createElement("button", {
         key: d.id,
         "data-draw": d.id,
@@ -8239,11 +8221,7 @@ function WaitInput({
       style: {
         color: t.gn
       }
-    }, "待ち"), nx.waits.map(w => mini(w.id, 27)), React.createElement("span", {
-      style: {
-        color: t.dm
-      }
-    }, "残り", nx.total, "枚")), React.createElement("div", {
+    }, "待ち"), nx.waits.map(w => mini(w.id, 32))), React.createElement("div", {
       "data-farnote": true,
       style: small
     }, phrase(n === 1 ? "イーシャンテンは、|あと1枚でテンパイになる形です。|引きたい牌のどれかが来たら|テンパイです。|牌を押すと、|引いたあとの待ちが見られます" : n === 2 ? "リャンシャンテンは、|テンパイまで|あと2枚の形です。|引きたい牌が来ると、|イーシャンテンに進みます" : `テンパイまで、|あと${n}枚の形です。|引きたい牌が来ると、|${SH_NAME[n - 1][0]}に進みます。|1枚だけの字牌や、|はなれた端の牌から|切るのが基本です`)), !menzen && React.createElement("div", {
@@ -8369,11 +8347,11 @@ function WaitInput({
     }, React.createElement("span", {
       "data-waitsum": true,
       style: {
-        fontSize: 14,
+        fontSize: 15,
         fontWeight: 800,
         whiteSpace: "nowrap"
       }
-    }, "待ち ", plan.waits.length, "種・残り", plan.waits.reduce((a, w) => a + w.left, 0), "枚"), honba && React.createElement("span", {
+    }, "待ち ", plan.waits.length, "種"), honba && React.createElement("span", {
       "data-extra": true,
       style: {
         fontSize: 12,
@@ -8400,21 +8378,11 @@ function WaitInput({
     }, g.list.map(w => React.createElement("span", {
       key: w.id,
       "data-waittile": w.id,
-      "data-left": w.left,
+      "aria-label": MJ.tileName(w.id),
       style: {
-        display: "flex",
-        alignItems: "center",
-        gap: 4,
         opacity: w.left ? 1 : 0.45
       }
-    }, renderTile(...TILE_PARTS(w.id), g.list.length > 6 ? 24 : 32), React.createElement("span", {
-      style: {
-        fontSize: 12,
-        fontWeight: 700,
-        color: t.dm,
-        whiteSpace: "nowrap"
-      }
-    }, "残り", w.left)))), line("ロン", g.list[0].ron, false), line("ツモ", g.list[0].tsumo, true), React.createElement("div", {
+    }, renderTile(...TILE_PARTS(w.id), g.list.length > 7 ? 30 : 40)))), line("ロン", g.list[0].ron, false), line("ツモ", g.list[0].tsumo, true), React.createElement("div", {
       "data-waityaku": true,
       style: {
         fontSize: 12,
@@ -8427,7 +8395,7 @@ function WaitInput({
         color: t.dm,
         lineHeight: 1.6
       }
-    }, phrase(`残りは、自分の手牌だけを引いた枚数です。|${riichi ? "一発・裏ドラと、" : ""}アガリ牌のドラは入っていません。|捨て牌に待ち牌があると、|フリテンでロンできません`)));
+    }, phrase(`${riichi ? "一発・裏ドラと、" : ""}アガリ牌のドラは入っていません。|捨て牌に待ち牌があると、|フリテンでロンできません`)));
   };
   return React.createElement("div", {
     "data-waitinput": true,

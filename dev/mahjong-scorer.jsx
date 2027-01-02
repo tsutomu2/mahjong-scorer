@@ -3139,18 +3139,17 @@ function WaitInput({ t, renderTile, rules, game, who: whoFixed, start, reader, o
             <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 5 }}>切る牌<span style={{ ...small, fontWeight: 700, marginLeft: 8 }}>（よい順）</span></div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 10px" }}>
               {P.plans.slice(0, 8).map(x => (
-                <button key={x.cut} data-cut={x.cut} aria-pressed={x === p} aria-label={`${MJ.tileName(x.cut)}を切る。引きたい牌は${x.total}枚`} onClick={() => { setCutSel(x.cut); setLook(null); }} style={{ ...plainBtn, minWidth: 36, color: x === p ? t.gd : t.dm, opacity: x === p ? 1 : 0.75, fontFamily: "inherit" }}>
-                  <span style={{ display: "block", borderRadius: 6, outline: x === p ? `3px solid ${t.gd}` : "none", outlineOffset: 1 }}>{renderTile(...TILE_PARTS(x.cut), 34)}</span>
-                  <span style={{ display: "block", fontSize: 12, fontWeight: 800, lineHeight: 1.3, marginTop: 5 }}>{x.total}枚</span>
+                <button key={x.cut} data-cut={x.cut} aria-pressed={x === p} aria-label={`${MJ.tileName(x.cut)}を切る`} onClick={() => { setCutSel(x.cut); setLook(null); }} style={{ ...plainBtn, minWidth: 36, color: x === p ? t.gd : t.dm, opacity: x === p ? 1 : 0.75, fontFamily: "inherit" }}>
+                  <span style={{ display: "block", borderRadius: 6, outline: x === p ? `3px solid ${t.gd}` : "none", outlineOffset: 1 }}>{renderTile(...TILE_PARTS(x.cut), 38)}</span>
                 </button>
               ))}
             </div>
           </div>
         )}
-        <div data-draws style={{ fontSize: 14, fontWeight: 800, marginBottom: 5 }}>引きたい牌 {p.draws.length}種・残り{p.total}枚</div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "7px 9px", marginBottom: 9 }}>
+        <div data-draws style={{ fontSize: 14, fontWeight: 800, marginBottom: 5 }}>引きたい牌 {p.draws.length}種</div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 9px", marginBottom: 10 }}>
           {p.draws.map(d => {
-            const on = d.id === see, tile = <><span style={{ display: "block", borderRadius: 6, outline: on ? `3px solid ${t.ac}` : "none", outlineOffset: 1 }}>{renderTile(...TILE_PARTS(d.id), p.draws.length > 10 ? 27 : 32)}</span><span style={{ display: "block", fontSize: 12, fontWeight: 700, color: on ? t.ac : t.dm, lineHeight: 1.3, marginTop: 4, textAlign: "center" }}>残り{d.left}</span></>;
+            const on = d.id === see, tile = <span style={{ display: "block", borderRadius: 6, outline: on ? `3px solid ${t.ac}` : "none", outlineOffset: 1 }}>{renderTile(...TILE_PARTS(d.id), p.draws.length > 14 ? 32 : 38)}</span>;
             return n === 1 ? <button key={d.id} data-draw={d.id} aria-pressed={on} aria-label={`${MJ.tileName(d.id)}を引いたあとを見る`} onClick={() => setLook(d.id)} style={{ ...plainBtn, minWidth: 34, fontFamily: "inherit" }}>{tile}</button>
               : <span key={d.id} data-draw={d.id} style={{ minWidth: 34 }}>{tile}</span>;
           })}
@@ -3159,7 +3158,7 @@ function WaitInput({ t, renderTile, rules, game, who: whoFixed, start, reader, o
           <div data-next={see} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 7px", padding: "9px 11px", marginBottom: 9, borderRadius: 11, background: t.sf, border: `1px solid ${t.ac}66`, fontSize: 13, fontWeight: 800, lineHeight: 1.5 }}>
             {mini(see, 27)}<span>を引いたら</span>{mini(nx.cut, 27)}<span>を切ってテンパイ</span>
             <span style={{ flexBasis: "100%", height: 0 }} />
-            <span style={{ color: t.gn }}>待ち</span>{nx.waits.map(w => mini(w.id, 27))}<span style={{ color: t.dm }}>残り{nx.total}枚</span>
+            <span style={{ color: t.gn }}>待ち</span>{nx.waits.map(w => mini(w.id, 32))}
           </div>
         )}
         <div data-farnote style={small}>{phrase(n === 1 ? "イーシャンテンは、|あと1枚でテンパイになる形です。|引きたい牌のどれかが来たら|テンパイです。|牌を押すと、|引いたあとの待ちが見られます"
@@ -3198,16 +3197,14 @@ function WaitInput({ t, renderTile, rules, game, who: whoFixed, start, reader, o
           </div>
         )}
         <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
-          <span data-waitsum style={{ fontSize: 14, fontWeight: 800, whiteSpace: "nowrap" }}>待ち {plan.waits.length}種・残り{plan.waits.reduce((a, w) => a + w.left, 0)}枚</span>
+          <span data-waitsum style={{ fontSize: 15, fontWeight: 800, whiteSpace: "nowrap" }}>待ち {plan.waits.length}種</span>
           {honba && <span data-extra style={{ fontSize: 12, color: t.dm, textAlign: "right" }}>{phrase("別に " + honba)}</span>}
         </div>
         {groups.map((g, k) => (
           <div key={k} data-waitgroup style={{ background: t.sf, border: `1px solid ${t.bd}`, borderRadius: 10, padding: "8px 10px", marginBottom: 6 }}>
             <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 10px", marginBottom: 4 }}>
               {g.list.map(w => (
-                <span key={w.id} data-waittile={w.id} data-left={w.left} style={{ display: "flex", alignItems: "center", gap: 4, opacity: w.left ? 1 : 0.45 }}>
-                  {renderTile(...TILE_PARTS(w.id), g.list.length > 6 ? 24 : 32)}<span style={{ fontSize: 12, fontWeight: 700, color: t.dm, whiteSpace: "nowrap" }}>残り{w.left}</span>
-                </span>
+                <span key={w.id} data-waittile={w.id} aria-label={MJ.tileName(w.id)} style={{ opacity: w.left ? 1 : 0.45 }}>{renderTile(...TILE_PARTS(w.id), g.list.length > 7 ? 30 : 40)}</span>
               ))}
             </div>
             {line("ロン", g.list[0].ron, false)}
@@ -3215,7 +3212,7 @@ function WaitInput({ t, renderTile, rules, game, who: whoFixed, start, reader, o
             <div data-waityaku style={{ fontSize: 12, color: t.dm, lineHeight: 1.6 }}>{yakuOf(g.list[0].ron || g.list[0].tsumo)}</div>
           </div>
         ))}
-        <div style={{ fontSize: 12, color: t.dm, lineHeight: 1.6 }}>{phrase(`残りは、自分の手牌だけを引いた枚数です。|${riichi ? "一発・裏ドラと、" : ""}アガリ牌のドラは入っていません。|捨て牌に待ち牌があると、|フリテンでロンできません`)}</div>
+        <div style={{ fontSize: 12, color: t.dm, lineHeight: 1.6 }}>{phrase(`${riichi ? "一発・裏ドラと、" : ""}アガリ牌のドラは入っていません。|捨て牌に待ち牌があると、|フリテンでロンできません`)}</div>
       </div>
     );
   };
