@@ -15646,10 +15646,11 @@ input, select { padding: 10px 14px; }
           width: PW, height: PH,
           // 通常時は内側の余白を詰める。名前・風/点数・リーチの3段が
           // はみ出さずに収まる幅を確保するため（横 3.5→2.4 / 縦 3→0.9）
-          padding: (tmWinStep || tmDrawMode) ? "2cqmin" : "0.7cqmin 2.4cqmin", borderRadius: "3.5cqmin",
+          // 入力中（アガリ・流局）は、中のボタンを枠いっぱいに広げて、中身のまわりを空ける
+          padding: (tmWinStep || tmDrawMode) ? 0 : "0.7cqmin 2.4cqmin", borderRadius: "3.5cqmin",
           // 親は外枠だけ黄色に。背景は他家と同じ
           ...((tmWinStep || tmDrawMode) ? { background: "transparent" } : lift(isRiichi ? "rdP" : "base", 1.5, isRiichi ? { glow: "0 0 3.4cqmin rgba(255,90,80,0.45)" } : isDealer ? { side: "gd" } : null)),
-          border: (tmWinStep || tmDrawMode) ? "2px solid transparent" : `2px solid ${isRiichi ? t.rd : isDealer ? t.gd : "#4c5f80"}`,
+          border: (tmWinStep || tmDrawMode) ? "none" : `2px solid ${isRiichi ? t.rd : isDealer ? t.gd : "#4c5f80"}`,
           textAlign: "center", boxSizing: "border-box",
           // 段間も詰める。リーチボタンが 32px 必要になった分、
           // 狭い画面で3段が枠のふちに貼りつかないよう縦を空けている（1.5→0.2）
@@ -15665,25 +15666,28 @@ input, select { padding: 10px 14px; }
               : isRiichi;
             return (
             <button disabled={lockR} onClick={() => { if (lockR) return; const n = [...drawTenpai]; n[i] = !n[i]; setDrawTenpai(n); }} style={{
-              width: "100%", height: "100%", borderRadius: 10, cursor: lockR ? "default" : "pointer", padding: "2cqmin", boxSizing: "border-box", overflow: "hidden",
+              width: "100%", height: "100%", borderRadius: "3.5cqmin", cursor: lockR ? "default" : "pointer", padding: "1.8cqmin 2.4cqmin", boxSizing: "border-box", overflow: "hidden",
               border: `2px solid ${lockR ? t.rd : drawTenpai[i] ? t.gn : "#4c5f80"}`,
               ...lift(lockR ? "rdP" : drawTenpai[i] ? "gnP" : "base"),
-              display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "0.8cqmin",
+              display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "1.3cqmin",
             }}>
-              <div style={{
-                fontSize: "4.4cqmin", fontWeight: 900, lineHeight: 1,
-                color: isDealer ? "#1a1a1a" : t.tx,
-                background: isDealer ? t.gd : t.sf,
-                border: `1px solid ${isDealer ? t.gd : t.bd}`,
-                borderRadius: "1.6cqmin", padding: "1.2cqmin 2.2cqmin",
-              }}>{seatWind}</div>
-              <div style={{ fontSize: nameFont(players[i], 3.9), fontWeight: 700, color: t.tx, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "92%", lineHeight: 1.35, flexShrink: 0 }}>
+              {/* 風と、リーチの印は横に並べる（縦に4段だと、枠のふちで切れる） */}
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "1.8cqmin", flexShrink: 0 }}>
+                <div style={{
+                  fontSize: "4.7cqmin", fontWeight: 900, lineHeight: 1,
+                  color: isDealer ? "#1a1a1a" : t.tx,
+                  background: isDealer ? t.gd : t.sf,
+                  border: `1px solid ${isDealer ? t.gd : t.bd}`,
+                  borderRadius: "1.5cqmin", padding: "0.8cqmin 1.9cqmin",
+                }}>{seatWind}</div>
+                {lockR && <div data-lockriichi style={{ display: "flex", alignItems: "center", gap: "0.9cqmin", fontSize: "max(10px, 3.1cqmin)", lineHeight: 1, color: "#ffb0a8", fontWeight: 800, whiteSpace: "nowrap" }}><span aria-hidden="true" style={{ width: "2cqmin", height: "2cqmin", borderRadius: "50%", background: t.rd }} />リーチ</div>}
+              </div>
+              <div style={{ fontSize: nameFont(players[i], 4.8), fontWeight: 700, color: t.tx, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "96%", lineHeight: 1.25, flexShrink: 0 }}>
                 {players[i]}
               </div>
-              <div style={{ fontSize: "3.8cqmin", fontWeight: 900, color: lockR ? t.gn : drawTenpai[i] ? t.gn : t.dm, whiteSpace: "nowrap", lineHeight: 1.25, flexShrink: 0 }}>
+              <div style={{ fontSize: "4.3cqmin", fontWeight: 900, color: lockR ? t.gn : drawTenpai[i] ? t.gn : t.dm, whiteSpace: "nowrap", lineHeight: 1.25, flexShrink: 0 }}>
                 {lockR ? "✓ テンパイ" : drawTenpai[i] ? "✓ テンパイ" : "ノーテン"}
               </div>
-              {lockR && <div style={{ fontSize: "2.4cqmin", color: t.rd, fontWeight: 700, whiteSpace: "nowrap" }}>🔴 リーチ済み</div>}
             </button>
             );
             })()
@@ -15705,17 +15709,17 @@ input, select { padding: 10px 14px; }
                     ? prev.filter(x => x !== i)
                     : (prev.length >= maxRon ? prev : [...prev, i]));
                 }} style={{
-                  width: "100%", height: "100%", borderRadius: 10, cursor: "pointer", padding: "2cqmin", boxSizing: "border-box", overflow: "hidden",
+                  width: "100%", height: "100%", borderRadius: "3.5cqmin", cursor: "pointer", padding: "1.8cqmin 2.4cqmin", boxSizing: "border-box", overflow: "hidden",
                   border: `2px solid ${picked ? t.gd : t.ac}`,
                   ...lift(picked ? "gdP" : "blP"),
-                  display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "0.9cqmin",
+                  display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "1.2cqmin",
                 }}>
                   <div style={{
                     fontSize: "4.6cqmin", fontWeight: 900, lineHeight: 1,
                     color: isDealer ? "#1a1a1a" : t.tx,
                     background: isDealer ? t.gd : t.sf,
                     border: `1px solid ${isDealer ? t.gd : t.bd}`,
-                    borderRadius: "1.6cqmin", padding: "1.1cqmin 2.2cqmin",
+                    borderRadius: "1.6cqmin", padding: "0.9cqmin 2cqmin",
                   }}>{seatWind}</div>
                   <div style={{ fontSize: nameFont(players[i], 4.6), fontWeight: 900, color: picked ? t.gd : "#dceaff", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "95%", lineHeight: 1.35, flexShrink: 0 }}>
                     {players[i]}
@@ -15730,7 +15734,7 @@ input, select { padding: 10px 14px; }
             ronPick.includes(i) ? (
               /* 和了者本人 */
               <div style={{
-                width: "100%", height: "100%", borderRadius: 10,
+                width: "100%", height: "100%", borderRadius: "3.5cqmin",
                 border: `2px solid ${t.gd}`, ...lift("gdP"),
                 display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "0.8cqmin",
                 padding: "2cqmin", boxSizing: "border-box", overflow: "hidden",
@@ -15748,7 +15752,7 @@ input, select { padding: 10px 14px; }
               const dim = ronLoserPick !== null && !sel;   // 他が選ばれている
               return (
               <button onClick={() => { if (ronLoserPick === null) confirmRonLoser(i); }} style={{
-                width: "100%", height: "100%", borderRadius: 10, cursor: "pointer", padding: "2cqmin",
+                width: "100%", height: "100%", borderRadius: "3.5cqmin", cursor: "pointer", padding: "1.8cqmin 2.4cqmin", boxSizing: "border-box",
                 border: `2px solid ${sel ? t.rd : dim ? "rgba(255,255,255,0.55)" : t.rd}`,
                 ...lift(dim ? "base" : "rdP"),
                 display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "0.8cqmin",
@@ -16131,7 +16135,7 @@ input, select { padding: 10px 14px; }
                 }}>{ronPick.length}人<br />で確定</button>
               ) : (
                 <div style={{ fontSize: "max(12px, 4.2cqmin)", fontWeight: 800, color: "#fff", lineHeight: 1.5, whiteSpace: "nowrap" }}>
-                  あがった人<br />を<br />選択
+                  あがった<br />人を選択
                 </div>
               )
             )}

@@ -33114,7 +33114,7 @@ input, select { padding: 10px 14px; }
         style: {
           width: PW,
           height: PH,
-          padding: tmWinStep || tmDrawMode ? "2cqmin" : "0.7cqmin 2.4cqmin",
+          padding: tmWinStep || tmDrawMode ? 0 : "0.7cqmin 2.4cqmin",
           borderRadius: "3.5cqmin",
           ...(tmWinStep || tmDrawMode ? {
             background: "transparent"
@@ -33123,7 +33123,7 @@ input, select { padding: 10px 14px; }
           } : isDealer ? {
             side: "gd"
           } : null)),
-          border: tmWinStep || tmDrawMode ? "2px solid transparent" : `2px solid ${isRiichi ? t.rd : isDealer ? t.gd : "#4c5f80"}`,
+          border: tmWinStep || tmDrawMode ? "none" : `2px solid ${isRiichi ? t.rd : isDealer ? t.gd : "#4c5f80"}`,
           textAlign: "center",
           boxSizing: "border-box",
           display: "flex",
@@ -33146,9 +33146,9 @@ input, select { padding: 10px 14px; }
           style: {
             width: "100%",
             height: "100%",
-            borderRadius: 10,
+            borderRadius: "3.5cqmin",
             cursor: lockR ? "default" : "pointer",
-            padding: "2cqmin",
+            padding: "1.8cqmin 2.4cqmin",
             boxSizing: "border-box",
             overflow: "hidden",
             border: `2px solid ${lockR ? t.rd : drawTenpai[i] ? t.gn : "#4c5f80"}`,
@@ -33157,48 +33157,69 @@ input, select { padding: 10px 14px; }
             flexDirection: "column",
             alignItems: "center",
             justifyContent: "center",
-            gap: "0.8cqmin"
+            gap: "1.3cqmin"
           }
         }, React.createElement("div", {
           style: {
-            fontSize: "4.4cqmin",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "1.8cqmin",
+            flexShrink: 0
+          }
+        }, React.createElement("div", {
+          style: {
+            fontSize: "4.7cqmin",
             fontWeight: 900,
             lineHeight: 1,
             color: isDealer ? "#1a1a1a" : t.tx,
             background: isDealer ? t.gd : t.sf,
             border: `1px solid ${isDealer ? t.gd : t.bd}`,
-            borderRadius: "1.6cqmin",
-            padding: "1.2cqmin 2.2cqmin"
+            borderRadius: "1.5cqmin",
+            padding: "0.8cqmin 1.9cqmin"
           }
-        }, seatWind), React.createElement("div", {
+        }, seatWind), lockR && React.createElement("div", {
+          "data-lockriichi": true,
           style: {
-            fontSize: nameFont(players[i], 3.9),
+            display: "flex",
+            alignItems: "center",
+            gap: "0.9cqmin",
+            fontSize: "max(10px, 3.1cqmin)",
+            lineHeight: 1,
+            color: "#ffb0a8",
+            fontWeight: 800,
+            whiteSpace: "nowrap"
+          }
+        }, React.createElement("span", {
+          "aria-hidden": "true",
+          style: {
+            width: "2cqmin",
+            height: "2cqmin",
+            borderRadius: "50%",
+            background: t.rd
+          }
+        }), "リーチ")), React.createElement("div", {
+          style: {
+            fontSize: nameFont(players[i], 4.8),
             fontWeight: 700,
             color: t.tx,
             overflow: "hidden",
             textOverflow: "ellipsis",
             whiteSpace: "nowrap",
-            maxWidth: "92%",
-            lineHeight: 1.35,
+            maxWidth: "96%",
+            lineHeight: 1.25,
             flexShrink: 0
           }
         }, players[i]), React.createElement("div", {
           style: {
-            fontSize: "3.8cqmin",
+            fontSize: "4.3cqmin",
             fontWeight: 900,
             color: lockR ? t.gn : drawTenpai[i] ? t.gn : t.dm,
             whiteSpace: "nowrap",
             lineHeight: 1.25,
             flexShrink: 0
           }
-        }, lockR ? "✓ テンパイ" : drawTenpai[i] ? "✓ テンパイ" : "ノーテン"), lockR && React.createElement("div", {
-          style: {
-            fontSize: "2.4cqmin",
-            color: t.rd,
-            fontWeight: 700,
-            whiteSpace: "nowrap"
-          }
-        }, "🔴 リーチ済み"));
+        }, lockR ? "✓ テンパイ" : drawTenpai[i] ? "✓ テンパイ" : "ノーテン"));
       })()) : tmWinStep === "winner" ? ((() => {
         const picked = ronPick.includes(i);
         const maxRon = PC - 1;
@@ -33216,9 +33237,9 @@ input, select { padding: 10px 14px; }
           style: {
             width: "100%",
             height: "100%",
-            borderRadius: 10,
+            borderRadius: "3.5cqmin",
             cursor: "pointer",
-            padding: "2cqmin",
+            padding: "1.8cqmin 2.4cqmin",
             boxSizing: "border-box",
             overflow: "hidden",
             border: `2px solid ${picked ? t.gd : t.ac}`,
@@ -33227,7 +33248,7 @@ input, select { padding: 10px 14px; }
             flexDirection: "column",
             alignItems: "center",
             justifyContent: "center",
-            gap: "0.9cqmin"
+            gap: "1.2cqmin"
           }
         }, React.createElement("div", {
           style: {
@@ -33238,7 +33259,7 @@ input, select { padding: 10px 14px; }
             background: isDealer ? t.gd : t.sf,
             border: `1px solid ${isDealer ? t.gd : t.bd}`,
             borderRadius: "1.6cqmin",
-            padding: "1.1cqmin 2.2cqmin"
+            padding: "0.9cqmin 2cqmin"
           }
         }, seatWind), React.createElement("div", {
           style: {
@@ -33265,7 +33286,7 @@ input, select { padding: 10px 14px; }
         style: {
           width: "100%",
           height: "100%",
-          borderRadius: 10,
+          borderRadius: "3.5cqmin",
           border: `2px solid ${t.gd}`,
           ...lift("gdP"),
           display: "flex",
@@ -33313,9 +33334,10 @@ input, select { padding: 10px 14px; }
           style: {
             width: "100%",
             height: "100%",
-            borderRadius: 10,
+            borderRadius: "3.5cqmin",
             cursor: "pointer",
-            padding: "2cqmin",
+            padding: "1.8cqmin 2.4cqmin",
+            boxSizing: "border-box",
             border: `2px solid ${sel ? t.rd : dim ? "rgba(255,255,255,0.55)" : t.rd}`,
             ...lift(dim ? "base" : "rdP"),
             display: "flex",
@@ -34046,7 +34068,7 @@ input, select { padding: 10px 14px; }
         lineHeight: 1.5,
         whiteSpace: "nowrap"
       }
-    }, "あがった人", React.createElement("br", null), "を", React.createElement("br", null), "選択")), tmWinStep === "how" && (ronPick.length >= 2 && ronLoserPick === null ? React.createElement("div", {
+    }, "あがった", React.createElement("br", null), "人を選択")), tmWinStep === "how" && (ronPick.length >= 2 && ronLoserPick === null ? React.createElement("div", {
       style: {
         width: "100%",
         height: "100%",
