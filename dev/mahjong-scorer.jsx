@@ -1192,17 +1192,18 @@ function WinShow({ rank, pts, name, how, yaku, turn, onSound, onDone }) {
 // ── 起動画面の映像 ──
 // 音なしで1回だけ流し、終わったら onEnd。まるごと読み込んでから流す（iPhoneは、圏外用に取ってある映像を、そのままのアドレスでは流せないことがある）。
 // 読み込みが遅いときは、待つのをやめるのも静止画に替えるのも、親（bootShow）が決める。流せないとき（省電力モードなど）は "still" を知らせる
-function IntroFilm({ play, wide, onShow, onEnd }) {
+function IntroFilm({ play, off, onShow, onEnd }) {
   const v = React.useRef(null), [on, setOn] = useState(false);
   React.useEffect(() => {
     const e = v.current; let dead = false, url = "";
     const no = () => { if (!dead) onShow("still"); };
-    if (wide || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) { no(); return; }
+    if (off || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) { no(); return; }
     e.muted = e.defaultMuted = true; e.setAttribute("muted", ""); e.setAttribute("playsinline", ""); e.setAttribute("webkit-playsinline", "");   // 音なし・画面の中で、と伝えないと、iPhoneは勝手に流させてくれない
+    const go = (src, next) => { e.src = src; const p = e.play(); if (p && p.catch) p.catch(x => { if (dead) return; if (next && x && x.name === "NotSupportedError") next(); else no(); }); };
     fetch(INTRO_FILM).then(r => (r.ok ? r.blob() : Promise.reject(r.status))).then(b => {
       if (dead) return;
-      e.src = url = URL.createObjectURL(b.type ? b : new Blob([b], { type: "video/mp4" }));
-      const p = e.play(); if (p && p.catch) p.catch(no);
+      url = URL.createObjectURL(/^video\//.test(b.type) ? b : new Blob([b], { type: "video/mp4" }));
+      go(url, () => go(INTRO_FILM));   // blob: で流せない機種では、ふつうのアドレスでもう1度だけ試す
     }).catch(no);
     return () => { dead = true; try { e.pause(); e.removeAttribute("src"); e.load(); } catch {} if (url) URL.revokeObjectURL(url); };
   }, []);
@@ -1210,6 +1211,155 @@ function IntroFilm({ play, wide, onShow, onEnd }) {
   return <video ref={v} data-introfilm aria-hidden="true" tabIndex={-1} disablePictureInPicture disableRemotePlayback preload="auto"
     onPlaying={() => { setOn(true); onShow("film"); }} onEnded={() => setTimeout(onEnd, 900)}
     style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "50% 62%", opacity: on ? 1 : 0, transition: "opacity 0.25s linear" }} />;
+}
+
+// ── 起動画面の部品 ──
+// 題字・映像・タップの案内。アプリの起動画面と、QRからサブを開いたときの両方で使う。動きのCSSは INTRO_CSS
+const INTRO_CSS = `
+@keyframes bootTile {
+  0%   { opacity: 0; transform: translateY(-38px) rotate(-25deg) scale(0.7); }
+  55%  { opacity: 1; transform: translateY(6px) rotate(6deg) scale(1.06); }
+  75%  { transform: translateY(-3px) rotate(-2deg) scale(0.99); }
+  100% { opacity: 1; transform: translateY(0) rotate(0deg) scale(1); }
+}
+@keyframes bootChar {
+  0%   { opacity: 0; transform: translateY(24px) scale(0.8); filter: blur(6px); }
+  100% { opacity: 1; transform: translateY(0) scale(1); filter: none; }
+}
+@keyframes bootLine {
+  0%   { transform: scaleX(0); opacity: 0; }
+  100% { transform: scaleX(1); opacity: 1; }
+}
+@keyframes bootSub {
+  0%   { opacity: 0; transform: translateY(10px); letter-spacing: 0.5em; }
+  100% { opacity: 0.9; transform: translateY(0); letter-spacing: 0.22em; }
+}
+@keyframes tapIn {
+  0%   { opacity: 0; transform: translateY(8px); }
+  100% { opacity: 0.95; transform: translateY(0); }
+}
+@keyframes tapBlink {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.5; }
+}
+@keyframes bootGlow {
+  0%, 100% { text-shadow: 0 0 18px rgba(234,179,8,0.35), 0 3px 14px rgba(0,0,0,0.7); }
+  50%      { text-shadow: 0 0 34px rgba(234,179,8,0.7), 0 3px 14px rgba(0,0,0,0.7); }
+}
+@keyframes bootShine {
+  0%   { background-position: 130% 0; }
+  100% { background-position: -30% 0; }
+}
+@keyframes introPhoto {
+  0%   { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes introPhotoOut {
+  0%   { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes introZoom {
+  0%   { transform: scale(1.1); }
+  100% { transform: scale(1); }
+}
+`;
+const introFilmOn = () => { try { return localStorage.getItem("mj_intro_film") !== "0"; } catch { return true; } };
+// 題字（三元牌・麻雀スコアラー・卓上ポンづけ）。intro=演出つきで出す / low=背の低い画面
+const TitleLogo = ({ intro, low }) => (<>
+  {/* 三元牌（白・発・中）。絵文字だと色が付くのが中だけで揃わないので、牌そのものを描く */}
+  <div style={{ display: "flex", justifyContent: "center", gap: 6 }}>
+    {[{ ch: "", c: null }, { ch: "發", c: "#1f7a43" }, { ch: "中", c: "#c0272d" }].map((tile, i) => (
+      <span key={i} style={{
+        display: "inline-flex", alignItems: "center", justifyContent: "center",
+        width: 36, height: 48, borderRadius: 7, flexShrink: 0,
+        background: "linear-gradient(158deg, #fffdf6 0%, #f4eee2 58%, #e4dccb 100%)",
+        border: "1px solid rgba(0,0,0,0.28)",
+        boxShadow: "0 3px 8px rgba(0,0,0,0.55), inset 0 -3px 0 rgba(0,0,0,0.09)",
+        fontSize: 26, fontWeight: 700, color: tile.c || undefined, lineHeight: 1,
+        fontFamily: MINCHO,
+        animation: intro ? `bootTile 0.75s ${(i * 0.13).toFixed(2)}s cubic-bezier(.2,1.4,.4,1) both` : undefined,
+      }}>{tile.ch}</span>
+    ))}
+  </div>
+  {/* 明朝体にするのは牌の文字だけ。題字まわりはゴシック */}
+  <div style={{
+    fontSize: 16, fontWeight: 800, color: THEME.gd, letterSpacing: "0.22em", marginTop: 9,
+    animation: intro ? "bootSub 0.7s 0.3s ease-out both" : undefined,
+    opacity: intro ? undefined : 0.9,   // bootSub の終わりの値に合わせる
+  }}>麻雀スコアラー</div>
+  {/* 題字。光を重ねるため、文字の幅ぴったりの枠で包む */}
+  <div style={{
+    display: "inline-flex", justifyContent: "center", gap: 2, marginTop: 6,
+    position: "relative", padding: "2px 6px",
+  }}>
+    {["卓", "上", "ポ", "ン", "づ", "け"].map((c, i) => (
+      <span key={i} style={{
+        fontSize: 34, fontWeight: 900, color: "#fff", lineHeight: 1.2,
+        animation: intro
+          ? `bootChar 0.5s ${0.5 + i * 0.1}s cubic-bezier(.2,1.1,.35,1) both`
+            + `, bootGlow 2.6s ${1.3 + i * 0.05}s ease-in-out infinite`
+          : undefined,
+        textShadow: "0 0 22px rgba(234,179,8,0.28), 0 3px 12px rgba(0,0,0,0.6)",
+      }}>{c}</span>
+    ))}
+    {/* 字の上だけを、一度だけ金色の光が走る */}
+    {intro && (
+      <span aria-hidden="true" style={{
+        position: "absolute", top: 2, left: 6, display: "flex", gap: 2, pointerEvents: "none",
+        fontSize: 34, fontWeight: 900, lineHeight: 1.2, color: "transparent",
+        backgroundImage: "linear-gradient(105deg, rgba(255,205,64,0) 40%, #ffcd40 50%, rgba(255,205,64,0) 60%)", backgroundSize: "300% 100%", backgroundRepeat: "no-repeat",
+        WebkitBackgroundClip: "text", backgroundClip: "text", animation: "bootShine 1.2s 1.35s ease-in-out both",
+      }}>{["卓", "上", "ポ", "ン", "づ", "け"].map((c, i) => <span key={i}>{c}</span>)}</span>
+    )}
+  </div>
+  {!low && <><div style={{
+    height: 2, width: 200, margin: "12px auto 9px",
+    background: `linear-gradient(90deg, transparent, ${THEME.gd}, transparent)`,
+    animation: intro ? "bootLine 0.7s 1.15s ease-out both" : undefined,
+  }} />
+  <div style={{
+    fontSize: 14, color: "#c3d0e0", marginTop: 2,
+    animation: intro ? "bootSub 0.8s 1.7s ease-out both" : undefined,
+    opacity: intro ? undefined : 0.9,   // bootSub の終わりの値に合わせる
+  }}>卓の真ん中に置いて使えます</div></>}
+</>);
+// 画面のどこを押しても始められる合図。ふわっと出たあと、ゆっくり明るさが変わる
+const TapHint = () => (
+  <div style={{ position: "fixed", left: 0, right: 0, bottom: "calc(env(safe-area-inset-bottom, 0px) + 3%)", textAlign: "center", zIndex: 2, pointerEvents: "none", animation: "tapIn 0.6s 1.8s ease-out both" }}><span style={{
+    display: "inline-block", padding: "9px 20px", borderRadius: 99, whiteSpace: "nowrap", background: "rgba(5,8,11,0.72)", border: "1px solid rgba(234,179,8,0.55)",
+    fontSize: 14, fontWeight: 800, letterSpacing: "0.24em", textIndent: "0.24em", lineHeight: 1.4, color: "#fff", animation: "tapBlink 1.9s 2.6s ease-in-out infinite",
+  }}>タップしてはじめる</span></div>
+);
+// 下の6割に出す映像（または静止画）。show: ""=映像を読み込み中 / "film"=映像 / "still"=静止画。上のふちは暗闇に溶かして、題字とぶつからないようにする
+const INTRO_FADE = "linear-gradient(to bottom, transparent 0%, #000 27%, #000 88%, transparent 100%)", FILL = { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 };
+const IntroScene = ({ play, wide, off, show, onShow, onEnd }) => (
+  <div style={{ position: "fixed", left: 0, right: 0, bottom: 0, height: wide ? "58%" : "62%", zIndex: 0, pointerEvents: "none", overflow: "hidden", WebkitMaskImage: INTRO_FADE, maskImage: INTRO_FADE, animation: play ? undefined : "introPhotoOut 0.9s ease-out both" }}>
+    {show === "still" ? <div data-introstill style={{ ...FILL, backgroundImage: `url(${INTRO_IMG})`, backgroundSize: "cover", backgroundPosition: "50% 62%", animation: "introPhoto 1.2s ease-out both, introZoom 14s ease-out both" }} />
+      : <IntroFilm play={play} off={wide || off} onShow={onShow} onEnd={onEnd} />}
+    {/* 横向きでは題字が映像の上に重なるので、全体をもう一段暗くする */}
+    {show && <div style={{ ...FILL, background: wide ? "linear-gradient(to bottom, rgba(5,8,11,0.88) 0%, rgba(5,8,11,0.62) 34%, rgba(5,8,11,0.66) 100%)" : "linear-gradient(to bottom, rgba(5,8,11,0.55) 0%, rgba(5,8,11,0) 30%, rgba(5,8,11,0) 76%, rgba(5,8,11,0.62) 100%)" }} />}
+  </div>
+);
+// いつ次へ進むか。映像は終わった知らせ（onEnd）で進む（12秒は、知らせが来ないときのため）。静止画は3秒。読み込みは3.2秒まで待つ
+const introTimer = (show, onShow, onEnd) => (show === "film" ? setTimeout(onEnd, 12000) : show === "still" ? setTimeout(onEnd, 3000) : setTimeout(() => onShow("still"), 3200));
+// QRからサブを開いたとき（見本のURLも）の起動画面。つなぐ作業は、このあいだに後ろで進んでいる。終わるか押されたら、ふわっと消えてサブの画面になる。
+// 同じ部屋では、タブを開いて最初の1回だけ（対局の途中で読み直しになったときに、待たせないため）
+function SubOpening({ room }) {
+  const [show, setShow] = useState(""), [step, setStep] = useState(() => { try { return sessionStorage.getItem("mj_sub_open") === room ? 2 : 0; } catch { return 0; } });   // 0=出している / 1=消えるところ / 2=おわり
+  const [size] = useState(() => [window.innerWidth, window.innerHeight]), wide = size[0] > size[1] && size[0] >= 600, end = () => setStep(n => (n ? n : 1));
+  React.useEffect(() => { try { sessionStorage.setItem("mj_sub_open", room); } catch {} }, []);
+  React.useEffect(() => { if (step) return; const id = introTimer(show, setShow, end); return () => clearTimeout(id); }, [show, step]);
+  React.useEffect(() => { if (step !== 1) return; const id = setTimeout(() => setStep(2), 650); return () => clearTimeout(id); }, [step]);
+  if (step === 2) return null;
+  return (
+    <div data-subopening onClick={end} style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 300, overflow: "hidden", cursor: "pointer", background: "#0c1117", color: "#e6edf5", fontFamily: FONT, opacity: step ? 0 : 1, transition: "opacity 0.6s ease-out", WebkitTapHighlightColor: "transparent", userSelect: "none", WebkitUserSelect: "none" }}>
+      <style>{INTRO_CSS}</style>
+      <div style={{ ...FILL, background: "radial-gradient(circle at 50% 44%, rgba(22,74,50,0.55) 0%, rgba(10,15,20,0) 62%)" }} />
+      <IntroScene play={!step} wide={wide} off={!introFilmOn()} show={show} onShow={setShow} onEnd={end} />
+      <div style={{ position: "absolute", left: 0, right: 0, top: "calc(env(safe-area-inset-top, 0px) + 10%)", textAlign: "center", zIndex: 1, transform: "scale(1.06)" }}><TitleLogo intro low={size[1] < 740} /></div>
+      <TapHint />
+    </div>
+  );
 }
 
 // ── 席決めの牌 ──
@@ -4100,8 +4250,8 @@ function SubApp({ room, demo, onExit }) {
 export default function MahjongScorer() {
   const [room] = useState(() => { try { return ROOM_FROM(location.search); } catch { return ""; } });
   const [demo] = useState(() => { try { return /[?&]sub=demo(?![0-9A-Za-z])/i.test(location.search); } catch { return false; } });
-  if (demo) return <SubApp room="DEMO" demo />;
-  return room && Net.enabled() ? <SubApp room={room} /> : <MahjongApp />;
+  if (demo) return <><SubApp room="DEMO" demo /><SubOpening room="DEMO" /></>;
+  return room && Net.enabled() ? <><SubApp room={room} /><SubOpening room={room} /></> : <MahjongApp />;
 }
 
 function MahjongApp() {
@@ -4360,9 +4510,10 @@ function MahjongApp() {
   // 起動画面は「タップしてはじめる」のタップ待ち。映像が終わるか、静止画なら3秒たったら、自動でメニューへ進む。
   // bootShow = 起動画面に出すもの: ""=映像を読み込み中 / "film"=映像 / "still"=静止画（映像が間に合わない・流せない・動きを減らす設定・横向きのとき）
   const [booting, setBooting] = useState(true), [bootShow, setBootShow] = useState("");
+  const [introFilm, setIntroFilm] = useState(introFilmOn), saveIntroFilm = (v) => { setIntroFilm(v); try { if (v) localStorage.removeItem("mj_intro_film"); else localStorage.setItem("mj_intro_film", "0"); } catch {} };
   React.useEffect(() => {
     if (!booting) return;
-    const tm = bootShow === "film" ? setTimeout(() => setBooting(false), 12000) : bootShow === "still" ? setTimeout(() => setBooting(false), 3000) : setTimeout(() => setBootShow("still"), 3200);   // 映像のときは、終わった知らせ（IntroFilm）で進む。12秒は、知らせが来ないときのため
+    const tm = introTimer(bootShow, setBootShow, () => setBooting(false));
     return () => clearTimeout(tm);
   }, [booting, bootShow]);
   // メニューが出そろったあとの目印。タイトルへ戻るたびに出現アニメーションが
@@ -7575,56 +7726,9 @@ input, select { padding: 10px 14px; }
 /* 受け渡しパネルの「本人分含む」。極端に狭い画面では卓が小さく、
    4行＋注記を読める大きさで収められないので出さない */
 @media (max-width: 329px) { .tm-own-note { display: none; } }
-@keyframes bootTile {
-  0%   { opacity: 0; transform: translateY(-38px) rotate(-25deg) scale(0.7); }
-  55%  { opacity: 1; transform: translateY(6px) rotate(6deg) scale(1.06); }
-  75%  { transform: translateY(-3px) rotate(-2deg) scale(0.99); }
-  100% { opacity: 1; transform: translateY(0) rotate(0deg) scale(1); }
-}
-@keyframes bootChar {
-  0%   { opacity: 0; transform: translateY(24px) scale(0.8); filter: blur(6px); }
-  100% { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
-}
-@keyframes bootLine {
-  0%   { transform: scaleX(0); opacity: 0; }
-  100% { transform: scaleX(1); opacity: 1; }
-}
-@keyframes bootSub {
-  0%   { opacity: 0; transform: translateY(10px); letter-spacing: 0.5em; }
-  100% { opacity: 0.9; transform: translateY(0); letter-spacing: 0.22em; }
-}
-@keyframes tapIn {
-  0%   { opacity: 0; transform: translateY(8px); }
-  100% { opacity: 0.95; transform: translateY(0); }
-}
-@keyframes tapBlink {
-  0%, 100% { opacity: 1; }
-  50%      { opacity: 0.5; }
-}
-@keyframes bootGlow {
-  0%, 100% { text-shadow: 0 0 18px rgba(234,179,8,0.35), 0 3px 14px rgba(0,0,0,0.7); }
-  50%      { text-shadow: 0 0 34px rgba(234,179,8,0.7), 0 3px 14px rgba(0,0,0,0.7); }
-}
-@keyframes bootShine {
-  0%   { opacity: 0; transform: translateX(-115%); }
-  35%  { opacity: 1; }
-  100% { opacity: 0; transform: translateX(115%); }
-}
 @keyframes menuIn {
   0%   { opacity: 0; transform: translateY(14px); }
   100% { opacity: 1; transform: translateY(0); }
-}
-@keyframes introPhoto {
-  0%   { opacity: 0; }
-  100% { opacity: 1; }
-}
-@keyframes introPhotoOut {
-  0%   { opacity: 1; }
-  100% { opacity: 0; }
-}
-@keyframes introZoom {
-  0%   { transform: scale(1.1); }
-  100% { transform: scale(1); }
 }
 @keyframes titlePop {
   0%   { opacity: 0; transform: translateY(8px) scale(0.9); }
@@ -10803,6 +10907,10 @@ input, select { padding: 10px 14px; }
           本体の「設定 → 画面表示と明るさ → 自動ロック → なし」で切り替えてください。
         </div>
       )}
+      <div data-introset style={{ marginTop: 14, paddingTop: 6, borderTop: `1px solid ${t.bd}55` }}>
+        {toggleRow("起動画面で映像を流す", introFilm, () => saveIntroFilm(!introFilm))}
+        <div style={{ fontSize: 12, color: t.dm, lineHeight: 1.7, marginTop: 4 }}>{phrase("約7秒の映像です|（音はありません）。|途中で押すと、|すぐメニューへ進みます。|オフにすると、|静止画になります")}</div>
+      </div>
     </div>
     
   );
@@ -11022,7 +11130,7 @@ input, select { padding: 10px 14px; }
                 ["voice", "🔊", "音の設定",
                   `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn, winSfxOn, voiceCalcOn].filter(Boolean).length}/9 がオン`],
                 ["dice", "🎲", "サイコロ・リーチ・アガリの演出", `リーチ ${riichiFx ? "オン" : "オフ"}・満貫以上 ${winFx ? "オン" : "オフ"}・サイコロ ${diceHoldSec}秒`],
-                ["screen", "💡", "画面設定", "開いている間のスリープ防止"],
+                ["screen", "💡", "画面設定", `スリープ防止・起動画面の映像 ${introFilm ? "オン" : "オフ"}`],
               ].map(([id, icon, title, sub]) => (
                 <React.Fragment key={id}>
                   <button onClick={() => setRcSet(v => (v === id ? null : id))} style={{
@@ -11882,30 +11990,7 @@ input, select { padding: 10px 14px; }
         }} />}
         {/* 起動演出の写真。ゆっくり寄りながら現れ、メニューが出るときに消える。
             上下を暗く落として題字が読めるようにする */}
-        {!introDone && (
-          <div style={{
-            position: "fixed", left: 0, right: 0, bottom: 0, height: isLandscape ? "58%" : "62%", zIndex: 0,
-            pointerEvents: "none", overflow: "hidden",
-            // 上のふちは暗闇に溶かして、題字と写真がぶつからないようにする
-            WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, #000 27%, #000 88%, transparent 100%)",
-            maskImage: "linear-gradient(to bottom, transparent 0%, #000 27%, #000 88%, transparent 100%)",
-            // 演出が終わったら、メニューが出るのに合わせて静かに消す
-            animation: intro ? undefined : "introPhotoOut 0.9s ease-out both",
-          }}>
-            {bootShow === "still" && <div data-introstill style={{
-              position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
-              backgroundImage: `url(${INTRO_IMG})`, backgroundSize: "cover", backgroundPosition: "50% 62%",
-              animation: "introPhoto 1.2s ease-out both, introZoom 14s ease-out both",
-            }} />}
-            {bootShow !== "still" && <IntroFilm play={intro} wide={isLandscape} onShow={setBootShow} onEnd={() => setBooting(false)} />}
-            {bootShow && <div style={{
-              position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
-              // 横向きでは題字が写真の上に重なるので、全体をもう一段暗くする
-              background: isLandscape ? "linear-gradient(to bottom, rgba(5,8,11,0.88) 0%, rgba(5,8,11,0.62) 34%, rgba(5,8,11,0.66) 100%)"
-                : "linear-gradient(to bottom, rgba(5,8,11,0.55) 0%, rgba(5,8,11,0) 30%, rgba(5,8,11,0) 76%, rgba(5,8,11,0.62) 100%)",
-            }} />}
-          </div>
-        )}
+        {!introDone && <IntroScene play={intro} wide={isLandscape} off={!introFilm} show={bootShow} onShow={setBootShow} onEnd={() => setBooting(false)} />}
 
         {/* 画面のどこを押しても始められるようにする。タイトルの中身は画面下まで
             届いていないので、受け皿を全面に敷く */}
@@ -11916,19 +12001,7 @@ input, select { padding: 10px 14px; }
         )}
 
         {/* タップで始められる合図。ふわっと出たあと点滅し続ける */}
-        {intro && (
-          <div style={{
-            position: "fixed", left: 0, right: 0,
-            bottom: "calc(env(safe-area-inset-bottom, 0px) + 3%)",
-            textAlign: "center", zIndex: 2, pointerEvents: "none",
-            animation: "tapIn 0.6s 1.8s ease-out both",
-          }}><span style={{
-            display: "inline-block", padding: "9px 20px", borderRadius: 99, whiteSpace: "nowrap",
-            background: "rgba(5,8,11,0.72)", border: "1px solid rgba(234,179,8,0.55)",
-            fontSize: 14, fontWeight: 800, letterSpacing: "0.24em", textIndent: "0.24em", lineHeight: 1.4, color: "#fff",
-            animation: "tapBlink 1.9s 2.6s ease-in-out infinite",
-          }}>タップしてはじめる</span></div>
-        )}
+        {intro && <TapHint />}
 
         {/* ロゴ（演出中は少し下・少し大きく見せて、メニューが出るときに定位置へ収める） */}
         <div style={{
@@ -11936,61 +12009,7 @@ input, select { padding: 10px 14px; }
           transform: intro ? "translateY(76px) scale(1.06)" : "translateY(0) scale(1)",
           transition: "transform 0.85s cubic-bezier(.2,.9,.3,1)",
         }}>
-          {/* 三元牌（白・発・中）。絵文字だと色が付くのが中だけで揃わないので、牌そのものを描く */}
-          <div style={{ display: "flex", justifyContent: "center", gap: 6 }}>
-            {[{ ch: "", c: null }, { ch: "發", c: "#1f7a43" }, { ch: "中", c: "#c0272d" }].map((tile, i) => (
-              <span key={i} style={{
-                display: "inline-flex", alignItems: "center", justifyContent: "center",
-                width: 36, height: 48, borderRadius: 7, flexShrink: 0,
-                background: "linear-gradient(158deg, #fffdf6 0%, #f4eee2 58%, #e4dccb 100%)",
-                border: "1px solid rgba(0,0,0,0.28)",
-                boxShadow: "0 3px 8px rgba(0,0,0,0.55), inset 0 -3px 0 rgba(0,0,0,0.09)",
-                fontSize: 26, fontWeight: 700, color: tile.c || undefined, lineHeight: 1,
-                fontFamily: MINCHO,
-                animation: intro ? `bootTile 0.75s ${(i * 0.13).toFixed(2)}s cubic-bezier(.2,1.4,.4,1) both` : undefined,
-              }}>{tile.ch}</span>
-            ))}
-          </div>
-          {/* 明朝体にするのは牌の文字だけ。題字まわりはゴシック */}
-          <div style={{
-            fontSize: 16, fontWeight: 800, color: t.gd, letterSpacing: "0.22em", marginTop: 9,
-            animation: intro ? "bootSub 0.7s 0.3s ease-out both" : undefined,
-            opacity: intro ? undefined : 0.9,   // bootSub の終わりの値に合わせる
-          }}>麻雀スコアラー</div>
-          {/* 題字。光の帯の基準にするため、文字の幅ぴったりの枠で包む */}
-          <div style={{
-            display: "inline-flex", justifyContent: "center", gap: 2, marginTop: 6,
-            position: "relative", overflow: "hidden", borderRadius: 8, padding: "2px 6px",
-          }}>
-            {["卓", "上", "ポ", "ン", "づ", "け"].map((c, i) => (
-              <span key={i} style={{
-                fontSize: 34, fontWeight: 900, color: "#fff", lineHeight: 1.2,
-                animation: intro
-                  ? `bootChar 0.5s ${0.5 + i * 0.1}s cubic-bezier(.2,1.1,.35,1) both`
-                    + `, bootGlow 2.6s ${1.3 + i * 0.05}s ease-in-out infinite`
-                  : undefined,
-                textShadow: "0 0 22px rgba(234,179,8,0.28), 0 3px 12px rgba(0,0,0,0.6)",
-              }}>{c}</span>
-            ))}
-            {/* 文字の上を一度だけ光が走る（枠の中だけを通るので、外に長方形が出ない） */}
-            {intro && (
-              <span style={{
-                position: "absolute", top: 0, bottom: 0, left: 0, right: 0, pointerEvents: "none",
-                background: "linear-gradient(105deg, transparent 38%, rgba(255,255,255,0.5) 50%, transparent 62%)",
-                animation: "bootShine 1.1s 1.35s ease-out both",
-              }} />
-            )}
-          </div>
-          {!lowH && <><div style={{
-            height: 2, width: 200, margin: "12px auto 9px",
-            background: `linear-gradient(90deg, transparent, ${t.gd}, transparent)`,
-            animation: intro ? "bootLine 0.7s 1.15s ease-out both" : undefined,
-          }} />
-          <div style={{
-            fontSize: 14, color: "#c3d0e0", marginTop: 2,
-            animation: intro ? "bootSub 0.8s 1.7s ease-out both" : undefined,
-            opacity: intro ? undefined : 0.9,   // bootSub の終わりの値に合わせる
-          }}>卓の真ん中に置いて使えます</div></>}
+          <TitleLogo intro={intro} low={lowH} />
         </div>
 
         {/* はじめて開いたときだけ、名前を1つ聞く。演出が終わってから出す。
@@ -12806,7 +12825,7 @@ input, select { padding: 10px 14px; }
               `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn, winSfxOn, voiceCalcOn].filter(Boolean).length}/9 がオン`)}
             {setOpen === "voice" && voicePanelCard()}
 
-            {secHdr("screen", "💡", "画面設定", "開いている間のスリープ防止")}
+            {secHdr("screen", "💡", "画面設定", "スリープ防止・起動画面の映像")}
             {setOpen === "screen" && screenPanelCard()}
 
             {/* このアプリについて（プライバシー・ライセンス・オンラインのデータの削除） */}
@@ -15410,7 +15429,7 @@ input, select { padding: 10px 14px; }
             `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn, winSfxOn, voiceCalcOn].filter(Boolean).length}/9 がオン`)}
           {gsOpen === "voice" && voicePanelCard()}
 
-          {gsHdr("screen", "💡", "画面設定", "開いている間のスリープ防止")}
+          {gsHdr("screen", "💡", "画面設定", "スリープ防止・起動画面の映像")}
           {gsOpen === "screen" && screenPanelCard()}
           </>)}
 
@@ -20352,7 +20371,7 @@ input, select { padding: 10px 14px; }
 
   return (
     <>
-      <style>{globalStyle}</style>
+      <style>{globalStyle + INTRO_CSS}</style>
       {/* サイコロの演出は、いちばん手前に出す */}
       {riichiShow && <RiichiShow key={riichiShow.id} name={riichiShow.name} turn={riichiShow.turn} onDone={() => setRiichiShow(null)} />}
       {winShow && <WinShow key={winShow.id} {...winShow} onSound={(go, calm) => playWin(winShow.rank, winShow.name, go, calm)} onDone={endWin} />}

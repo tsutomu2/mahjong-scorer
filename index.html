@@ -3017,7 +3017,7 @@ function WinShow({
 }
 function IntroFilm({
   play,
-  wide,
+  off,
   onShow,
   onEnd
 }) {
@@ -3030,7 +3030,7 @@ function IntroFilm({
     const no = () => {
       if (!dead) onShow("still");
     };
-    if (wide || window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (off || window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       no();
       return;
     }
@@ -3038,13 +3038,20 @@ function IntroFilm({
     e.setAttribute("muted", "");
     e.setAttribute("playsinline", "");
     e.setAttribute("webkit-playsinline", "");
+    const go = (src, next) => {
+      e.src = src;
+      const p = e.play();
+      if (p && p.catch) p.catch(x => {
+        if (dead) return;
+        if (next && x && x.name === "NotSupportedError") next();else no();
+      });
+    };
     fetch(INTRO_FILM).then(r => r.ok ? r.blob() : Promise.reject(r.status)).then(b => {
       if (dead) return;
-      e.src = url = URL.createObjectURL(b.type ? b : new Blob([b], {
+      url = URL.createObjectURL(/^video\//.test(b.type) ? b : new Blob([b], {
         type: "video/mp4"
       }));
-      const p = e.play();
-      if (p && p.catch) p.catch(no);
+      go(url, () => go(INTRO_FILM));
     }).catch(no);
     return () => {
       dead = true;
@@ -3088,6 +3095,323 @@ function IntroFilm({
       transition: "opacity 0.25s linear"
     }
   });
+}
+const INTRO_CSS = `
+@keyframes bootTile {
+  0%   { opacity: 0; transform: translateY(-38px) rotate(-25deg) scale(0.7); }
+  55%  { opacity: 1; transform: translateY(6px) rotate(6deg) scale(1.06); }
+  75%  { transform: translateY(-3px) rotate(-2deg) scale(0.99); }
+  100% { opacity: 1; transform: translateY(0) rotate(0deg) scale(1); }
+}
+@keyframes bootChar {
+  0%   { opacity: 0; transform: translateY(24px) scale(0.8); filter: blur(6px); }
+  100% { opacity: 1; transform: translateY(0) scale(1); filter: none; }
+}
+@keyframes bootLine {
+  0%   { transform: scaleX(0); opacity: 0; }
+  100% { transform: scaleX(1); opacity: 1; }
+}
+@keyframes bootSub {
+  0%   { opacity: 0; transform: translateY(10px); letter-spacing: 0.5em; }
+  100% { opacity: 0.9; transform: translateY(0); letter-spacing: 0.22em; }
+}
+@keyframes tapIn {
+  0%   { opacity: 0; transform: translateY(8px); }
+  100% { opacity: 0.95; transform: translateY(0); }
+}
+@keyframes tapBlink {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.5; }
+}
+@keyframes bootGlow {
+  0%, 100% { text-shadow: 0 0 18px rgba(234,179,8,0.35), 0 3px 14px rgba(0,0,0,0.7); }
+  50%      { text-shadow: 0 0 34px rgba(234,179,8,0.7), 0 3px 14px rgba(0,0,0,0.7); }
+}
+@keyframes bootShine {
+  0%   { background-position: 130% 0; }
+  100% { background-position: -30% 0; }
+}
+@keyframes introPhoto {
+  0%   { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes introPhotoOut {
+  0%   { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes introZoom {
+  0%   { transform: scale(1.1); }
+  100% { transform: scale(1); }
+}
+`;
+const introFilmOn = () => {
+  try {
+    return localStorage.getItem("mj_intro_film") !== "0";
+  } catch {
+    return true;
+  }
+};
+const TitleLogo = ({
+  intro,
+  low
+}) => React.createElement(React.Fragment, null, React.createElement("div", {
+  style: {
+    display: "flex",
+    justifyContent: "center",
+    gap: 6
+  }
+}, [{
+  ch: "",
+  c: null
+}, {
+  ch: "發",
+  c: "#1f7a43"
+}, {
+  ch: "中",
+  c: "#c0272d"
+}].map((tile, i) => React.createElement("span", {
+  key: i,
+  style: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: 36,
+    height: 48,
+    borderRadius: 7,
+    flexShrink: 0,
+    background: "linear-gradient(158deg, #fffdf6 0%, #f4eee2 58%, #e4dccb 100%)",
+    border: "1px solid rgba(0,0,0,0.28)",
+    boxShadow: "0 3px 8px rgba(0,0,0,0.55), inset 0 -3px 0 rgba(0,0,0,0.09)",
+    fontSize: 26,
+    fontWeight: 700,
+    color: tile.c || undefined,
+    lineHeight: 1,
+    fontFamily: MINCHO,
+    animation: intro ? `bootTile 0.75s ${(i * 0.13).toFixed(2)}s cubic-bezier(.2,1.4,.4,1) both` : undefined
+  }
+}, tile.ch))), React.createElement("div", {
+  style: {
+    fontSize: 16,
+    fontWeight: 800,
+    color: THEME.gd,
+    letterSpacing: "0.22em",
+    marginTop: 9,
+    animation: intro ? "bootSub 0.7s 0.3s ease-out both" : undefined,
+    opacity: intro ? undefined : 0.9
+  }
+}, "麻雀スコアラー"), React.createElement("div", {
+  style: {
+    display: "inline-flex",
+    justifyContent: "center",
+    gap: 2,
+    marginTop: 6,
+    position: "relative",
+    padding: "2px 6px"
+  }
+}, ["卓", "上", "ポ", "ン", "づ", "け"].map((c, i) => React.createElement("span", {
+  key: i,
+  style: {
+    fontSize: 34,
+    fontWeight: 900,
+    color: "#fff",
+    lineHeight: 1.2,
+    animation: intro ? `bootChar 0.5s ${0.5 + i * 0.1}s cubic-bezier(.2,1.1,.35,1) both` + `, bootGlow 2.6s ${1.3 + i * 0.05}s ease-in-out infinite` : undefined,
+    textShadow: "0 0 22px rgba(234,179,8,0.28), 0 3px 12px rgba(0,0,0,0.6)"
+  }
+}, c)), intro && React.createElement("span", {
+  "aria-hidden": "true",
+  style: {
+    position: "absolute",
+    top: 2,
+    left: 6,
+    display: "flex",
+    gap: 2,
+    pointerEvents: "none",
+    fontSize: 34,
+    fontWeight: 900,
+    lineHeight: 1.2,
+    color: "transparent",
+    backgroundImage: "linear-gradient(105deg, rgba(255,205,64,0) 40%, #ffcd40 50%, rgba(255,205,64,0) 60%)",
+    backgroundSize: "300% 100%",
+    backgroundRepeat: "no-repeat",
+    WebkitBackgroundClip: "text",
+    backgroundClip: "text",
+    animation: "bootShine 1.2s 1.35s ease-in-out both"
+  }
+}, ["卓", "上", "ポ", "ン", "づ", "け"].map((c, i) => React.createElement("span", {
+  key: i
+}, c)))), !low && React.createElement(React.Fragment, null, React.createElement("div", {
+  style: {
+    height: 2,
+    width: 200,
+    margin: "12px auto 9px",
+    background: `linear-gradient(90deg, transparent, ${THEME.gd}, transparent)`,
+    animation: intro ? "bootLine 0.7s 1.15s ease-out both" : undefined
+  }
+}), React.createElement("div", {
+  style: {
+    fontSize: 14,
+    color: "#c3d0e0",
+    marginTop: 2,
+    animation: intro ? "bootSub 0.8s 1.7s ease-out both" : undefined,
+    opacity: intro ? undefined : 0.9
+  }
+}, "卓の真ん中に置いて使えます")));
+const TapHint = () => React.createElement("div", {
+  style: {
+    position: "fixed",
+    left: 0,
+    right: 0,
+    bottom: "calc(env(safe-area-inset-bottom, 0px) + 3%)",
+    textAlign: "center",
+    zIndex: 2,
+    pointerEvents: "none",
+    animation: "tapIn 0.6s 1.8s ease-out both"
+  }
+}, React.createElement("span", {
+  style: {
+    display: "inline-block",
+    padding: "9px 20px",
+    borderRadius: 99,
+    whiteSpace: "nowrap",
+    background: "rgba(5,8,11,0.72)",
+    border: "1px solid rgba(234,179,8,0.55)",
+    fontSize: 14,
+    fontWeight: 800,
+    letterSpacing: "0.24em",
+    textIndent: "0.24em",
+    lineHeight: 1.4,
+    color: "#fff",
+    animation: "tapBlink 1.9s 2.6s ease-in-out infinite"
+  }
+}, "タップしてはじめる"));
+const INTRO_FADE = "linear-gradient(to bottom, transparent 0%, #000 27%, #000 88%, transparent 100%)",
+  FILL = {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0
+  };
+const IntroScene = ({
+  play,
+  wide,
+  off,
+  show,
+  onShow,
+  onEnd
+}) => React.createElement("div", {
+  style: {
+    position: "fixed",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: wide ? "58%" : "62%",
+    zIndex: 0,
+    pointerEvents: "none",
+    overflow: "hidden",
+    WebkitMaskImage: INTRO_FADE,
+    maskImage: INTRO_FADE,
+    animation: play ? undefined : "introPhotoOut 0.9s ease-out both"
+  }
+}, show === "still" ? React.createElement("div", {
+  "data-introstill": true,
+  style: {
+    ...FILL,
+    backgroundImage: `url(${INTRO_IMG})`,
+    backgroundSize: "cover",
+    backgroundPosition: "50% 62%",
+    animation: "introPhoto 1.2s ease-out both, introZoom 14s ease-out both"
+  }
+}) : React.createElement(IntroFilm, {
+  play: play,
+  off: wide || off,
+  onShow: onShow,
+  onEnd: onEnd
+}), show && React.createElement("div", {
+  style: {
+    ...FILL,
+    background: wide ? "linear-gradient(to bottom, rgba(5,8,11,0.88) 0%, rgba(5,8,11,0.62) 34%, rgba(5,8,11,0.66) 100%)" : "linear-gradient(to bottom, rgba(5,8,11,0.55) 0%, rgba(5,8,11,0) 30%, rgba(5,8,11,0) 76%, rgba(5,8,11,0.62) 100%)"
+  }
+}));
+const introTimer = (show, onShow, onEnd) => show === "film" ? setTimeout(onEnd, 12000) : show === "still" ? setTimeout(onEnd, 3000) : setTimeout(() => onShow("still"), 3200);
+function SubOpening({
+  room
+}) {
+  const [show, setShow] = useState(""),
+    [step, setStep] = useState(() => {
+      try {
+        return sessionStorage.getItem("mj_sub_open") === room ? 2 : 0;
+      } catch {
+        return 0;
+      }
+    });
+  const [size] = useState(() => [window.innerWidth, window.innerHeight]),
+    wide = size[0] > size[1] && size[0] >= 600,
+    end = () => setStep(n => n ? n : 1);
+  React.useEffect(() => {
+    try {
+      sessionStorage.setItem("mj_sub_open", room);
+    } catch {}
+  }, []);
+  React.useEffect(() => {
+    if (step) return;
+    const id = introTimer(show, setShow, end);
+    return () => clearTimeout(id);
+  }, [show, step]);
+  React.useEffect(() => {
+    if (step !== 1) return;
+    const id = setTimeout(() => setStep(2), 650);
+    return () => clearTimeout(id);
+  }, [step]);
+  if (step === 2) return null;
+  return React.createElement("div", {
+    "data-subopening": true,
+    onClick: end,
+    style: {
+      position: "fixed",
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      zIndex: 300,
+      overflow: "hidden",
+      cursor: "pointer",
+      background: "#0c1117",
+      color: "#e6edf5",
+      fontFamily: FONT,
+      opacity: step ? 0 : 1,
+      transition: "opacity 0.6s ease-out",
+      WebkitTapHighlightColor: "transparent",
+      userSelect: "none",
+      WebkitUserSelect: "none"
+    }
+  }, React.createElement("style", null, INTRO_CSS), React.createElement("div", {
+    style: {
+      ...FILL,
+      background: "radial-gradient(circle at 50% 44%, rgba(22,74,50,0.55) 0%, rgba(10,15,20,0) 62%)"
+    }
+  }), React.createElement(IntroScene, {
+    play: !step,
+    wide: wide,
+    off: !introFilmOn(),
+    show: show,
+    onShow: setShow,
+    onEnd: end
+  }), React.createElement("div", {
+    style: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      top: "calc(env(safe-area-inset-top, 0px) + 10%)",
+      textAlign: "center",
+      zIndex: 1,
+      transform: "scale(1.06)"
+    }
+  }, React.createElement(TitleLogo, {
+    intro: true,
+    low: size[1] < 740
+  })), React.createElement(TapHint, null));
 }
 const WIND_ART = {
   st: "",
@@ -11851,13 +12175,17 @@ function MahjongScorer() {
       return false;
     }
   });
-  if (demo) return React.createElement(SubApp, {
+  if (demo) return React.createElement(React.Fragment, null, React.createElement(SubApp, {
     room: "DEMO",
     demo: true
-  });
-  return room && Net.enabled() ? React.createElement(SubApp, {
+  }), React.createElement(SubOpening, {
+    room: "DEMO"
+  }));
+  return room && Net.enabled() ? React.createElement(React.Fragment, null, React.createElement(SubApp, {
     room: room
-  }) : React.createElement(MahjongApp, null);
+  }), React.createElement(SubOpening, {
+    room: room
+  })) : React.createElement(MahjongApp, null);
 }
 function MahjongApp() {
   const [view, setView] = useState("title");
@@ -12216,9 +12544,16 @@ function MahjongApp() {
   const tileScale = isLandscape ? Math.min(2.2, Math.max(1.3, vp.w / 440)) : 1;
   const [booting, setBooting] = useState(true),
     [bootShow, setBootShow] = useState("");
+  const [introFilm, setIntroFilm] = useState(introFilmOn),
+    saveIntroFilm = v => {
+      setIntroFilm(v);
+      try {
+        if (v) localStorage.removeItem("mj_intro_film");else localStorage.setItem("mj_intro_film", "0");
+      } catch {}
+    };
   React.useEffect(() => {
     if (!booting) return;
-    const tm = bootShow === "film" ? setTimeout(() => setBooting(false), 12000) : bootShow === "still" ? setTimeout(() => setBooting(false), 3000) : setTimeout(() => setBootShow("still"), 3200);
+    const tm = introTimer(bootShow, setBootShow, () => setBooting(false));
     return () => clearTimeout(tm);
   }, [booting, bootShow]);
   const [introDone, setIntroDone] = useState(false);
@@ -17947,56 +18282,9 @@ input, select { padding: 10px 14px; }
 /* 受け渡しパネルの「本人分含む」。極端に狭い画面では卓が小さく、
    4行＋注記を読める大きさで収められないので出さない */
 @media (max-width: 329px) { .tm-own-note { display: none; } }
-@keyframes bootTile {
-  0%   { opacity: 0; transform: translateY(-38px) rotate(-25deg) scale(0.7); }
-  55%  { opacity: 1; transform: translateY(6px) rotate(6deg) scale(1.06); }
-  75%  { transform: translateY(-3px) rotate(-2deg) scale(0.99); }
-  100% { opacity: 1; transform: translateY(0) rotate(0deg) scale(1); }
-}
-@keyframes bootChar {
-  0%   { opacity: 0; transform: translateY(24px) scale(0.8); filter: blur(6px); }
-  100% { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
-}
-@keyframes bootLine {
-  0%   { transform: scaleX(0); opacity: 0; }
-  100% { transform: scaleX(1); opacity: 1; }
-}
-@keyframes bootSub {
-  0%   { opacity: 0; transform: translateY(10px); letter-spacing: 0.5em; }
-  100% { opacity: 0.9; transform: translateY(0); letter-spacing: 0.22em; }
-}
-@keyframes tapIn {
-  0%   { opacity: 0; transform: translateY(8px); }
-  100% { opacity: 0.95; transform: translateY(0); }
-}
-@keyframes tapBlink {
-  0%, 100% { opacity: 1; }
-  50%      { opacity: 0.5; }
-}
-@keyframes bootGlow {
-  0%, 100% { text-shadow: 0 0 18px rgba(234,179,8,0.35), 0 3px 14px rgba(0,0,0,0.7); }
-  50%      { text-shadow: 0 0 34px rgba(234,179,8,0.7), 0 3px 14px rgba(0,0,0,0.7); }
-}
-@keyframes bootShine {
-  0%   { opacity: 0; transform: translateX(-115%); }
-  35%  { opacity: 1; }
-  100% { opacity: 0; transform: translateX(115%); }
-}
 @keyframes menuIn {
   0%   { opacity: 0; transform: translateY(14px); }
   100% { opacity: 1; transform: translateY(0); }
-}
-@keyframes introPhoto {
-  0%   { opacity: 0; }
-  100% { opacity: 1; }
-}
-@keyframes introPhotoOut {
-  0%   { opacity: 1; }
-  100% { opacity: 0; }
-}
-@keyframes introZoom {
-  0%   { transform: scale(1.1); }
-  100% { transform: scale(1); }
 }
 @keyframes titlePop {
   0%   { opacity: 0; transform: translateY(8px) scale(0.9); }
@@ -24869,7 +25157,21 @@ input, select { padding: 10px 14px; }
       color: t.dm,
       lineHeight: 1.7
     }
-  }, "お使いのブラウザはこの機能に対応していません（iOSはSafari 16.4以降で対応）。", React.createElement("br", null), "本体の「設定 → 画面表示と明るさ → 自動ロック → なし」で切り替えてください。"));
+  }, "お使いのブラウザはこの機能に対応していません（iOSはSafari 16.4以降で対応）。", React.createElement("br", null), "本体の「設定 → 画面表示と明るさ → 自動ロック → なし」で切り替えてください。"), React.createElement("div", {
+    "data-introset": true,
+    style: {
+      marginTop: 14,
+      paddingTop: 6,
+      borderTop: `1px solid ${t.bd}55`
+    }
+  }, toggleRow("起動画面で映像を流す", introFilm, () => saveIntroFilm(!introFilm)), React.createElement("div", {
+    style: {
+      fontSize: 12,
+      color: t.dm,
+      lineHeight: 1.7,
+      marginTop: 4
+    }
+  }, phrase("約7秒の映像です|（音はありません）。|途中で押すと、|すぐメニューへ進みます。|オフにすると、|静止画になります"))));
   const RuleCheckModal = () => {
     if (!showRuleCheck) return null;
     const rs = gameConfig?.rules || {};
@@ -25177,7 +25479,7 @@ input, select { padding: 10px 14px; }
         color: t.dm,
         letterSpacing: "0.05em"
       }
-    }, "音・サイコロ・画面の設定"), [["voice", "🔊", "音の設定", `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn, winSfxOn, voiceCalcOn].filter(Boolean).length}/9 がオン`], ["dice", "🎲", "サイコロ・リーチ・アガリの演出", `リーチ ${riichiFx ? "オン" : "オフ"}・満貫以上 ${winFx ? "オン" : "オフ"}・サイコロ ${diceHoldSec}秒`], ["screen", "💡", "画面設定", "開いている間のスリープ防止"]].map(([id, icon, title, sub]) => React.createElement(React.Fragment, {
+    }, "音・サイコロ・画面の設定"), [["voice", "🔊", "音の設定", `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn, winSfxOn, voiceCalcOn].filter(Boolean).length}/9 がオン`], ["dice", "🎲", "サイコロ・リーチ・アガリの演出", `リーチ ${riichiFx ? "オン" : "オフ"}・満貫以上 ${winFx ? "オン" : "オフ"}・サイコロ ${diceHoldSec}秒`], ["screen", "💡", "画面設定", `スリープ防止・起動画面の映像 ${introFilm ? "オン" : "オフ"}`]].map(([id, icon, title, sub]) => React.createElement(React.Fragment, {
       key: id
     }, React.createElement("button", {
       onClick: () => setRcSet(v => v === id ? null : id),
@@ -26620,48 +26922,14 @@ input, select { padding: 10px 14px; }
         opacity: intro ? 1 : 0,
         transition: "opacity 1.1s ease-out"
       }
-    }), !introDone && React.createElement("div", {
-      style: {
-        position: "fixed",
-        left: 0,
-        right: 0,
-        bottom: 0,
-        height: isLandscape ? "58%" : "62%",
-        zIndex: 0,
-        pointerEvents: "none",
-        overflow: "hidden",
-        WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, #000 27%, #000 88%, transparent 100%)",
-        maskImage: "linear-gradient(to bottom, transparent 0%, #000 27%, #000 88%, transparent 100%)",
-        animation: intro ? undefined : "introPhotoOut 0.9s ease-out both"
-      }
-    }, bootShow === "still" && React.createElement("div", {
-      "data-introstill": true,
-      style: {
-        position: "absolute",
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        backgroundImage: `url(${INTRO_IMG})`,
-        backgroundSize: "cover",
-        backgroundPosition: "50% 62%",
-        animation: "introPhoto 1.2s ease-out both, introZoom 14s ease-out both"
-      }
-    }), bootShow !== "still" && React.createElement(IntroFilm, {
+    }), !introDone && React.createElement(IntroScene, {
       play: intro,
       wide: isLandscape,
+      off: !introFilm,
+      show: bootShow,
       onShow: setBootShow,
       onEnd: () => setBooting(false)
-    }), bootShow && React.createElement("div", {
-      style: {
-        position: "absolute",
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        background: isLandscape ? "linear-gradient(to bottom, rgba(5,8,11,0.88) 0%, rgba(5,8,11,0.62) 34%, rgba(5,8,11,0.66) 100%)" : "linear-gradient(to bottom, rgba(5,8,11,0.55) 0%, rgba(5,8,11,0) 30%, rgba(5,8,11,0) 76%, rgba(5,8,11,0.62) 100%)"
-      }
-    })), intro && React.createElement("div", {
+    }), intro && React.createElement("div", {
       onClick: () => setBooting(false),
       style: {
         position: "fixed",
@@ -26672,34 +26940,7 @@ input, select { padding: 10px 14px; }
         zIndex: 3,
         cursor: "pointer"
       }
-    }), intro && React.createElement("div", {
-      style: {
-        position: "fixed",
-        left: 0,
-        right: 0,
-        bottom: "calc(env(safe-area-inset-bottom, 0px) + 3%)",
-        textAlign: "center",
-        zIndex: 2,
-        pointerEvents: "none",
-        animation: "tapIn 0.6s 1.8s ease-out both"
-      }
-    }, React.createElement("span", {
-      style: {
-        display: "inline-block",
-        padding: "9px 20px",
-        borderRadius: 99,
-        whiteSpace: "nowrap",
-        background: "rgba(5,8,11,0.72)",
-        border: "1px solid rgba(234,179,8,0.55)",
-        fontSize: 14,
-        fontWeight: 800,
-        letterSpacing: "0.24em",
-        textIndent: "0.24em",
-        lineHeight: 1.4,
-        color: "#fff",
-        animation: "tapBlink 1.9s 2.6s ease-in-out infinite"
-      }
-    }, "タップしてはじめる")), React.createElement("div", {
+    }), intro && React.createElement(TapHint, null), React.createElement("div", {
       style: {
         textAlign: "center",
         marginBottom: lowH ? 14 : 22,
@@ -26708,100 +26949,10 @@ input, select { padding: 10px 14px; }
         transform: intro ? "translateY(76px) scale(1.06)" : "translateY(0) scale(1)",
         transition: "transform 0.85s cubic-bezier(.2,.9,.3,1)"
       }
-    }, React.createElement("div", {
-      style: {
-        display: "flex",
-        justifyContent: "center",
-        gap: 6
-      }
-    }, [{
-      ch: "",
-      c: null
-    }, {
-      ch: "發",
-      c: "#1f7a43"
-    }, {
-      ch: "中",
-      c: "#c0272d"
-    }].map((tile, i) => React.createElement("span", {
-      key: i,
-      style: {
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        width: 36,
-        height: 48,
-        borderRadius: 7,
-        flexShrink: 0,
-        background: "linear-gradient(158deg, #fffdf6 0%, #f4eee2 58%, #e4dccb 100%)",
-        border: "1px solid rgba(0,0,0,0.28)",
-        boxShadow: "0 3px 8px rgba(0,0,0,0.55), inset 0 -3px 0 rgba(0,0,0,0.09)",
-        fontSize: 26,
-        fontWeight: 700,
-        color: tile.c || undefined,
-        lineHeight: 1,
-        fontFamily: MINCHO,
-        animation: intro ? `bootTile 0.75s ${(i * 0.13).toFixed(2)}s cubic-bezier(.2,1.4,.4,1) both` : undefined
-      }
-    }, tile.ch))), React.createElement("div", {
-      style: {
-        fontSize: 16,
-        fontWeight: 800,
-        color: t.gd,
-        letterSpacing: "0.22em",
-        marginTop: 9,
-        animation: intro ? "bootSub 0.7s 0.3s ease-out both" : undefined,
-        opacity: intro ? undefined : 0.9
-      }
-    }, "麻雀スコアラー"), React.createElement("div", {
-      style: {
-        display: "inline-flex",
-        justifyContent: "center",
-        gap: 2,
-        marginTop: 6,
-        position: "relative",
-        overflow: "hidden",
-        borderRadius: 8,
-        padding: "2px 6px"
-      }
-    }, ["卓", "上", "ポ", "ン", "づ", "け"].map((c, i) => React.createElement("span", {
-      key: i,
-      style: {
-        fontSize: 34,
-        fontWeight: 900,
-        color: "#fff",
-        lineHeight: 1.2,
-        animation: intro ? `bootChar 0.5s ${0.5 + i * 0.1}s cubic-bezier(.2,1.1,.35,1) both` + `, bootGlow 2.6s ${1.3 + i * 0.05}s ease-in-out infinite` : undefined,
-        textShadow: "0 0 22px rgba(234,179,8,0.28), 0 3px 12px rgba(0,0,0,0.6)"
-      }
-    }, c)), intro && React.createElement("span", {
-      style: {
-        position: "absolute",
-        top: 0,
-        bottom: 0,
-        left: 0,
-        right: 0,
-        pointerEvents: "none",
-        background: "linear-gradient(105deg, transparent 38%, rgba(255,255,255,0.5) 50%, transparent 62%)",
-        animation: "bootShine 1.1s 1.35s ease-out both"
-      }
-    })), !lowH && React.createElement(React.Fragment, null, React.createElement("div", {
-      style: {
-        height: 2,
-        width: 200,
-        margin: "12px auto 9px",
-        background: `linear-gradient(90deg, transparent, ${t.gd}, transparent)`,
-        animation: intro ? "bootLine 0.7s 1.15s ease-out both" : undefined
-      }
-    }), React.createElement("div", {
-      style: {
-        fontSize: 14,
-        color: "#c3d0e0",
-        marginTop: 2,
-        animation: intro ? "bootSub 0.8s 1.7s ease-out both" : undefined,
-        opacity: intro ? undefined : 0.9
-      }
-    }, "卓の真ん中に置いて使えます"))), needOnboard ? React.createElement("div", {
+    }, React.createElement(TitleLogo, {
+      intro: intro,
+      low: lowH
+    })), needOnboard ? React.createElement("div", {
       style: {
         ...card,
         padding: 20,
@@ -28603,7 +28754,7 @@ input, select { padding: 10px 14px; }
       t: t,
       onSaved: () => setPhotoConfTick(n => n + 1),
       onChange: () => setPhotoConfTick(n => n + 1)
-    })), secHdr("dice", "🎲", "サイコロ・リーチ・アガリの演出", "サイコロの表示時間・満貫以上の演出など"), setOpen === "dice" && dicePanelCard(), secHdr("voice", "🔊", "音の設定", `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn, winSfxOn, voiceCalcOn].filter(Boolean).length}/9 がオン`), setOpen === "voice" && voicePanelCard(), secHdr("screen", "💡", "画面設定", "開いている間のスリープ防止"), setOpen === "screen" && screenPanelCard(), secHdr("about", "ℹ️", "このアプリについて", "プライバシー・データの削除・ライセンス"), setOpen === "about" && React.createElement("div", {
+    })), secHdr("dice", "🎲", "サイコロ・リーチ・アガリの演出", "サイコロの表示時間・満貫以上の演出など"), setOpen === "dice" && dicePanelCard(), secHdr("voice", "🔊", "音の設定", `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn, winSfxOn, voiceCalcOn].filter(Boolean).length}/9 がオン`), setOpen === "voice" && voicePanelCard(), secHdr("screen", "💡", "画面設定", "スリープ防止・起動画面の映像"), setOpen === "screen" && screenPanelCard(), secHdr("about", "ℹ️", "このアプリについて", "プライバシー・データの削除・ライセンス"), setOpen === "about" && React.createElement("div", {
       style: {
         ...card,
         padding: 16,
@@ -33623,7 +33774,7 @@ input, select { padding: 10px 14px; }
       ...r,
       rateUnit: u
     }))
-  })), gsHdr("dice", "🎲", "サイコロ・リーチ・アガリの演出", "サイコロの表示時間・満貫以上の演出など"), gsOpen === "dice" && dicePanelCard(), gsHdr("voice", "🔊", "音の設定", `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn, winSfxOn, voiceCalcOn].filter(Boolean).length}/9 がオン`), gsOpen === "voice" && voicePanelCard(), gsHdr("screen", "💡", "画面設定", "開いている間のスリープ防止"), gsOpen === "screen" && screenPanelCard()), rulesOpen && React.createElement("div", {
+  })), gsHdr("dice", "🎲", "サイコロ・リーチ・アガリの演出", "サイコロの表示時間・満貫以上の演出など"), gsOpen === "dice" && dicePanelCard(), gsHdr("voice", "🔊", "音の設定", `${[diceSoundOn, voiceRonOn, voiceRiichiOn, voiceTsumoOn, voiceRoundOn, voiceSeatOn, riichiSfxOn, winSfxOn, voiceCalcOn].filter(Boolean).length}/9 がオン`), gsOpen === "voice" && voicePanelCard(), gsHdr("screen", "💡", "画面設定", "スリープ防止・起動画面の映像"), gsOpen === "screen" && screenPanelCard()), rulesOpen && React.createElement("div", {
     style: {
       marginTop: 16
     }
@@ -43307,7 +43458,7 @@ input, select { padding: 10px 14px; }
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
-  return React.createElement(React.Fragment, null, React.createElement("style", null, globalStyle), riichiShow && React.createElement(RiichiShow, {
+  return React.createElement(React.Fragment, null, React.createElement("style", null, globalStyle + INTRO_CSS), riichiShow && React.createElement(RiichiShow, {
     key: riichiShow.id,
     name: riichiShow.name,
     turn: riichiShow.turn,
